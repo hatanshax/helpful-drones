@@ -17,7 +17,8 @@ uniform float clock = 0.0;
 uniform vec3 sky = vec3(0.3);
 uniform vec3 haze = vec3(0.3);
 uniform float clarity = 0.0;
-uniform int most = 72;
+// How much farther apart than looks best the smoke is sampled along a ray.
+uniform float coarse = 1.0;
 
 const float LAST = 26.0; // s after which nothing is left to see
 
@@ -48,10 +49,11 @@ void fragment() {
 	end = min(end, min(far.x, min(far.y, far.z)));
 	if (end <= t) discard;
 	bool thermal = (CAMERA_VISIBLE_LAYERS & THERMAL) != 0u;
-	float pace = 0.35 + 0.012 * t;
+	float pace = (0.35 + 0.012 * t) * coarse;
 	t += pace * fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
 	float clear = 1.0, first = -1.0;
 	vec3 light = vec3(0.0), grey = mix(vec3(dot(sky, vec3(0.21, 0.72, 0.07))), sky, 0.4);
+	int most = int(72.0 / coarse);
 	for (int i = 0; i < most && t < end; i++) {
 		vec3 p = eye + way * t;
 		p.x -= slant * p.z;
@@ -68,7 +70,7 @@ void fragment() {
 		}
 		float side = sqrt(wide.y * wide.y + r * r);
 		float away = sqrt(dot(off / size, off / size) + p.z * p.z / (side * side));
-		pace = 0.35 + 0.012 * t;
+		pace = (0.35 + 0.012 * t) * coarse;
 		if (away > 2.7) {
 			t += max(pace, (away - 2.6) * min(r, side) * 0.8);
 			continue;

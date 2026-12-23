@@ -4,15 +4,15 @@ class_name Quality extends RefCounted
 const LEVELS := {
 	low = {
 		size = 0.75, edges = Viewport.MSAA_DISABLED, smooth = Viewport.SCREEN_SPACE_AA_FXAA, shadow = 2048, filter = RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW,
-		bounce = false, near_light = false, detail = 2.0, turf = 0.0,
+		bounce = false, near_light = false, detail = 2.0, turf = 0.0, smoke = 1.9,
 	},
 	medium = {
 		size = 1.0, edges = Viewport.MSAA_2X, smooth = Viewport.SCREEN_SPACE_AA_FXAA, shadow = 3072, filter = RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM,
-		bounce = true, near_light = false, detail = 1.5, turf = 0.7,
+		bounce = true, near_light = false, detail = 1.5, turf = 0.7, smoke = 1.3,
 	},
 	high = {
 		size = 1.0, edges = Viewport.MSAA_4X, smooth = Viewport.SCREEN_SPACE_AA_SMAA, shadow = 4096, filter = RenderingServer.SHADOW_QUALITY_SOFT_ULTRA,
-		bounce = true, near_light = true, detail = 1.0, turf = 1.0,
+		bounce = true, near_light = true, detail = 1.0, turf = 1.0, smoke = 1.0,
 	},
 }
 
@@ -40,5 +40,7 @@ static func set_light(level: String, e: Environment) -> void:
 	e.ssil_enabled = q.near_light
 
 
-static func set_ground(level: String, turf: Turf) -> void:
-	turf.spread(LEVELS[level].turf)
+## For what grows and what burns there.
+static func set_place(level: String, world: World) -> void:
+	world.turf.spread(LEVELS[level].turf)
+	world.blaze.coarsen(LEVELS[level].smoke)

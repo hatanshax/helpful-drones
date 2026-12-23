@@ -2,6 +2,7 @@ class_name World extends Node3D
 ## Everything to be seen outside the control station, built from the scenery and moved by the frames.
 
 var sky: Sky3D
+var rain: Rain
 var ground: Ground
 var far: Far
 var open_water: OpenWater
@@ -29,6 +30,7 @@ func build(scenery: Dictionary) -> void:
 		remove_child(view)
 		view.queue_free()
 	sky = Sky3D.new()
+	rain = Rain.new()
 	ground = Ground.new()
 	far = Far.new()
 	water = Water.new()
@@ -44,13 +46,14 @@ func build(scenery: Dictionary) -> void:
 	crowd = Crowd.new()
 	cargo = Cargo.new()
 	blaze = Blaze.new()
-	for view: Node in [sky, far, ground, water, wake, masonry, dust, wires, woods, turf, props, fleet, visitor, crowd, cargo, blaze]:
+	for view: Node in [sky, rain, far, ground, water, wake, masonry, dust, wires, woods, turf, props, fleet, visitor, crowd, cargo, blaze]:
 		add_child(view)
 	var weather: Dictionary = scenery.scenario.weather
 	var wet := clampf(weather.rain * 0.12 + (0.25 if weather.sky == "misty" else 0.0), 0.0, 1.0)
 	_dry = clampf(1.0 - wet * 2.0, 0.0, 1.0)
 	RenderingServer.global_shader_parameter_set("wetness", wet)
 	sky.build(weather)
+	rain.build(weather.rain, sky)
 	ground.build(scenery)
 	turf.build(ground)
 	open_water = OpenWater.new(scenery, sky)
@@ -84,6 +87,7 @@ func build(scenery: Dictionary) -> void:
 
 func draw(frame: Dictionary, span: float, cameras: Array[Camera3D]) -> void:
 	RenderingServer.global_shader_parameter_set("wind", frame.wind)
+	rain.draw(frame.wind, span)
 	open_water.draw(frame.time)
 	wake.draw(frame.units, cameras[0].global_position, span)
 	water.draw(wake)

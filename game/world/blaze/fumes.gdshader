@@ -12,7 +12,8 @@ uniform vec4 fires[4]; // where, and how strong
 uniform vec4 lamps[2]; // where, and how strong
 uniform vec3 beams[2]; // which way
 uniform float clock = 0.0;
-uniform int most = 48;
+// How much farther apart than looks best the smoke is sampled along a ray.
+uniform float coarse = 1.0;
 
 const vec3 ALBEDO_ = vec3(0.37, 0.335, 0.30);
 const float LEAST = 0.01; // light from behind that is no longer worth following
@@ -33,7 +34,7 @@ void fragment() {
 	span.y = min(span.y, end);
 	if (span.y <= span.x) discard;
 	bool thermal = (CAMERA_VISIBLE_LAYERS & THERMAL) != 0u;
-	int count = clamp(int((span.y - span.x) / 0.28), 6, most);
+	int count = int(clamp((span.y - span.x) / 0.28, 8.0, 48.0) / coarse);
 	float pace = (span.y - span.x) / float(count);
 	float t = span.x + pace * fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
 	float clear = 1.0;

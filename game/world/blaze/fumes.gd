@@ -48,6 +48,11 @@ func _solid(data: PackedByteArray, format: Image.Format) -> ImageTexture3D:
 	return out
 
 
+## How much farther apart than looks best the smoke is sampled.
+func coarsen(by: float) -> void:
+	_material.set_shader_parameter("coarse", by)
+
+
 func update(data: PackedByteArray) -> void:
 	if _picture:
 		_picture.update(_layers(data, Image.FORMAT_RG8))

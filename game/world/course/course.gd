@@ -8,6 +8,8 @@ const LINE := preload("line.gdshader")
 const NOW := Color(1.0, 0.36, 0.03)
 const LATER := Color(0.9, 0.92, 0.95, 0.42)
 const ROUND := 40
+## Over water the way runs above the waves, m.
+const CREST := 0.25
 
 var _lesson: Lesson
 var _settings: Settings
@@ -43,7 +45,9 @@ func draw(frame: Dictionary, units: Array) -> void:
 		_way.mesh = _draw_way()
 	_plumb.hide()
 	for i in units.size():
-		if units[i].id == now.unit and units[i].model in ["hexa", "quad"]:
+		if units[i].id == now.unit and units[i].model == "boat":
+			_way.position.y = CREST
+		elif units[i].id == now.unit and units[i].model in ["hexa", "quad"]:
 			var m: Dictionary = frame.units[i]
 			_plumb.visible = m.height > 0.6
 			_plumb.position = m.pose.origin

@@ -27,6 +27,11 @@ func _init(sky: Sky3D, billows: Texture3D) -> void:
 	hide()
 
 
+## How much farther apart than looks best the smoke is sampled.
+func coarsen(by: float) -> void:
+	_material.set_shader_parameter("coarse", by)
+
+
 ## `vent` tells where how much smoke gets out, or is null.
 func draw(vent: Variant, wind: Vector3, clock: float, delta: float) -> void:
 	var blow := Vector2(wind.x, wind.z)

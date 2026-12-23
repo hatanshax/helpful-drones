@@ -85,10 +85,10 @@ func _open(scenery: Dictionary) -> void:
 	sound.open(scenery)
 
 
-## Gives the place as much light and grass as the settings allow.
+## Gives the place as much detail as the settings allow.
 func _dress() -> void:
 	rig.adopt(world.sky.environment, settings.read("graphics"))
-	Quality.set_ground(settings.read("graphics"), world.turf)
+	Quality.set_place(settings.read("graphics"), world)
 
 
 func _draw(frame: Dictionary, span: float) -> void:

@@ -36,6 +36,13 @@ static func _noise() -> NoiseTexture3D:
 	return out
 
 
+## One is what looks best; more is less work.
+func coarsen(by: float) -> void:
+	if _fumes:
+		_fumes.coarsen(by)
+		_plume.coarsen(by)
+
+
 func update(smoke: PackedByteArray) -> void:
 	if _fumes:
 		_fumes.update(smoke)
