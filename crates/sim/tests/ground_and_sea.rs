@@ -1,0 +1,160 @@
+//! The tracked robot and the boat, against geometry, statics and comparable machines.
+
+use hd_physics::{Fixed, Hull, Pose, Quat, Terrain, Vec2, Vec3, World};
+use hd_sim::env::{Air, Water, Weather};
+use hd_sim::vehicle::boat::{BEAM, LENGTH};
+use hd_sim::vehicle::{Boat, Crawler};
+use hd_sim::{DT, SUBSTEPS, Surface, layer};
+use std::sync::Arc;
+
+fn ground(surface: Surface, slope: f64) -> World {
+    let mut w = World::new();
+    w.ground = Surface::ground(false);
+    let n = 401;
+    // Level until x = 2, then a ramp.
+    let heights = (0..n * n).map(|i| (((i % n) as f64 * 0.25 - 50.0 - 2.0).max(0.0) * slope) as f32).collect();
+    w.terrain = Some(Terrain::new(Vec2::splat(-50.0), 0.25, n, n, heights, vec![surface as u8; n * n]));
+    w
+}
+
+fn run(w: &mut World, c: &mut Crawler, seconds: f64) {
+    for _ in 0..(seconds / DT) as usize {
+        c.think(w, DT);
+        w.step(DT, SUBSTEPS, |w, _| c.actuate(w));
+    }
+}
+
+fn place(w: &World, c: &Crawler) -> Vec3 {
+    w.body(c.body).frame().p
+}
+
+#[test]
+fn drives_and_turns() {
+    let mut w = ground(Surface::Asphalt, 0.0);
+    let mut c = Crawler::new(&mut w, Pose::at(Vec3::Z * 0.10));
+    run(&mut w, &mut c, 1.0);
+    c.drive = 1.0;
+    run(&mut w, &mut c, 5.0);
+    let v = w.body(c.body).vel;
+    println!("asked 1.0 m/s, got {:.2}; {:.0} W", v.x, c.watts);
+    assert!((v.x - 1.0).abs() < 0.08);
+    (c.drive, c.turn) = (0.0, 0.8);
+    run(&mut w, &mut c, 5.0);
+    let spin = w.body(c.body).spin.z;
+    println!("asked 0.80 rad/s, got {spin:.2}; {:.0} W", c.watts);
+    assert!(spin > 0.5 && spin < 1.1);
+}
+
+#[test]
+fn climbs_thirty_five_degrees_but_not_fifty() {
+    let mut reached = Vec::new();
+    for angle in [35.0_f64, 50.0] {
+        let mut w = ground(Surface::Concrete, angle.to_radians().tan());
+        let mut c = Crawler::new(&mut w, Pose::at(Vec3::Z * 0.10));
+        c.lift = [0.2, 0.0];
+        c.drive = 0.6;
+        run(&mut w, &mut c, 14.0);
+        println!("{angle} degrees: height {:.2} m, {:.0} W", place(&w, &c).z, c.watts);
+        reached.push(place(&w, &c).z);
+    }
+    assert!(reached[0] > 1.5 && reached[1] < 0.8, "{reached:?}");
+}
+
+#[test]
+fn climbs_stairs_with_flippers() {
+    // 18 cm risers, 28 cm treads: a public staircase.
+    let mut w = ground(Surface::Asphalt, 0.0);
+    for i in 0..10 {
+        let half = Vec3::new(3.0, 1.0, 0.09);
+        w.fix(Fixed {
+            hull: Arc::new(Hull::cuboid(half)),
+            pose: Pose::at(Vec3::new(1.5 + 0.28 * i as f64 + half.x, 0.0, 0.09 + 0.18 * i as f64)),
+            material: Surface::Concrete.material(),
+            layer: layer::SCENERY,
+            tag: 0,
+        });
+    }
+    let mut c = Crawler::new(&mut w, Pose::at(Vec3::Z * 0.10));
+    c.lift = [0.6, 0.0];
+    c.drive = 0.4;
+    run(&mut w, &mut c, 5.0);
+    c.lift = [0.0, -0.1];
+    run(&mut w, &mut c, 15.0);
+    let up = w.body(c.body).pose.q * Vec3::Z;
+    println!("on the stairs: {:?}, up {:.2}", place(&w, &c), up.z);
+    assert!(place(&w, &c).z > 1.7 && up.z > 0.7);
+}
+
+#[test]
+fn mud_is_slow_and_costly() {
+    let mut watts = Vec::new();
+    for s in [Surface::Asphalt, Surface::Mud] {
+        let mut w = ground(s, 0.0);
+        let mut c = Crawler::new(&mut w, Pose::at(Vec3::Z * 0.10));
+        c.drive = 1.0;
+        run(&mut w, &mut c, 6.0);
+        println!("{s:?}: {:.2} m/s, {:.0} W, slip {:.2}", w.body(c.body).vel.x, c.watts, c.slip);
+        watts.push(c.watts);
+    }
+    assert!(watts[1] > watts[0] * 1.4);
+}
+
+fn pool(depth: f64, current: Vec2) -> (World, Water) {
+    let mut w = World::new();
+    w.terrain = Some(Terrain::flat(200.0, -depth));
+    let n = 80;
+    let mut water = Water::new(Vec2::splat(-80.0), 2.0, n, n, vec![-depth as f32; n * n]);
+    let state: Vec<f32> = (0..n * n).flat_map(|_| [depth as f32, (depth * current.x) as f32, (depth * current.y) as f32]).collect();
+    water.load(&state);
+    (w, water)
+}
+
+fn sail(w: &mut World, b: &mut Boat, water: &Water, air: &Air, seconds: f64) {
+    for _ in 0..(seconds / DT) as usize {
+        let t = w.time();
+        w.step(DT, SUBSTEPS, |w, h| b.actuate(w, Some(water), air, t, h));
+    }
+}
+
+fn calm() -> Air {
+    Air::new(Weather { wind: 0.0, gust: 0.0, ..Default::default() }, 1)
+}
+
+#[test]
+fn boat_floats_to_archimedes_and_rights_itself() {
+    let (mut w, water) = pool(3.0, Vec2::ZERO);
+    let air = calm();
+    let mut b = Boat::new(&mut w, Pose::new(Vec3::Z * 0.2, Quat::from_rotation_x(0.35)));
+    sail(&mut w, &mut b, &water, &air, 8.0);
+    let light = w.body(b.body).frame();
+    let up = light.q * Vec3::Z;
+    println!("light: origin {:.3} m above water, up {:.4}", light.p.z, up.z);
+    assert!(up.z > 0.998);
+    b.stow(&mut w, vec![(Vec3::new(0.1, 0.0, 0.25), 300.0)]);
+    sail(&mut w, &mut b, &water, &air, 8.0);
+    let deep = w.body(b.body).frame();
+    // The swept bow sheds a little of the waterplane, so sinkage slightly exceeds the box estimate.
+    let sunk = light.p.z - deep.p.z;
+    let boxy = 300.0 / (1000.0 * LENGTH * BEAM);
+    println!("300 kg sinks it {sunk:.3} m; a box would sink {boxy:.3} m; freeboard {:.3} m", 0.22 + deep.p.z);
+    assert!(sunk > boxy * 0.95 && sunk < boxy * 1.35 && deep.p.z + 0.22 > 0.1);
+}
+
+#[test]
+fn boat_speed_and_drift() {
+    let (mut w, water) = pool(3.0, Vec2::ZERO);
+    let air = calm();
+    let mut b = Boat::new(&mut w, Pose::at(Vec3::new(-60.0, 0.0, 0.05)));
+    b.throttle = [1.0, 1.0];
+    sail(&mut w, &mut b, &water, &air, 18.0);
+    let v = w.body(b.body).vel;
+    println!("full ahead {:.2} m/s, {:.0} W", v.x, b.watts);
+    assert!(v.x > 3.2 && v.x < 5.5 && v.y.abs() < 0.2);
+
+    let (mut w, water) = pool(3.0, Vec2::new(0.0, 1.5));
+    let mut b = Boat::new(&mut w, Pose::at(Vec3::new(0.0, -40.0, 0.05)));
+    sail(&mut w, &mut b, &water, &air, 20.0);
+    let v = w.body(b.body).vel;
+    println!("adrift in 1.5 m/s: {:.2} m/s", v.y);
+    assert!((v.y - 1.5).abs() < 0.15);
+}

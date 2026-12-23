@@ -48,6 +48,8 @@ struct Point {
     jt: [f64; 2],
     approach: f64,
     peak: f64,
+    /// Length of the last sub-step, to turn impulses into forces.
+    span: f64,
 }
 
 struct Pair {
@@ -75,8 +77,10 @@ pub struct Touch {
     pub point: Vec3,
     /// From `body` outwards.
     pub normal: Vec3,
-    /// Average normal force, N.
+    /// Normal force, N.
     pub force: f64,
+    /// Friction on `body`, N.
+    pub drag: Vec3,
     /// Closing speed when the contact began, m/s.
     pub approach: f64,
     pub surface: u8,
@@ -414,6 +418,7 @@ impl World {
                     jt: [0.0; 2],
                     approach: 0.0,
                     peak: 0.0,
+                    span: 1.0,
                 })
                 .collect(),
         }
@@ -534,10 +539,11 @@ impl World {
                     point: c.at,
                     normal: p.n,
                     force: c.peak,
+                    drag: -(p.t[0] * c.jt[0] + p.t[1] * c.jt[1]) / c.span,
                     approach: c.approach.max(0.0),
                     surface: p.surface,
                 };
-                let two = (p.b != NONE).then(|| Touch { body: BodyId(p.b), other: Some(BodyId(p.a)), collider: (p.key.1 & 0xffff) as usize, normal: -p.n, ..one });
+                let two = (p.b != NONE).then(|| Touch { body: BodyId(p.b), other: Some(BodyId(p.a)), collider: (p.key.1 & 0xffff) as usize, normal: -p.n, drag: -one.drag, ..one });
                 std::iter::once(one).chain(two)
             })
         })
@@ -691,6 +697,7 @@ fn solve(bodies: &mut [Body], pairs: &mut [Pair], h: f64, soft: Soft, bias: bool
             let j = total - c.jn;
             c.jn = total;
             c.peak = c.peak.max(total / h);
+            c.span = h;
             push(bodies, p.a, p.b, c.ra, c.rb, p.n * j);
         }
         for c in &mut p.points {

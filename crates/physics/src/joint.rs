@@ -67,6 +67,11 @@ impl Joint {
         j
     }
 
+    /// Moves the hold on `a` to another point of that body, given in world space.
+    pub fn grip_at(&mut self, bodies: &[Body], anchor: Vec3) {
+        self.at[0] = bodies[self.a.0 as usize].pose.inv_point(anchor);
+    }
+
     pub fn angle(&self, bodies: &[Body]) -> f64 {
         let qa = bodies[self.a.0 as usize].pose.q;
         let qb = self.b.map_or(Quat::IDENTITY, |b| bodies[b.0 as usize].pose.q);

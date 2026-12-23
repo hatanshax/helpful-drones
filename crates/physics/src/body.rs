@@ -181,6 +181,28 @@ impl Body {
     pub fn set_frame(&mut self, frame: Pose) {
         self.pose = Pose::new(frame.point(self.com), frame.q);
     }
+    /// Swaps mass, balance and shape in place: a payload released, a passenger aboard.
+    pub fn refit(&mut self, def: BodyDef) {
+        let new = def.build(self.frame());
+        let vel = self.velocity_at(new.pose.p - self.pose.p);
+        let belts = std::mem::take(&mut self.colliders);
+        *self = Body {
+            vel,
+            spin: self.spin,
+            damp: self.damp,
+            layer: self.layer,
+            mask: self.mask,
+            tag: self.tag,
+            sleeps: self.sleeps,
+            asleep: self.asleep,
+            live: self.live,
+            island: self.island,
+            ..new
+        };
+        for (c, old) in self.colliders.iter_mut().zip(belts) {
+            c.belt = old.belt;
+        }
+    }
     /// A definition-frame point, relative to the centre of mass, in world axes.
     pub fn arm(&self, at: Vec3) -> Vec3 {
         self.pose.q * (at - self.com)

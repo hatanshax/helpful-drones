@@ -1,0 +1,165 @@
+//! A rescue boat: twin water jets under a broad inflatable-collared hull that people can climb onto.
+
+use super::battery::{Battery, Rating};
+use crate::env::{Air, Water};
+use crate::surface::Surface;
+use hd_physics::{BodyDef, BodyId, Hull, Pose, Vec2, Vec3, World};
+use std::sync::Arc;
+
+pub const LENGTH: f64 = 2.6;
+pub const BEAM: f64 = 1.3;
+const DEPTH: f64 = 0.38;
+/// Static thrust of one jet, N.
+const THRUST: f64 = 260.0;
+/// Speed at which a jet no longer pushes, m/s.
+const JET: f64 = 7.5;
+const COLUMNS: (usize, usize) = (12, 5);
+
+pub struct Boat {
+    pub body: BodyId,
+    pub battery: Battery,
+    /// Left and right jets, -1 to 1.
+    pub throttle: [f64; 2],
+    /// Reached so far: impellers take a moment.
+    pub jets: [f64; 2],
+    pub watts: f64,
+    pub load: Vec<(Vec3, f64)>,
+    pub afloat: bool,
+    pub powered: bool,
+}
+
+/// Underside of the hull: a shallow vee, swept up at the bow.
+fn keel(x: f64, y: f64) -> f64 {
+    let bow = ((x - 0.45) / (LENGTH * 0.5 - 0.45)).max(0.0);
+    -0.16 + 0.24 * bow * bow + 0.10 * (y / (BEAM * 0.5)).abs()
+}
+
+impl Boat {
+    pub const MASS: f64 = 85.0;
+    pub const PAYLOAD: f64 = 300.0;
+
+    fn definition(load: &[(Vec3, f64)]) -> BodyDef {
+        let shell = Surface::Plastic.material();
+        let l = LENGTH * 0.5;
+        let profile = [
+            Vec2::new(-l, keel(-l, 0.0)),
+            Vec2::new(0.45, keel(0.45, 0.0)),
+            Vec2::new(0.95, keel(0.95, 0.0)),
+            Vec2::new(l, keel(l, 0.0)),
+            Vec2::new(l, DEPTH - 0.16),
+            Vec2::new(-l, DEPTH - 0.16),
+        ];
+        let mut def = BodyDef::default().solid(Arc::new(Hull::prism(&profile, BEAM * 0.5)), Pose::IDENTITY, shell, 40.0).ballast(
+            Vec3::new(-0.35, 0.0, -0.08),
+            Vec3::new(0.45, 0.35, 0.06),
+            45.0,
+        );
+        for (at, mass) in load {
+            def = def.ballast(*at, Vec3::new(0.35, 0.2, 0.2), *mass);
+        }
+        def
+    }
+
+    pub fn new(world: &mut World, at: Pose) -> Self {
+        let mut body = Self::definition(&[]).build(at);
+        body.sleeps = false;
+        body.layer = crate::layer::CRAFT;
+        Self {
+            body: world.add(body),
+            battery: Battery::new(Rating { volts: 48.0, amp_hours: 80.0, milliohms: 12.0 }),
+            throttle: [0.0; 2],
+            jets: [0.0; 2],
+            watts: 0.0,
+            load: Vec::new(),
+            afloat: false,
+            powered: true,
+        }
+    }
+
+    pub fn stow(&mut self, world: &mut World, load: Vec<(Vec3, f64)>) {
+        world.body_mut(self.body).refit(Self::definition(&load));
+        self.load = load;
+    }
+
+    pub fn aboard(&self) -> f64 {
+        self.load.iter().map(|l| l.1).sum()
+    }
+
+    pub fn actuate(&mut self, world: &mut World, water: Option<&Water>, air: &Air, time: f64, h: f64) {
+        let live = self.powered && !self.battery.empty();
+        for i in 0..2 {
+            let goal = if live { self.throttle[i].clamp(-1.0, 1.0) } else { 0.0 };
+            self.jets[i] += (goal - self.jets[i]) * (h / 0.35).min(1.0);
+        }
+        let body = world.body_mut(self.body);
+        let frame = body.frame();
+        let q = frame.q;
+        let inv = q.inverse();
+        self.afloat = false;
+        let mut spent = 0.0;
+
+        if let Some(water) = water {
+            let (nx, ny) = COLUMNS;
+            let (dx, dy) = (LENGTH / nx as f64, BEAM / ny as f64);
+            let area = dx * dy;
+            let mut wet = 0;
+            let mut stream = Vec2::ZERO;
+            for i in 0..nx {
+                let x = -LENGTH * 0.5 + dx * (i as f64 + 0.5);
+                for j in 0..ny {
+                    let y = -BEAM * 0.5 + dy * (j as f64 + 0.5);
+                    let low = frame.point(Vec3::new(x, y, keel(x, y)));
+                    let Some(here) = water.at(low.truncate()) else { continue };
+                    let level = here.level + water.ripple(low.truncate(), time, here.depth);
+                    let sunk = (level - low.z).clamp(0.0, DEPTH + 0.05);
+                    if sunk <= 0.0 {
+                        continue;
+                    }
+                    wet += 1;
+                    stream += here.flow;
+                    let arm = low + Vec3::Z * sunk * 0.5 - body.pose.p;
+                    let slip = inv * (body.velocity_at(arm) - here.flow.extend(0.0));
+                    let lift = 1000.0 * 9.80665 * area * sunk;
+                    let mut f = Vec3::Z * lift;
+                    // Lengthwise: skin friction, plus wave-making in proportion to displacement past the hump.
+                    let hump = (slip.x / (0.5 * (9.80665 * LENGTH).sqrt())).powi(4);
+                    let waves = 0.13 * lift * hump / (1.0 + hump) * slip.x.signum();
+                    let side = Vec3::new(
+                        -slip.x * area * (5.0 + 3.5 * slip.x.abs()) - waves,
+                        -slip.y * (90.0 * area + 330.0 * area * sunk / 0.12 * slip.y.abs()),
+                        -slip.z * (650.0 * area + 900.0 * area * slip.z.abs()),
+                    );
+                    f += q * side;
+                    body.push(f, arm);
+                }
+            }
+            if wet > 0 {
+                self.afloat = true;
+                let stream = (stream / wet as f64).extend(0.0);
+                for (i, y) in [0.32, -0.32].iter().enumerate() {
+                    // Water is drawn in near the keel, where it stays immersed.
+                    let nozzle = Vec3::new(-LENGTH * 0.5 + 0.12, *y, keel(-1.0, 0.12));
+                    let arm = body.arm(nozzle);
+                    let at = body.pose.p + arm;
+                    let drowned = water.at(at.truncate()).is_some_and(|w| w.level > at.z);
+                    if !drowned {
+                        continue;
+                    }
+                    let speed = (inv * (body.velocity_at(arm) - stream)).x;
+                    let jet = self.jets[i];
+                    // Reverse buckets turn back less than half of the flow.
+                    let push = jet * jet.abs() * THRUST * if jet < 0.0 { 0.45 } else { (1.0 - speed / JET).clamp(0.0, 1.0) };
+                    body.push(q * Vec3::X * push, arm);
+                    spent += jet.abs().powi(3) * THRUST * JET * 0.5 / 0.55;
+                }
+            }
+        }
+        let p = body.pose.p;
+        let wind = air.at(p, 1.0, 0.0) - body.vel;
+        let local = inv * wind;
+        let blow = local * Vec3::new(0.35, 0.85, 0.0) * (0.5 * air.density * local.length());
+        body.push(q * blow, Vec3::ZERO);
+        self.watts = if live { 40.0 + spent } else { 0.0 };
+        self.battery.draw(self.watts, h);
+    }
+}
