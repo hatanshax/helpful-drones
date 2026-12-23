@@ -39,9 +39,13 @@ pub struct Helm {
     /// Where the present leg began.
     from: Option<Vec2>,
     push: f64,
+    /// Turning a boat keeps up against waves and wind that push its bow aside all the time, rad/s.
+    trim: f64,
     /// Seconds for which a tipping boat still comes off what it rode up on, and the jets for that.
     ease: f64,
     retreat: f64,
+    /// Seconds since a boat last bumped into something.
+    clear: f64,
     /// Seconds a robot has been lying on its back or side.
     over: f64,
 }
@@ -126,8 +130,10 @@ impl Default for Helm {
             anchor: None,
             from: None,
             push: 0.0,
+            trim: 0.0,
             ease: 0.0,
             retreat: 0.0,
+            clear: f64::INFINITY,
             over: 0.0,
         }
     }
@@ -304,6 +310,7 @@ impl Helm {
     /// `flow` is the current under the hull.
     pub fn boat(&mut self, b: &mut Boat, world: &World, nav: &Nav, spin: f64, flow: Vec2, dt: f64) {
         let at = nav.pos.truncate();
+        self.clear = if world.touches().any(|t| t.body == b.body) { 0.0 } else { self.clear + dt };
         // Whoever pushes on now goes over: the way it came, until it lies flat again.
         self.ease = (self.ease - dt).max(0.0);
         if self.ease == 0.0 && b.aboard() > 0.0 && (nav.q * Vec3::Z).angle_between(Vec3::Z) > TIPPING {
@@ -336,7 +343,8 @@ impl Helm {
                         *q
                     });
                     self.hitch.stall(left, dt);
-                    if self.hitch.back > 0.0 {
+                    // Wedged, it jolts itself free. In open water that would only throw it about.
+                    if self.hitch.back > 0.0 && self.clear < 1.0 {
                         b.throttle = FREEING[self.hitch.tries.saturating_sub(1) % FREEING.len()];
                         return;
                     }
@@ -352,7 +360,8 @@ impl Helm {
         let surge = (vel - flow).dot(heading(nav));
         let mass = Boat::MASS + b.aboard();
         self.push = (self.push + (ahead - surge) * 25.0 * dt).clamp(-60.0, 160.0);
-        let turn = ((off * 1.4).clamp(-1.2, 1.2) - spin) * mass * 1.6;
+        self.trim = if off.abs() < 0.5 { (self.trim + off * 0.9 * dt).clamp(-0.5, 0.5) } else { self.trim * (1.0 - dt) };
+        let turn = ((off * 1.4 + self.trim).clamp(-1.2, 1.2) - spin) * mass * 1.6;
         b.thrust((ahead - surge) * mass * 1.2 + b.drag(ahead) + self.push, turn, surge);
     }
 }

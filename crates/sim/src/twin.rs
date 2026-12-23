@@ -10,6 +10,7 @@ use rayon::prelude::*;
 use serde::Serialize;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
+use std::f64::consts::FRAC_PI_4;
 use std::sync::Arc;
 
 pub const CELL: f64 = 2.0;
@@ -411,12 +412,22 @@ impl Twin {
         let step = |i: usize, j: usize, k: usize| {
             // Garden walls lie just below the surface of a flood.
             let h = open(j).filter(|_| !self.cuts_corner(i, k) && self.fenced[i] & (1 << k) == 0 && self.berth[j] > 0.85)?;
-            let tight = (0..8).filter(|k| self.fenced[j] & (1 << k) != 0 || self.beside(j, *k).is_none_or(|n| open(n).is_none())).count();
+            let shut = |j: usize, k: usize| self.fenced[j] & (1 << k) != 0 || self.beside(j, k).is_none_or(|n| open(n).is_none());
+            let tight = (0..8).filter(|k| shut(j, *k)).count();
+            // What the current would press it against is a lee shore, to be kept away from.
+            let down = (h.flow.to_angle() / FRAC_PI_4).round().rem_euclid(8.0) as usize;
+            let lee = if shut(j, down) {
+                1.0
+            } else if self.beside(j, down).is_some_and(|n| shut(n, down)) {
+                0.5
+            } else {
+                0.0
+            };
             // Pointing up into the stream far enough not to be carried off, what headway is left?
             let way = (self.centre(j) - self.centre(i)).normalize();
             let left = CRUISE * CRUISE - h.flow.perp_dot(way).powi(2);
             let headway = h.flow.dot(way) + left.max(0.0).sqrt();
-            (left > 0.0 && headway > 0.5).then(|| (CRUISE / headway).max(1.0) + 0.12 * tight as f64 + 0.25 * (h.flow.length() / 1.3).powi(2))
+            (left > 0.0 && headway > 0.5).then(|| (CRUISE / headway).max(1.0) + 0.12 * tight as f64 + 0.25 * (h.flow.length() / 1.3).powi(2) + 0.6 * lee * h.flow.length())
         };
         let start = (0..self.truth.len())
             .filter(|i| (self.centre(*i) - from).length() < 7.0 && open(*i).is_some())
@@ -427,6 +438,13 @@ impl Twin {
             way.push(to);
         }
         Some(way)
+    }
+
+    /// Whether a wall or fence stands between two places, above water or below.
+    pub fn walled(&self, from: Vec2, to: Vec2) -> bool {
+        let n = ((to - from).length() / (CELL * 0.45)).ceil().max(1.0) as usize;
+        let cells: Vec<usize> = (0..=n).filter_map(|i| self.index(from.lerp(to, i as f64 / n as f64))).collect();
+        cells.windows(2).any(|w| w[0] != w[1] && self.toward(w[0], w[1]).is_some_and(|k| self.fenced[w[0]] & (1 << k) != 0))
     }
 
     fn cuts_corner(&self, i: usize, k: usize) -> bool {

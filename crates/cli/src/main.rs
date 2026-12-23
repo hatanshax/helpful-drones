@@ -16,7 +16,7 @@ const HELP: &str = "hd <command> [--sites DIR]
   pace SITE/SCENARIO        measure how long a simulated second takes
   board SITE/SCENARIO [S]   print the operator's board after S seconds as JSON
   truth SITE/SCENARIO [S]   list where everyone really is, for scenario authors
-  near SITE/SCENARIO X Y    list what stands within three metres of a place
+  near SITE/SCENARIO X Y [S]  list what stands within three metres of a place, and the water there
   demo SITE/SCENARIO [SEED] let the coach play the mission and print what happened
   sweep SITE/SCENARIO N [FROM]  let the coach play it N times, each time in other gusts, and compare
   trace SITE/SCENARIO UNIT S [SEED [FROM EVERY]]
@@ -48,7 +48,8 @@ fn main() -> Result<(), Fault> {
         ["board", name, seconds] => board(&sites, name, seconds.parse()?),
         ["truth", name] => truth(&sites, name, 0.0),
         ["truth", name, seconds] => truth(&sites, name, seconds.parse()?),
-        ["near", name, x, y] => near(&sites, name, hd_sim::physics::Vec2::new(x.parse()?, y.parse()?)),
+        ["near", name, x, y] => near(&sites, name, hd_sim::physics::Vec2::new(x.parse()?, y.parse()?), 0.0),
+        ["near", name, x, y, seconds] => near(&sites, name, hd_sim::physics::Vec2::new(x.parse()?, y.parse()?), seconds.parse()?),
         ["demo", name] => demo(&sites, name, None),
         ["demo", name, seed] => demo(&sites, name, Some(seed.parse()?)),
         ["sweep", name, runs] => sweep::sweep(&sites, name, 0, runs.parse()?),
@@ -102,11 +103,15 @@ fn truth(sites: &std::path::Path, name: &str, seconds: f64) -> Result<(), Fault>
     Ok(())
 }
 
-fn near(sites: &std::path::Path, name: &str, at: hd_sim::physics::Vec2) -> Result<(), Fault> {
-    let sim = Sim::open(sites, name)?;
+fn near(sites: &std::path::Path, name: &str, at: hd_sim::physics::Vec2, seconds: f64) -> Result<(), Fault> {
+    let mut sim = Sim::open(sites, name)?;
+    sim.run(seconds);
     let ground = sim.site.now.height(at.x, at.y);
     let around = hd_sim::physics::Aabb { min: (at - 3.0).extend(ground - 1.0), max: (at + 3.0).extend(ground + 12.0) };
     println!("ground at {ground:.2}, {:.2} before", sim.site.before.height(at.x, at.y));
+    if let Some(w) = sim.water.as_ref().and_then(|w| w.at(at)) {
+        println!("water at {:.2}, {:.2} deep, running {:.2} m/s towards {:.0}°", w.level, w.depth, w.flow.length(), w.flow.x.atan2(w.flow.y).to_degrees().rem_euclid(360.0));
+    }
     let row = |kind: &str, b: hd_sim::physics::Aabb, surface: u8, layer: u32| {
         let what = format!("{:?}", hd_sim::Surface::of(surface));
         println!(
@@ -155,7 +160,11 @@ fn trace(sites: &std::path::Path, name: &str, unit: &str, seed: Option<u64>, [fr
         let real = sim.units[k].frame(&sim.world);
         let met: Vec<String> = sim.world.touches().filter(|t| t.body == sim.units[k].body()).map(|t| format!("{:?} {:.0}", hd_sim::Surface::of(t.surface), t.force)).collect();
         let machine = match &sim.units[k].craft {
-            hd_sim::unit::Craft::Sea(c) => format!("jets {:4.1} {:4.1} touching {met:?}", c.jets[0], c.jets[1]),
+            hd_sim::unit::Craft::Sea(c) => {
+                let flow = sim.water.as_ref().and_then(|w| w.at(real.p.truncate())).map_or(hd_sim::physics::Vec2::ZERO, |w| w.flow);
+                let wind = sim.air.at(real.p + hd_sim::physics::Vec3::Z * 0.5, 0.5, 1.0);
+                format!("jets {:4.1} {:4.1} current ({:4.1}, {:4.1}) wind ({:4.1}, {:4.1}) touching {met:?}", c.jets[0], c.jets[1], flow.x, flow.y, wind.x, wind.y)
+            }
             hd_sim::unit::Craft::Ground(c) => format!("belts {:4.1} {:4.1} touching {met:?}", c.belts[0], c.belts[1]),
             hd_sim::unit::Craft::Air(_) => String::new(),
         };

@@ -311,7 +311,7 @@ impl Rotorcraft {
     /// Shaft torque per newton of thrust near hover.
     fn torque_ratio(&self) -> f64 {
         let b = &self.frame.blade;
-        let t = self.frame.mass * 9.81 / self.frame.rotors.len() as f64;
+        let t = self.frame.mass * hd_physics::G / self.frame.rotors.len() as f64;
         let tip = self.frame.speed_for(t, 1.2) * b.radius;
         let v = (t / (2.0 * 1.2 * b.area())).sqrt();
         (b.kappa * v + b.solidity * b.drag / 8.0 * 1.2 * b.area() * tip.powi(3) / t) / tip * b.radius

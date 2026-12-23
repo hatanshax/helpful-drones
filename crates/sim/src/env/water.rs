@@ -4,7 +4,7 @@
 //! formula, so that the display and the buoyancy agree.
 
 use super::shallow::{Bank, DRY, Flux, Gain, LANES as TILE, State, cross, quicken, settle};
-use hd_physics::Vec2;
+use hd_physics::{G, Vec2, Vec3};
 use rayon::prelude::*;
 use std::f64::consts::TAU;
 
@@ -30,6 +30,16 @@ pub struct Breach {
     pub duration: f64,
     pub sill: f64,
     pub cells: Vec<(usize, f32)>,
+}
+
+/// What ripples do to the surface at a place.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Swell {
+    /// Above the solved level, m.
+    pub height: f64,
+    pub slope: Vec2,
+    /// Velocity of the water itself, on top of the current.
+    pub motion: Vec3,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -166,16 +176,21 @@ impl Water {
         self.share = (BATCH * ny / cells.max(1)).clamp(1, ny);
     }
 
-    /// Wind waves limited by a short fetch.
+    /// Wind waves over a few hundred metres of open water: height after the shore protection manuals (SMB), as steep as
+    /// waves get before they break at most.
     pub fn ruffle(&mut self, wind: f64, way: Vec2, seed: u64) {
+        const FETCH: f64 = 600.0;
         let mut rng = crate::rng::Rng::fork(seed, "ripples");
-        let height = (0.004 * wind * wind).min(0.10);
+        let height = 0.0016 * (G * FETCH).sqrt() * wind / G;
+        // Eight trains that together have this significant height, four times the root mean square.
+        let share = |i: i32| 0.86_f64.powi(i);
+        let first = height / 4.0 / (0.5 * (0..8).map(|i| share(i).powi(2)).sum::<f64>()).sqrt();
         self.ripples = (0..8)
             .map(|i| {
-                let length = 5.0 * 0.72_f64.powi(i) * rng.range(0.9, 1.1);
+                let length = 4.0 * 0.74_f64.powi(i) * rng.range(0.9, 1.1);
                 let k = TAU / length;
                 let a = way.y.atan2(way.x) + rng.range(-0.9, 0.9);
-                Ripple { k: Vec2::new(a.cos(), a.sin()) * k, omega: (9.81 * k).sqrt(), amp: height * 0.5 * 0.8_f64.powi(i), phase: rng.range(0.0, TAU) }
+                Ripple { k: Vec2::new(a.cos(), a.sin()) * k, omega: (G * k).sqrt(), amp: (first * share(i)).min(0.03 * length), phase: rng.range(0.0, TAU) }
             })
             .collect();
     }
@@ -330,10 +345,19 @@ impl Water {
         (sum > 0.05).then(|| Here { level: level / sum, depth: (level - bed) / sum, flow: flow / sum })
     }
 
-    /// Height of the ripples above the solved level.
-    pub fn ripple(&self, p: Vec2, time: f64, depth: f64) -> f64 {
+    /// The ripples at a place.
+    pub fn swell(&self, p: Vec2, time: f64, depth: f64) -> Swell {
         let calm = (depth / 0.8).clamp(0.0, 1.0);
-        calm * self.ripples.iter().map(|r| r.amp * (r.k.dot(p) - r.omega * time + r.phase).sin()).sum::<f64>()
+        let mut out = Swell::default();
+        for r in &self.ripples {
+            let (sin, cos) = (r.k.dot(p) - r.omega * time + r.phase).sin_cos();
+            let amp = calm * r.amp;
+            out.height += amp * sin;
+            out.slope += r.k * (amp * cos);
+            // Water goes round in circles: forward on the crest, up before it.
+            out.motion += (r.k.normalize_or_zero() * sin).extend(-cos) * (amp * r.omega);
+        }
+        out
     }
 
     /// Per cell: depth, level, flow east, flow north.

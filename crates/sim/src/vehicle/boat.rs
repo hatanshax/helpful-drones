@@ -3,7 +3,7 @@
 use super::battery::{Battery, Rating};
 use crate::env::{Air, Water};
 use crate::surface::Surface;
-use hd_physics::{BodyDef, BodyId, Hull, Pose, Vec2, Vec3, World};
+use hd_physics::{BodyDef, BodyId, G, Hull, Pose, Vec2, Vec3, World};
 use std::sync::Arc;
 
 pub const LENGTH: f64 = 2.6;
@@ -133,19 +133,20 @@ impl Boat {
                     let y = -BEAM * 0.5 + dy * (j as f64 + 0.5);
                     let low = frame.point(Vec3::new(x, y, keel(x, y)));
                     let Some(here) = water.at(low.truncate()) else { continue };
-                    let level = here.level + water.ripple(low.truncate(), time, here.depth);
-                    let sunk = (level - low.z).clamp(0.0, DEPTH + 0.05);
+                    let swell = water.swell(low.truncate(), time, here.depth);
+                    let sunk = (here.level + swell.height - low.z).clamp(0.0, DEPTH + 0.05);
                     if sunk <= 0.0 {
                         continue;
                     }
                     wet += 1;
                     stream += here.flow;
                     let arm = low + Vec3::Z * sunk * 0.5 - body.pose.p;
-                    let slip = inv * (body.velocity_at(arm) - here.flow.extend(0.0));
-                    let lift = 1000.0 * 9.80665 * area * sunk;
-                    let mut f = Vec3::Z * lift;
+                    let slip = inv * (body.velocity_at(arm) - here.flow.extend(0.0) - swell.motion);
+                    let lift = 1000.0 * G * area * sunk;
+                    // Water presses at right angles to its surface.
+                    let mut f = (-swell.slope).extend(1.0) * lift;
                     // Lengthwise: skin friction, plus wave-making in proportion to displacement past the hump.
-                    let hump = (slip.x / (0.5 * (9.80665 * LENGTH).sqrt())).powi(4);
+                    let hump = (slip.x / (0.5 * (G * LENGTH).sqrt())).powi(4);
                     let waves = 0.13 * lift * hump / (1.0 + hump) * slip.x.signum();
                     // Sideways the immersed flank is a bluff plate, shared by the columns across it.
                     let flank = 0.5 * 1000.0 * 1.2 * sunk / BEAM;

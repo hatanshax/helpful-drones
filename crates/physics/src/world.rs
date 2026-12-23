@@ -127,7 +127,7 @@ impl Default for World {
 impl World {
     pub fn new() -> Self {
         Self {
-            gravity: Vec3::new(0.0, 0.0, -9.80665),
+            gravity: Vec3::new(0.0, 0.0, -crate::G),
             bodies: Vec::new(),
             joints: Vec::new(),
             terrain: None,

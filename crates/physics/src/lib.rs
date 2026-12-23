@@ -11,6 +11,9 @@ pub mod math;
 pub mod terrain;
 pub mod world;
 
+/// Standard gravity, m/s2.
+pub const G: f64 = 9.80665;
+
 pub use body::{Belt, Body, BodyDef, BodyId, Collider, Fixed, Material};
 pub use hull::{Hull, MassProps};
 pub use joint::{Joint, Link, Servo};

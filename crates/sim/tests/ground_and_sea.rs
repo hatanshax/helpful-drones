@@ -225,6 +225,33 @@ fn boat_speed_and_drift() {
 }
 
 #[test]
+fn waves_carry_a_boat_along_and_do_not_draw_it_to_where_they_come_from() {
+    let air = calm();
+    let mut aside = Vec::new();
+    for (wind, speed) in [(6.0, 0.0), (6.0, 3.0), (12.0, 3.0)] {
+        let (mut w, mut water) = pool(3.0, Vec2::ZERO);
+        // Waves run north through still air; the boat goes east, or lies still.
+        water.ruffle(wind, Vec2::Y, 5);
+        let mut b = Boat::new(&mut w, Pose::at(Vec3::Z * 0.1));
+        let mut helm = Helm::default();
+        if speed > 0.0 {
+            helm.follow(vec![Vec2::new(60.0, 0.0)], speed);
+        }
+        let mut most = 0.0_f64;
+        for _ in 0..(14.0 / DT) as usize {
+            let (f, vel, spin) = (w.body(b.body).frame(), w.body(b.body).vel, w.body(b.body).spin.z);
+            helm.boat(&mut b, &w, &Nav { pos: f.p, vel, q: f.q, fix: Fix::Rtk, height: 0.0, touching: true }, spin, Vec2::ZERO, DT);
+            sail(&mut w, &mut b, &water, &air, DT);
+            most = if f.p.y.abs() > most.abs() { f.p.y } else { most };
+        }
+        let height = 4.0 * water.ripples.iter().map(|r| 0.5 * r.amp * r.amp).sum::<f64>().sqrt();
+        println!("waves of {:.0} cm: {:.1} m made good, {most:.2} m aside at most", height * 100.0, w.body(b.body).pose.p.x);
+        aside.push(most);
+    }
+    assert!(aside.iter().all(|y| (-0.4..0.8).contains(y)), "{aside:.2?}");
+}
+
+#[test]
 fn a_boat_works_itself_off_a_roof_just_awash() {
     let (mut w, water) = pool(3.0, Vec2::ZERO);
     let air = calm();

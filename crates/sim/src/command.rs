@@ -370,8 +370,11 @@ impl Sim {
             Craft::Air(_) => None,
             Craft::Ground(_) => self.twin.drive(from, to, near, self.water.as_ref(), marked),
             Craft::Sea(_) => self.water.as_ref().and_then(|w| match near {
-                // Close enough to see it all, the boat picks its place itself.
-                Some(r) if r < 4.0 && (to - from).length() < 12.0 => berth(&self.world, w, to, r, from).map(|at| vec![at]).or_else(|| self.twin.sail(from, to, None, w)),
+                // Close enough to see it all, the boat picks its place itself, and goes round a wall that lies between.
+                Some(r) if r < 4.0 && (to - from).length() < 12.0 => match berth(&self.world, w, to, r, from) {
+                    Some(at) if !self.twin.walled(from, at) => Some(vec![at]),
+                    spot => self.twin.sail(from, spot.unwrap_or(to), None, w),
+                },
                 _ => self.twin.sail(from, to, near, w),
             }),
         };

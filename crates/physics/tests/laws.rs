@@ -3,8 +3,6 @@
 use hd_physics::*;
 use std::sync::Arc;
 
-const G: f64 = 9.80665;
-
 fn cube(half: f64) -> Arc<Hull> {
     Arc::new(Hull::cuboid(Vec3::splat(half)))
 }

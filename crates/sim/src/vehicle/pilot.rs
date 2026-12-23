@@ -3,11 +3,9 @@
 //! Position, velocity, attitude and body rate loops are nested; each mode decides where the chain starts.
 
 use super::rotorcraft::{Airframe, torque_for};
-use hd_physics::{Mat3, Quat, Vec2, Vec3, wrap};
+use hd_physics::{G, Mat3, Quat, Vec2, Vec3, wrap};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
-
-const G: f64 = 9.80665;
 
 /// Stick deflections from -1 to 1 as the operator means them: right, forward, clockwise, up.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]

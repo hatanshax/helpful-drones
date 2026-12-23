@@ -387,7 +387,7 @@ impl Sim {
             self.jet.push(p);
             let mut hit = None;
             for _ in 0..60 {
-                v += (Vec3::new(0.0, 0.0, -9.81) - v * 0.02 * v.length()) * 0.05;
+                v += (Vec3::new(0.0, 0.0, -hd_physics::G) - v * 0.02 * v.length()) * 0.05;
                 let d = v * 0.05;
                 if let Some(h) = self.world.ray(p, d.normalize(), d.length(), layer::SOLID, Some(c.body)) {
                     hit = Some(h.point);
@@ -464,13 +464,13 @@ fn float(w: &mut World, d: &Drop, water: Option<&Water>, air: &Air, time: f64) {
     let b = w.body_mut(d.body);
     let wind = air.at(b.pose.p, 2.0, 0.0) - b.vel;
     b.push(wind * wind.length() * 0.5 * 1.2 * half.x * half.y * 4.0 * 0.6, Vec3::ZERO);
-    let Some(here) = water.and_then(|w| w.at(b.pose.p.truncate())) else { return };
-    let level = here.level + water.map_or(0.0, |w| w.ripple(b.pose.p.truncate(), time, here.depth));
-    let sunk = ((level - b.pose.p.z) / (2.0 * half.z) + 0.5).clamp(0.0, 1.0);
+    let at = b.pose.p.truncate();
+    let Some((here, swell)) = water.and_then(|w| w.at(at).map(|here| (here, w.swell(at, time, here.depth)))) else { return };
+    let sunk = ((here.level + swell.height - b.pose.p.z) / (2.0 * half.z) + 0.5).clamp(0.0, 1.0);
     if sunk > 0.0 {
         let volume = 8.0 * half.x * half.y * half.z * if d.item == Item::LifeBuoy { 0.55 } else { 0.9 };
-        let slip = here.flow.extend(0.0) - b.vel;
-        b.push(Vec3::Z * 9810.0 * volume * sunk + slip * (6.0 + 25.0 * slip.length()) * sunk, Vec3::ZERO);
+        let slip = here.flow.extend(0.0) + swell.motion - b.vel;
+        b.push((-swell.slope).extend(1.0) * 1000.0 * hd_physics::G * volume * sunk + slip * (6.0 + 25.0 * slip.length()) * sunk, Vec3::ZERO);
         let spin = b.spin;
         b.twist(-spin * 0.4 * sunk);
     }
