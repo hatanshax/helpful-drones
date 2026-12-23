@@ -15,6 +15,11 @@ Point = Sequence[float]
 DEGREE = 111318.84502145034
 
 
+def apart(origin: Record, lat: float, lon: float, alt: float = 0.0) -> tuple[float, float, float]:
+    """How far a place on the globe lies east, north and above another, m."""
+    return (lon - origin.lon) * DEGREE * math.cos(math.radians((lat + origin.lat) / 2)), (lat - origin.lat) * DEGREE, alt - origin.alt
+
+
 class Mission:
     """What the command post knows is in `board`, everything that has happened in `facts`."""
 
@@ -124,8 +129,7 @@ class Mission:
 
     def local(self, lat: float, lon: float, alt: float = 0.0) -> tuple[float, float, float]:
         """A place on the globe, degrees, in metres of the site."""
-        o = self.brief.site
-        return (lon - o.lon) * DEGREE * math.cos(math.radians((lat + o.lat) / 2)), (lat - o.lat) * DEGREE, alt - o.alt
+        return apart(self.brief.site, lat, lon, alt)
 
     def globe(self, x: float, y: float, z: float = 0.0) -> tuple[float, float, float]:
         """Latitude, longitude and height above sea level of a place at the site."""

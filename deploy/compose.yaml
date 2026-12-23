@@ -1,0 +1,15 @@
+# docker compose -f deploy/compose.yaml up --build -d
+services:
+  simulation:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: helpful-drones
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    ports:
+      # Whoever reaches this port may run missions here. For other computers, set BIND to an address in a private network.
+      - "${BIND:-127.0.0.1}:4810:4810"

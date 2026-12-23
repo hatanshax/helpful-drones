@@ -2,7 +2,9 @@
 
 import math
 import os
+import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 from pathlib import Path
@@ -10,7 +12,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parents[1]))
 
 from helpful_drones import Simulator  # noqa: E402
-from helpful_drones.ardupilot import Firmware  # noqa: E402
+from helpful_drones.ardupilot import PARAMS, Firmware  # noqa: E402
+from helpful_drones.telemetry import Telemetry  # noqa: E402
 
 try:
     from pymavlink import mavutil
@@ -21,11 +24,29 @@ except ImportError:
 SPEED = 8.0
 
 
+class Elsewhere:
+    """A quadrotor in Canberra, as far as we are concerned a real one: ArduPilot with the physics built into it."""
+
+    address, second = "tcp:127.0.0.1:5760", "tcp:127.0.0.1:5762"
+
+    def __init__(self):
+        self._files = tempfile.TemporaryDirectory()
+        defaults = f"{PARAMS / 'common.parm'},{PARAMS / 'quad.parm'}"
+        command = [Path(os.environ["ARDUPILOT"]) / "arducopter", "--model", "x", "--home", "-35.363261,149.165230,584,90", "--defaults", defaults, "--speedup", str(SPEED)]
+        self._process = subprocess.Popen(command, cwd=self._files.name, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def close(self):
+        self._process.kill()
+        self._process.wait()
+        self._files.cleanup()
+
+
 class Pilot:
     """A ground station's end of the line. The mission runs on a thread of its own, or the firmware would stand still."""
 
     def __init__(self, mission, unit, firmware):
         self.mission, self.unit = mission, unit
+        self.also = lambda: None
         self._leave = threading.Event()
         self._clock = threading.Thread(target=self._run)
         self._clock.start()
@@ -34,6 +55,7 @@ class Pilot:
 
     def _run(self):
         for _ in self.mission.live(speed=SPEED, every=0.02):
+            self.also()
             if self._leave.is_set():
                 return
 
@@ -77,12 +99,15 @@ class Pilot:
 
 @unittest.skipUnless(mavutil and "ARDUPILOT" in os.environ, "needs pymavlink, and ARDUPILOT naming the folder with the firmware")
 class RealFirmware(unittest.TestCase):
-    def control(self, scenario, name):
+    def open(self, scenario, name):
         sim = Simulator()
         self.addCleanup(sim.close)
         mission = sim.open(scenario)
         self.addCleanup(mission.close)
-        unit = mission[name]
+        return mission, mission[name]
+
+    def control(self, scenario, name):
+        mission, unit = self.open(scenario, name)
         firmware = Firmware(unit, os.environ["ARDUPILOT"], speed=SPEED)
         self.addCleanup(firmware.close)
         pilot = Pilot(mission, unit, firmware)
@@ -106,6 +131,23 @@ class RealFirmware(unittest.TestCase):
         self.assertTrue(pilot.until(lambda: not pilot.unit.state.flying, 120))
         self.assertLess(self.off(pilot, x, y), 1.5)
         self.assertIsNone(pilot.unit.state.harm)
+
+    def test_a_stand_in(self):
+        mission, unit = self.open("minase/quake", "tobi")
+        real = Elsewhere()
+        self.addCleanup(real.close)
+        pilot = Pilot(mission, unit, real)
+        twin = Telemetry(unit, real.second, here=True)
+        self.addCleanup(twin.close)
+        self.addCleanup(pilot.close)
+        pilot.also = twin.update
+        self.assertTrue(pilot.arm())
+        x, y, z = unit.state.at
+        self.assertTrue(pilot.ask(mav.MAV_CMD_NAV_TAKEOFF, 0, 0, 0, 0, 0, 0, 15))
+        self.assertTrue(pilot.until(lambda: unit.state.flying and unit.state.at[2] - z > 14, 30))
+        pilot.go(20, 30, 20)
+        self.assertTrue(pilot.until(lambda: self.off(pilot, x + 20, y + 30) < 1, 30))
+        self.assertLess(unit.state.charge, 1)
 
     def drive(self, scenario, name, goals, near):
         pilot, (x, y, _) = self.control(scenario, name)
