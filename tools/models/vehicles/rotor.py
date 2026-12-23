@@ -39,7 +39,7 @@ STATIONS = np.array(
 
 @dataclass(frozen=True)
 class Drive:
-    """Rotors evenly round a circle, the first `first` degrees from the nose; even ones turn counter-clockwise."""
+    """Rotors evenly round a circle, the first `first` degrees from the nose; odd ones turn counter-clockwise."""
 
     count: int
     reach: float
@@ -60,11 +60,11 @@ class Drive:
     def nodes(self, model):
         """`rotor_i` turn, `disc_i` stay."""
         at = [(m @ [0, 0, self.height, 1])[:3] for m in self.spots]
-        lead = model.node("rotor_0", at[0])
-        _propeller(lead, at[0])
-        plane = model.node("disc_0", at[0]).mesh("disc", "blade", _disc(at[0]), material="disc")
-        for i in range(1, self.count):
-            model.again(f"rotor_{i}", lead, at[i], under=np.diag([1.0, -1 if i % 2 else 1, 1, 1]))
+        lead = model.node("rotor_1", at[1])
+        _propeller(lead, at[1])
+        plane = model.node("disc_1", at[1]).mesh("disc", "blade", _disc(at[1]), material="disc")
+        for i in (0, *range(2, self.count)):
+            model.again(f"rotor_{i}", lead, at[i], under=np.diag([1.0, 1 if i % 2 else -1, 1, 1]))
             model.again(f"disc_{i}", plane, at[i])
         model.pictures["disc.png"] = _blur
 
@@ -84,7 +84,7 @@ class Drive:
     def paint(self, c):
         """Blade tips, and the openings of the motor bells."""
         i, spot = c.on("blade"), self.spots[0]
-        r = np.hypot(*(c.at[i, :2] - spot[:2, 3].astype(np.float32)).T)
+        r = np.hypot(*(c.at[i, :2] - self.spots[1][:2, 3].astype(np.float32)).T)
         c.coat(i[r > TIP], "orange")
         c.coat(i[(r > BAND[0]) & (r < BAND[1])], "white")
         c.sockets("grip bolt", 0.0040)

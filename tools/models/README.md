@@ -29,7 +29,7 @@ Every model in `game/assets` is made by a script here, so it can be rebuilt, cor
 ## Measures that must match the physics
 
 Aircraft: rotor `i` of `n` sits at angle `first + 360° i/n` (counter-clockwise from the nose, seen from above). Even rotors turn
-counter-clockwise, odd ones clockwise.
+clockwise, odd ones counter-clockwise, as on most real ones: the front right one turns counter-clockwise.
 
 | | hexa "Tobi" | quad |
 |---|---|---|

@@ -15,6 +15,7 @@ const SIZES := {
 	"vending": [1.0, 0.74, 1.84, 0.03], "fishing_boat": [7.5, 2.0, 0.0, 0.10], "fish_crates": [1.2, 0.9, 0.8, 0.04],
 	"barrier": [2.0, 0.6, 0.84, 0.03], "block_wall_debris": [2.0, 1.1, 0.24, 0.40], "boulder": [1.5, 1.3, 0.85, 0.03],
 	"tree_trunk": [6.4, 0.0, 0.0, 0.50], "fallen_pole": [9.6, 0.0, 0.0, 1.15], "step_field": [1.2, 1.2, 0.4, 0.005],
+	"buoy": [0.56, 0.56, 0.9, 0.005], "placard": [0.0, 0.62, 1.36, 0.01], "windsock": [0.3, 0.3, 5.03, 0.01], "dummy": [1.72, 1.34, 0.30, 0.03],
 	"no_entry_tape": [3.0, 0.0, 0.0, 0.21], "guard_rail": [4.0, 0.0, 0.0, 0.01],
 }
 const CARS := ["kei_car", "van", "sedan", "kei_truck"]  # with paint to be tinted and a double for the distance

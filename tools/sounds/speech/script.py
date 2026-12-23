@@ -9,6 +9,8 @@ HERE = Path(__file__).resolve().parent
 SCENARIOS = HERE.parents[2] / "sites"
 LANGUAGES = ("ja", "en")
 _TAG = re.compile(r"\[[^\]]*\]|</?\w+>")
+_KEY = re.compile(r" ?[（(]\{\w+\}[）)]")
+_NOISE = re.compile(r"\*\w+\* ?|ゴホッ……")
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,9 @@ class Script:
             notes = [event["text"][language] for event in scenario.get("events", ()) if event.get("kind") == "note"]
             for k, words in enumerate(notes):
                 yield self._line(f"{file.stem}_note_{k}", self._role("staff", "dispatcher", language), words)
+            for key, text in ((scenario.get("exam") or {}).get("says") or scenario.get("says") or {}).items():
+                # Which key to press stands on the screen.
+                yield self._line(f"{file.stem}_{key}", self._role("staff", "instructor", language), _KEY.sub("", text[language]))
 
     def _staff(self, language):
         for key, text in self.announcements.items():
@@ -88,7 +93,7 @@ class Script:
                 spoken = speaker.manner + re.sub(r"[「」]", "", spoken)
         for written, sound in self.directions["readings"][speaker.language].items():
             spoken = spoken.replace(written, sound)
-        return Line(name, speaker, words, spoken)
+        return Line(name, speaker, _NOISE.sub("", words), spoken)
 
     def _role(self, group, name, language, prefix=""):
         role = self.cast[group][name]

@@ -44,6 +44,7 @@ SETS = {
     "found": ("generator", "boulder", "tyre", "chair"),
     "yard": ("aircon", "gas_bottles", "bicycle", "bin", "plant_pots", "road_cone", "no_entry_tape"),
     "street": ("sign_shelter", "post_box", "road_mirror", "guard_rail"),
+    "training": ("buoy", "placard", "windsock", "dummy"),
     "rooms": ("table_low", "futon", "sofa"),
     "cabinets": ("television", "fridge", "drawers"),
     "scraps": ("plank", "sheet_metal", "tile_pile"),

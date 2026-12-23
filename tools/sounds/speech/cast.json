@@ -155,6 +155,11 @@
     }
   },
   "staff": {
+    "instructor": {
+      "pitch": { "ja": [90, 175], "en": [85, 170] },
+      "ja": { "describe": "五十代後半の男性の声。中低音で温かく、はっきりした発音。", "manner": "[calm, friendly, clear]", "say": "[calm, friendly, clear]では、始めましょう。機体から目を離さずに、ゆっくり、ていねいに操縦してください。あわてなくて大丈夫です。" },
+      "en": { "describe": "A man in his late fifties, an experienced flying instructor standing beside his pupil outdoors. Warm, steady mid-low voice, clear articulation, unhurried, encouraging without gushing. Neutral English accent.", "say": "All right, let's begin. Keep your eyes on the aircraft and take it slowly. There's no hurry at all." }
+    },
     "dispatcher": {
       "pitch": { "ja": [85, 160], "en": [80, 150] },
       "ja": { "describe": "四十代の男性の声。低めで落ち着いた響き、乾いた明瞭な質感。", "manner": "[calm, matter-of-fact]", "say": "[calm, matter-of-fact]こちら、指令。現在、複数の通報が入っています。場所と状況を、順に伝えます。落ち着いて、対応してください。" },

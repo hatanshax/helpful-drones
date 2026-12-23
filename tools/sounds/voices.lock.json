@@ -31,6 +31,14 @@
   "nature": 4.3,
   "seconds": 0.88
  },
+ "en/boat_dock": {
+  "from": "17958c48f9087f8c",
+  "words": "Come alongside the landing stage on its outer side, and stay for five seconds.",
+  "heard": "Come alongside the landing stage on its outer side and stay for five seconds.",
+  "error": 0.0,
+  "nature": 4.51,
+  "seconds": 4.73
+ },
  "en/boat_full": {
   "from": "7d07b5ce634ea44c",
   "words": "Boat is full. Take it to shore.",
@@ -38,6 +46,30 @@
   "error": 0.0,
   "nature": 4.46,
   "seconds": 1.97
+ },
+ "en/boat_gates": {
+  "from": "04143b5353caf402",
+  "words": "Pass between the buoys, pair after pair.",
+  "heard": "Pass between the buoys, pair after pair.",
+  "error": 0.0,
+  "nature": 4.49,
+  "seconds": 2.48
+ },
+ "en/boat_keep": {
+  "from": "32b05d7e9c83bfa5",
+  "words": "Stay beside the buoy for twenty seconds without drifting off.",
+  "heard": "Stay beside the buoy for 20 seconds without drifting off.",
+  "error": 0.0,
+  "nature": 4.5,
+  "seconds": 2.8
+ },
+ "en/boat_swimmer": {
+  "from": "4e2fc239bbd518e1",
+  "words": "Close in on the dummy in the water, slowly, and stop right beside it. Do not let the hull touch it.",
+  "heard": "Close in on the dummy in the water slowly and stop right beside it. Do not let the hull touch it.",
+  "error": 0.0,
+  "nature": 4.52,
+  "seconds": 4.65
  },
  "en/call_elder_f_1": {
   "from": "e311635adec81d96",
@@ -119,6 +151,78 @@
   "nature": 4.42,
   "seconds": 2.52
  },
+ "en/crawler_back": {
+  "from": "f426e65c9bf83ef2",
+  "words": "Back out of the passage.",
+  "heard": "Back out of the passage.",
+  "error": 0.0,
+  "nature": 4.44,
+  "seconds": 1.12
+ },
+ "en/crawler_field": {
+  "from": "d61cbb19c9cef9ee",
+  "words": "Over the step field. The flippers work by themselves.",
+  "heard": "Over the step field, the flippers work by themselves.",
+  "error": 0.0,
+  "nature": 4.41,
+  "seconds": 3.46
+ },
+ "en/crawler_ramps": {
+  "from": "059a1aef10c3e99b",
+  "words": "Straight over the crossing ramps.",
+  "heard": "Straight over the crossing ramps.",
+  "error": 0.0,
+  "nature": 4.38,
+  "seconds": 1.44
+ },
+ "en/crawler_read": {
+  "from": "8ed562b26fa4cc90",
+  "words": "Lamp on, into the dark passage, and put the sign at its end in the middle of the picture.",
+  "heard": "Lamp on, into the dark passage, and put the sign at its end in the middle of the picture.",
+  "error": 0.0,
+  "nature": 4.51,
+  "seconds": 5.39
+ },
+ "en/crawler_round": {
+  "from": "69af99218ceccdb8",
+  "words": "Follow the dashed line round to the right.",
+  "heard": "Follow the dashed line round to the right.",
+  "error": 0.0,
+  "nature": 4.51,
+  "seconds": 2.08
+ },
+ "en/crawler_sills": {
+  "from": "2181c5ee6f80caa5",
+  "words": "Over the two sills, square on.",
+  "heard": "over the two sills, square on.",
+  "error": 0.0,
+  "nature": 4.42,
+  "seconds": 1.95
+ },
+ "en/crawler_slalom": {
+  "from": "76085ddd2f877a81",
+  "words": "Weave through the cones: right, left, right.",
+  "heard": "Weave through the cones. Right, left, right.",
+  "error": 0.0,
+  "nature": 4.47,
+  "seconds": 3.03
+ },
+ "en/crawler_stairs": {
+  "from": "06ffaf5b47ee70f5",
+  "words": "Up the stairs, across the gap and down the ramp.",
+  "heard": "Up the stairs, across the gap, and down the ramp.",
+  "error": 0.0,
+  "nature": 4.43,
+  "seconds": 3.28
+ },
+ "en/crawler_stop": {
+  "from": "30e33840b81a79d0",
+  "words": "Stop inside the white circle for three seconds.",
+  "heard": "Stop inside the white circle for three seconds.",
+  "error": 0.0,
+  "nature": 4.52,
+  "seconds": 2.44
+ },
  "en/crew_arrived": {
   "from": "529cec9f7e3c4600",
   "words": "Crew on scene.",
@@ -142,6 +246,182 @@
   "error": 0.0,
   "nature": 4.33,
   "seconds": 1.12
+ },
+ "en/fire_mariko_0": {
+  "from": "fd69d336f4680200",
+  "words": "Here! I'm in the office!",
+  "heard": "Here. I'm in the office.",
+  "error": 0.0,
+  "nature": 4.46,
+  "seconds": 1.87
+ },
+ "en/fire_mariko_1": {
+  "from": "a16383c8e06b35df",
+  "words": "The window is barred, I can't get out. I've shut the door. It's black with smoke out there.",
+  "heard": "The window is barred. I can't get out. I've shut the door. It's black with smoke out there.",
+  "error": 0.0,
+  "nature": 4.47,
+  "seconds": 5.7
+ },
+ "en/fire_mariko_2": {
+  "from": "b3c0b9fd2a4ff913",
+  "words": "Daiki went to the racks with a fire extinguisher, and he hasn't come back.",
+  "heard": "Daiki went to the racks with a fire extinguisher, and he hasn't come back,",
+  "error": 0.0,
+  "nature": 4.52,
+  "seconds": 4.38
+ },
+ "en/fire_note_0": {
+  "from": "eb91e99fad3f25bb",
+  "words": "Call received: a clerk and a warehouse worker are said to be still inside.",
+  "heard": "Call received. A clerk and a warehouse worker are said to be still inside,",
+  "error": 0.0,
+  "nature": 4.5,
+  "seconds": 4.89
+ },
+ "en/fire_shigeru_0": {
+  "from": "530a6a94fc4b93c5",
+  "words": "I'm Okamoto, the driver. I just made it out.",
+  "heard": "Key! Ah! I'm Okamoto, the driver. I just made it out.",
+  "error": 0.103,
+  "nature": 3.75,
+  "seconds": 4.48
+ },
+ "en/fire_shigeru_1": {
+  "from": "7033fb12daf03ab8",
+  "words": "It's burning in the back racks, at the far right end. The right-hand shutter is half open.",
+  "heard": "It's burning in the back racks at the far right end. The right-hand shutter is half open.",
+  "error": 0.0,
+  "nature": 4.41,
+  "seconds": 4.58
+ },
+ "en/fire_shigeru_2": {
+  "from": "d1688c3c9c5554c2",
+  "words": "I can walk. I'm coming over.",
+  "heard": "I can walk. I'm coming over.",
+  "error": 0.0,
+  "nature": 3.92,
+  "seconds": 1.68
+ },
+ "en/first_a": {
+  "from": "901af380ece24b97",
+  "words": "Nose to point A, and fly there.",
+  "heard": "nose to point A and fly there.",
+  "error": 0.0,
+  "nature": 4.51,
+  "seconds": 2.25
+ },
+ "en/first_a_first": {
+  "from": "3acb089566375005",
+  "words": "Turn the nose towards you and fly to point A.",
+  "heard": "Turn the nose towards you and fly to point A.",
+  "error": 0.0,
+  "nature": 4.45,
+  "seconds": 2.56
+ },
+ "en/first_b": {
+  "from": "ae1fda191f5eb817",
+  "words": "Nose to point B, and fly there.",
+  "heard": "nose to point B, and fly there.",
+  "error": 0.0,
+  "nature": 4.53,
+  "seconds": 2.33
+ },
+ "en/first_c_up": {
+  "from": "29f7a366083de2f6",
+  "words": "Nose to point C, climbing to 3.5 metres on the way.",
+  "heard": "Nose to point C, climbing to 3.5 meters on the way.",
+  "error": 0.0,
+  "nature": 4.52,
+  "seconds": 3.54
+ },
+ "en/first_d": {
+  "from": "17cf55f2d81f543c",
+  "words": "Nose to point D, and fly there.",
+  "heard": "nose to point D, and fly there.",
+  "error": 0.0,
+  "nature": 4.5,
+  "seconds": 2.49
+ },
+ "en/first_e_down": {
+  "from": "a91eac78e9fc7e5e",
+  "words": "Nose to point E, sinking to 1.5 metres on the way.",
+  "heard": "Nose to point E, sinking to 1.5 meters on the way.",
+  "error": 0.0,
+  "nature": 4.53,
+  "seconds": 3.63
+ },
+ "en/first_eight_go": {
+  "from": "c542ba96c52252a5",
+  "words": "Fly figure eights, left circle first, nose along the way.",
+  "heard": "Fly figure eights, left circle first, nose along the way.",
+  "error": 0.0,
+  "nature": 4.5,
+  "seconds": 4.0
+ },
+ "en/first_halt": {
+  "from": "ed1daf7da08aef8e",
+  "words": "Emergency! Stop and hover where you are.",
+  "heard": "emergency stop and hover where you are",
+  "error": 0.0,
+  "nature": 4.51,
+  "seconds": 2.81
+ },
+ "en/first_land": {
+  "from": "0ceb9b23cf11d001",
+  "words": "Land, please.",
+  "heard": "Land, please.",
+  "error": 0.0,
+  "nature": 4.5,
+  "seconds": 0.93
+ },
+ "en/first_on": {
+  "from": "9c3f62e4f9dc8190",
+  "words": "Carry on.",
+  "heard": "Carry on.",
+  "error": 0.0,
+  "nature": 4.3,
+  "seconds": 0.66
+ },
+ "en/first_out": {
+  "from": "fa1989bb32d57ba4",
+  "words": "Take the shortest way to above the pad, and land.",
+  "heard": "Take the shortest way to above the pad and land.",
+  "error": 0.0,
+  "nature": 4.5,
+  "seconds": 2.91
+ },
+ "en/first_pad": {
+  "from": "bc23814a0b79349e",
+  "words": "Nose to the pad, and fly above it.",
+  "heard": "nose to the pad, and fly above it.",
+  "error": 0.0,
+  "nature": 4.47,
+  "seconds": 2.6
+ },
+ "en/first_turn": {
+  "from": "b158accc40d3704d",
+  "words": "One full turn to the left, slowly: about twenty seconds.",
+  "heard": "One full turn to the left, slowly, about 20 seconds.",
+  "error": 0.0,
+  "nature": 4.5,
+  "seconds": 3.66
+ },
+ "en/first_up15": {
+  "from": "0c9d94f4a43c772a",
+  "words": "Take off and hover at 1.5 metres for five seconds.",
+  "heard": "Take off and hover at 1.5 meters for 5 seconds.",
+  "error": 0.0,
+  "nature": 4.51,
+  "seconds": 3.27
+ },
+ "en/first_up35": {
+  "from": "28be64daca082217",
+  "words": "Take off and hover at 3.5 metres for five seconds.",
+  "heard": "Take off and hover at 3.5 meters for 5 seconds.",
+  "error": 0.0,
+  "nature": 4.48,
+  "seconds": 3.35
  },
  "en/flood_goro_0": {
   "from": "2bbf7b13b104fa48",
@@ -431,6 +711,142 @@
   "nature": 4.38,
   "seconds": 0.93
  },
+ "en/second_a": {
+  "from": "901af380ece24b97",
+  "words": "Nose to point A, and fly there.",
+  "heard": "nose to point A and fly there.",
+  "error": 0.0,
+  "nature": 4.47,
+  "seconds": 2.33
+ },
+ "en/second_a_first": {
+  "from": "3acb089566375005",
+  "words": "Turn the nose towards you and fly to point A.",
+  "heard": "Turn the nose towards you and fly to point A.",
+  "error": 0.0,
+  "nature": 4.49,
+  "seconds": 2.46
+ },
+ "en/second_a_nose": {
+  "from": "964edaf5c8b1ba57",
+  "words": "Nose ahead all the time, move back to point A.",
+  "heard": "Nose ahead all the time, move back to point A.",
+  "error": 0.0,
+  "nature": 4.53,
+  "seconds": 3.12
+ },
+ "en/second_b": {
+  "from": "ae1fda191f5eb817",
+  "words": "Nose to point B, and fly there.",
+  "heard": "nose to point B and fly there.",
+  "error": 0.0,
+  "nature": 4.51,
+  "seconds": 2.47
+ },
+ "en/second_b_side": {
+  "from": "9cb94274b9d513b5",
+  "words": "Nose ahead, move sideways to point B.",
+  "heard": "Nose ahead, move sideways to point B.",
+  "error": 0.0,
+  "nature": 4.53,
+  "seconds": 2.67
+ },
+ "en/second_c": {
+  "from": "64155b064890764a",
+  "words": "Nose to point C, and fly there.",
+  "heard": "nose to point C, and fly there.",
+  "error": 0.0,
+  "nature": 4.47,
+  "seconds": 2.71
+ },
+ "en/second_d": {
+  "from": "17cf55f2d81f543c",
+  "words": "Nose to point D, and fly there.",
+  "heard": "nose to point D and fly there.",
+  "error": 0.0,
+  "nature": 4.52,
+  "seconds": 2.47
+ },
+ "en/second_e": {
+  "from": "fd11df82f4a5f1aa",
+  "words": "Nose to point E, and fly there.",
+  "heard": "nose to point E and fly there.",
+  "error": 0.0,
+  "nature": 4.47,
+  "seconds": 2.2
+ },
+ "en/second_e_side": {
+  "from": "bce131d0506299f0",
+  "words": "Nose ahead, move sideways to point E.",
+  "heard": "Nose ahead. Move sideways to point E.",
+  "error": 0.0,
+  "nature": 4.53,
+  "seconds": 2.52
+ },
+ "en/second_eight": {
+  "from": "177286b080030524",
+  "words": "Fly two figure eights without a pause, left circle first, nose along the way.",
+  "heard": "Fly two figure eights without a pause, left circle first, nose along the way.",
+  "error": 0.0,
+  "nature": 4.53,
+  "seconds": 4.96
+ },
+ "en/second_halt": {
+  "from": "ed1daf7da08aef8e",
+  "words": "Emergency! Stop and hover where you are.",
+  "heard": "Emergency. Stop and hover where you are.",
+  "error": 0.0,
+  "nature": 4.52,
+  "seconds": 2.78
+ },
+ "en/second_land": {
+  "from": "0ceb9b23cf11d001",
+  "words": "Land, please.",
+  "heard": "Land, please.",
+  "error": 0.0,
+  "nature": 4.43,
+  "seconds": 1.07
+ },
+ "en/second_on": {
+  "from": "9c3f62e4f9dc8190",
+  "words": "Carry on.",
+  "heard": "Carry on.",
+  "error": 0.0,
+  "nature": 4.5,
+  "seconds": 0.59
+ },
+ "en/second_out": {
+  "from": "fa1989bb32d57ba4",
+  "words": "Take the shortest way to above the pad, and land.",
+  "heard": "Take the shortest way to above the pad and land.",
+  "error": 0.0,
+  "nature": 4.5,
+  "seconds": 3.01
+ },
+ "en/second_pad": {
+  "from": "bc23814a0b79349e",
+  "words": "Nose to the pad, and fly above it.",
+  "heard": "nose to the pad and fly above it.",
+  "error": 0.0,
+  "nature": 4.47,
+  "seconds": 2.06
+ },
+ "en/second_up15": {
+  "from": "0c9d94f4a43c772a",
+  "words": "Take off and hover at 1.5 metres for five seconds.",
+  "heard": "Take off and hover at 1.5 meters for 5 seconds.",
+  "error": 0.0,
+  "nature": 4.49,
+  "seconds": 3.1
+ },
+ "en/second_up35": {
+  "from": "28be64daca082217",
+  "words": "Take off and hover at 3.5 metres for five seconds.",
+  "heard": "Take off and hover at 3.5 meters for 5 seconds.",
+  "error": 0.0,
+  "nature": 4.46,
+  "seconds": 3.05
+ },
  "en/sound_heard": {
   "from": "121855dd59ba48a1",
   "words": "Sound detected. Possible survivor.",
@@ -438,6 +854,166 @@
   "error": 0.0,
   "nature": 4.41,
   "seconds": 2.54
+ },
+ "en/start_check": {
+  "from": "d3da0b8bc1bd70ed",
+  "words": "The orange box at the bottom is your next step. Start with the pre-flight check.",
+  "heard": "The orange box at the bottom is your next step. Start with the pre-flight check.",
+  "error": 0.0,
+  "nature": 4.51,
+  "seconds": 4.09
+ },
+ "en/start_inspect": {
+  "from": "b0e321e40f9d327d",
+  "words": "Something showed up. Zoom in and see whether it is a person.",
+  "heard": "Something showed up. Zoom in and see whether it is a person.",
+  "error": 0.0,
+  "nature": 4.53,
+  "seconds": 3.5
+ },
+ "en/start_listen": {
+  "from": "3523687b3347c1ec",
+  "words": "Everybody keeps quiet now, so that the robot can pick up faint knocking through the ground.",
+  "heard": "Everybody keeps quiet now, so that the robot can pick up faint knocking through the ground.",
+  "error": 0.0,
+  "nature": 4.51,
+  "seconds": 4.97
+ },
+ "en/start_meet_air": {
+  "from": "de614ebc7679370a",
+  "words": "Get close enough to be heard. But never hover right above anybody.",
+  "heard": "Get close enough to be heard, but never hover right above anybody.",
+  "error": 0.0,
+  "nature": 4.48,
+  "seconds": 3.38
+ },
+ "en/start_meet_ground": {
+  "from": "312c90ab52790f8c",
+  "words": "Go in through the gap until they can hear you.",
+  "heard": "Go in through the gap until they can hear you.",
+  "error": 0.0,
+  "nature": 4.47,
+  "seconds": 1.8
+ },
+ "en/start_mika_0": {
+  "from": "c60670f0d0f5a5fc",
+  "words": "Yes, I can hear you! I twisted my ankle and can't stand.",
+  "heard": "Yes, I can hear you. I twisted my ankle and can't stand.",
+  "error": 0.0,
+  "nature": 4.16,
+  "seconds": 3.72
+ },
+ "en/start_mika_1": {
+  "from": "c8636c9298577474",
+  "words": "All right. I'll stay right here.",
+  "heard": "All right, I'll stay right here.",
+  "error": 0.0,
+  "nature": 4.02,
+  "seconds": 1.56
+ },
+ "en/start_over": {
+  "from": "5fe6d3014a978fd9",
+  "words": "Well done. Both of them are safe. The real thing goes exactly the same way.",
+  "heard": "Well done. Both of them are safe. The real thing goes exactly the same way.",
+  "error": 0.0,
+  "nature": 4.52,
+  "seconds": 4.39
+ },
+ "en/start_report": {
+  "from": "b5c54bb3b51bbea9",
+  "words": "That is a person. Report the position first, then go closer.",
+  "heard": "That is a person. Report the position first, then go closer.",
+  "error": 0.0,
+  "nature": 4.44,
+  "seconds": 4.04
+ },
+ "en/start_report_sound": {
+  "from": "307d8c85980f9bb4",
+  "words": "Knocking. Judge the place from its direction and strength, and put it on the map.",
+  "heard": "Knocking. Judge the place from its direction and strength and put it on the map",
+  "error": 0.0,
+  "nature": 4.5,
+  "seconds": 4.57
+ },
+ "en/start_search": {
+  "from": "52b8b09be6de88e5",
+  "words": "We search from the air. Only ground your camera has seen lights up on the map.",
+  "heard": "We search from the air. Only ground your camera has seen lights up on the map.",
+  "error": 0.0,
+  "nature": 4.51,
+  "seconds": 3.83
+ },
+ "en/start_sent": {
+  "from": "5b10ba208e156008",
+  "words": "They have the place and a safe way there, so the crew is off.",
+  "heard": "They have the place and a safe way there, so the crew is off.",
+  "error": 0.0,
+  "nature": 4.51,
+  "seconds": 3.63
+ },
+ "en/start_shota_0": {
+  "from": "60af67b84a61feff",
+  "words": "You heard me, good. I'm in the gap under the beam.",
+  "heard": "You heard me, good. I'm in the gap under the beam.",
+  "error": 0.0,
+  "nature": 4.38,
+  "seconds": 3.1
+ },
+ "en/start_shota_1": {
+  "from": "87024fed6e3b5fb3",
+  "words": "I'm not hurt. My foot is stuck, that's all.",
+  "heard": "I'm not hurt. My foot is stuck. That's all.",
+  "error": 0.0,
+  "nature": 4.46,
+  "seconds": 2.9
+ },
+ "en/start_survey": {
+  "from": "f791ea7cfb944ebe",
+  "words": "Crews only walk on ground that has been checked. Look over their way from the air.",
+  "heard": "Crews only walk on ground that has been checked. Look over their way from the air.",
+  "error": 0.0,
+  "nature": 4.54,
+  "seconds": 4.72
+ },
+ "en/start_switch": {
+  "from": "9a838ddc9d1db716",
+  "words": "While that runs by itself, put the other vehicle to work.",
+  "heard": "While that runs by itself, put the other vehicle to work.",
+  "error": 0.0,
+  "nature": 4.52,
+  "seconds": 3.19
+ },
+ "en/start_take_off": {
+  "from": "30bd1e44112e100f",
+  "words": "Everything is in order. Take off.",
+  "heard": "Everything is in order. Take off.",
+  "error": 0.0,
+  "nature": 4.48,
+  "seconds": 1.89
+ },
+ "en/start_talk": {
+  "from": "f29e91d5942818aa",
+  "words": "Speak to them and wait. Whether they answer decides who has to be helped first.",
+  "heard": "Speak to them and wait. Whether they answer decides who has to be helped first.",
+  "error": 0.0,
+  "nature": 4.51,
+  "seconds": 4.25
+ },
+ "en/start_visit": {
+  "from": "6e81df98b0a3b218",
+  "words": "You cannot see into a collapsed house from the air. Send in the robot on the ground.",
+  "heard": "You cannot see into a collapsed house from the air. Send in the robot on the ground.",
+  "error": 0.0,
+  "nature": 4.53,
+  "seconds": 4.85
+ },
+ "en/start_wait": {
+  "from": "3cd312268758f181",
+  "words": "The rest is up to the crews. You can speed up time.",
+  "heard": "The rest is up to the crews. You can speed up time.",
+  "error": 0.0,
+  "nature": 4.48,
+  "seconds": 2.86
  },
  "en/taking_off": {
   "from": "4da464a69a637b3f",
@@ -479,6 +1055,14 @@
   "nature": 3.55,
   "seconds": 2.1
  },
+ "ja/boat_dock": {
+  "from": "0e3208c6fe7f5d57",
+  "words": "桟橋の沖側に横づけし、5秒間止まってください。",
+  "heard": "桟橋の沖側に横付けし、5秒間止まってください。",
+  "error": 0.0,
+  "nature": 2.86,
+  "seconds": 4.24
+ },
  "ja/boat_full": {
   "from": "97dd19b6fbeaaa39",
   "words": "定員です。一度、岸へ戻してください。",
@@ -486,6 +1070,30 @@
   "error": 0.0,
   "nature": 2.54,
   "seconds": 3.56
+ },
+ "ja/boat_gates": {
+  "from": "725c133849e3a8ce",
+  "words": "2つのブイの間を順に通過してください。",
+  "heard": "二つの部位の間を順に通過してください",
+  "error": 0.0,
+  "nature": 2.84,
+  "seconds": 3.28
+ },
+ "ja/boat_keep": {
+  "from": "5c4e7bbc2b505ac4",
+  "words": "ブイのそばで20秒間、風に流されずにとどまってください。",
+  "heard": "Vのそばで20秒間、風に流されずにとどまってください。",
+  "error": 0.091,
+  "nature": 2.76,
+  "seconds": 4.52
+ },
+ "ja/boat_swimmer": {
+  "from": "2f1db98dc0193cf5",
+  "words": "水面の人形にゆっくり近づき、すぐそばで止まってください。船体を当てないこと。",
+  "heard": "水面の人形にゆっくり近づき、すぐそばで止まってください。船体を当てないこと。",
+  "error": 0.0,
+  "nature": 2.45,
+  "seconds": 6.28
  },
  "ja/call_elder_f_1": {
   "from": "04dc0643c207778b",
@@ -567,6 +1175,78 @@
   "nature": 3.36,
   "seconds": 2.63
  },
+ "ja/crawler_back": {
+  "from": "3c1c2727789a4051",
+  "words": "後退して通路を出てください。",
+  "heard": "交代して通路を出てください。",
+  "error": 0.0,
+  "nature": 2.86,
+  "seconds": 2.4
+ },
+ "ja/crawler_field": {
+  "from": "3fec90a163fea1c7",
+  "words": "ステップフィールドを越えてください。フリッパーは自動で動きます。",
+  "heard": "ステップフィールドを超えてください。フリッパーは自動で動きます。",
+  "error": 0.0,
+  "nature": 2.69,
+  "seconds": 4.6
+ },
+ "ja/crawler_ramps": {
+  "from": "4a84549e8c6a89ce",
+  "words": "互い違いの斜面をまっすぐ越えてください。",
+  "heard": "互い違いの斜面をまっすぐ越えてください。",
+  "error": 0.0,
+  "nature": 2.86,
+  "seconds": 3.32
+ },
+ "ja/crawler_read": {
+  "from": "fad2bd9559a8b17e",
+  "words": "ライトをつけて暗い通路に入り、奥の表示板をカメラの中央にとらえてください。",
+  "heard": "ライトをつけて暗い通路に入り、奥の表示板をカメラの中央に捉えてください。",
+  "error": 0.0,
+  "nature": 2.74,
+  "seconds": 6.29
+ },
+ "ja/crawler_round": {
+  "from": "3a3501ee409b7fc8",
+  "words": "白い破線に沿って右へ回り込んでください。",
+  "heard": "白い破線に沿って右へ回り込んでください。",
+  "error": 0.0,
+  "nature": 2.86,
+  "seconds": 3.32
+ },
+ "ja/crawler_sills": {
+  "from": "79eb4680aa8f2982",
+  "words": "角材を2本、正面から乗り越えてください。",
+  "heard": "角材を2本、正面から乗り越えてください。",
+  "error": 0.0,
+  "nature": 2.93,
+  "seconds": 3.32
+ },
+ "ja/crawler_slalom": {
+  "from": "b668257d00598a33",
+  "words": "コーンの間を右、左、右と縫って進んでください。",
+  "heard": "コーンの間を右、左、右と縫って進んでください。",
+  "error": 0.0,
+  "nature": 2.29,
+  "seconds": 4.92
+ },
+ "ja/crawler_stairs": {
+  "from": "6d431c7be16f9f29",
+  "words": "階段を上り、すき間を渡って、斜路を下りてください。",
+  "heard": "階段を上り、隙間を渡って車路を降りてください。",
+  "error": 0.148,
+  "nature": 2.81,
+  "seconds": 4.43
+ },
+ "ja/crawler_stop": {
+  "from": "73c89b0ef088565c",
+  "words": "白い円の中で3秒間停止してください。",
+  "heard": "白い円の中で3秒間停止してください。",
+  "error": 0.0,
+  "nature": 2.93,
+  "seconds": 3.41
+ },
  "ja/crew_arrived": {
   "from": "3f47358b006fb170",
   "words": "救助隊、現場到着。",
@@ -590,6 +1270,182 @@
   "error": 0.0,
   "nature": 3.21,
   "seconds": 2.2
+ },
+ "ja/fire_mariko_0": {
+  "from": "8e4e1f468c45c52c",
+  "words": "ここです！　事務室の中です！",
+  "heard": "ここです事務室の中です",
+  "error": 0.0,
+  "nature": 2.49,
+  "seconds": 2.76
+ },
+ "ja/fire_mariko_1": {
+  "from": "86608e8a2a46282f",
+  "words": "窓に格子があって出られません。戸は閉めました。外は煙でまっ黒です。",
+  "heard": "窓に格子があって出られません。戸は閉めました。外は煙で真っ黒です。",
+  "error": 0.0,
+  "nature": 2.8,
+  "seconds": 8.43
+ },
+ "ja/fire_mariko_2": {
+  "from": "c0efb4e21696c4ca",
+  "words": "石田くんが消火器を持って棚のほうへ行って、それきり戻ってきません。",
+  "heard": "石田君が消火器を持って棚の方へ行って、それきり戻ってきません。",
+  "error": 0.0,
+  "nature": 2.61,
+  "seconds": 6.83
+ },
+ "ja/fire_note_0": {
+  "from": "3ddfcab688e3fb65",
+  "words": "通報：倉庫の中に、事務の人と作業員の2人が残っているとのこと。",
+  "heard": "通報 倉庫の中に事務の人と作業員の2人が残っているとのこと",
+  "error": 0.0,
+  "nature": 2.51,
+  "seconds": 5.88
+ },
+ "ja/fire_shigeru_0": {
+  "from": "a0ea276017884f23",
+  "words": "運転手の岡本です。なんとか外に出られました。",
+  "heard": "運転手の岡本ですなんとか外に出られました",
+  "error": 0.0,
+  "nature": 1.98,
+  "seconds": 6.12
+ },
+ "ja/fire_shigeru_1": {
+  "from": "8c1d20b63bb8624f",
+  "words": "火は奥の棚の、いちばん右の端です。右のシャッターは途中まで開いています。",
+  "heard": "火は奥の棚の一番右の端です。右のシャッターは途中まで開いています。",
+  "error": 0.0,
+  "nature": 2.72,
+  "seconds": 5.99
+ },
+ "ja/fire_shigeru_2": {
+  "from": "a2d10f6ed0962a68",
+  "words": "歩けます。そちらへ行きます。",
+  "heard": "歩けます。そちらへ行きます。",
+  "error": 0.0,
+  "nature": 2.4,
+  "seconds": 2.38
+ },
+ "ja/first_a": {
+  "from": "6ebab2acbaabf757",
+  "words": "機首をA地点に向け、移動してください。",
+  "heard": "機首をA地点に向け、移動してください。",
+  "error": 0.0,
+  "nature": 2.85,
+  "seconds": 3.06
+ },
+ "ja/first_a_first": {
+  "from": "d60e0bf7301b0c55",
+  "words": "機首を手前に向け、A地点へ移動してください。",
+  "heard": "機首を手前に向けA地点へ移動してください",
+  "error": 0.0,
+  "nature": 2.86,
+  "seconds": 3.61
+ },
+ "ja/first_b": {
+  "from": "43b64701bf53aef2",
+  "words": "機首をB地点に向け、移動してください。",
+  "heard": "機種をB地点に向け、移動してください。",
+  "error": 0.0,
+  "nature": 2.89,
+  "seconds": 3.07
+ },
+ "ja/first_c_up": {
+  "from": "1482163d608334ff",
+  "words": "機首をC地点に向け、高度3.5メートルまで上昇しながら移動してください。",
+  "heard": "機首をC地点に向け、高度3.5メートルまで上昇しながら移動してください。",
+  "error": 0.0,
+  "nature": 2.66,
+  "seconds": 5.71
+ },
+ "ja/first_d": {
+  "from": "a8b1f692d00d1b9c",
+  "words": "機首をD地点に向け、移動してください。",
+  "heard": "機種をD地点に向け、移動してください。",
+  "error": 0.0,
+  "nature": 2.97,
+  "seconds": 3.08
+ },
+ "ja/first_e_down": {
+  "from": "73b9ff711a937bf6",
+  "words": "機首をE地点に向け、高度1.5メートルまで降下しながら移動してください。",
+  "heard": "機首をE地点に向け、高度1.5mまで降下しながら移動してください。",
+  "error": 0.0,
+  "nature": 2.64,
+  "seconds": 5.6
+ },
+ "ja/first_eight_go": {
+  "from": "59b085ec633dc6a2",
+  "words": "機首を進行方向に向け、左の円から8の字飛行を続けてください。",
+  "heard": "機首を進行方向に向け左の円から八の字飛行を続けてください",
+  "error": 0.0,
+  "nature": 2.85,
+  "seconds": 5.39
+ },
+ "ja/first_halt": {
+  "from": "4152fdd8241c926b",
+  "words": "緊急事態発生！その場でホバリングしてください。",
+  "heard": "緊急事態発生。その場でホバリングしてください。",
+  "error": 0.0,
+  "nature": 2.85,
+  "seconds": 4.24
+ },
+ "ja/first_land": {
+  "from": "3b4707379b4ecd02",
+  "words": "着陸してください。",
+  "heard": "着陸してください",
+  "error": 0.0,
+  "nature": 3.27,
+  "seconds": 1.66
+ },
+ "ja/first_on": {
+  "from": "718f5f74963e4860",
+  "words": "そのまま続けてください。",
+  "heard": "そのまま続けてください",
+  "error": 0.0,
+  "nature": 2.92,
+  "seconds": 2.12
+ },
+ "ja/first_out": {
+  "from": "6883059b13a08e6b",
+  "words": "最短の経路で離着陸地点の上空へ移動し、着陸してください。",
+  "heard": "最短の経路で離着陸地点の上空へ移動し着陸してください",
+  "error": 0.0,
+  "nature": 2.7,
+  "seconds": 5.31
+ },
+ "ja/first_pad": {
+  "from": "d7ad5f4a3bc364eb",
+  "words": "機首を離着陸地点に向け、その上空へ移動してください。",
+  "heard": "機首を離着陸地点に向け、その上空へ移動してください。",
+  "error": 0.0,
+  "nature": 2.7,
+  "seconds": 4.36
+ },
+ "ja/first_turn": {
+  "from": "3d03d9e0c7f8556e",
+  "words": "左まわりに1回転してください。20秒ほどかけて、ゆっくりと。",
+  "heard": "左回りに一回転してください。20秒ほどかけてゆっくりと。",
+  "error": 0.0,
+  "nature": 2.54,
+  "seconds": 5.12
+ },
+ "ja/first_up15": {
+  "from": "35e0b068c0c7ad72",
+  "words": "離陸し、高度1.5メートルで5秒間ホバリングしてください。",
+  "heard": "離陸し、高度1.5mで5秒間ホバリングしてください。",
+  "error": 0.0,
+  "nature": 2.56,
+  "seconds": 4.84
+ },
+ "ja/first_up35": {
+  "from": "7718e7d92ed8f9a4",
+  "words": "離陸し、高度3.5メートルで5秒間ホバリングしてください。",
+  "heard": "離陸し、高度3.5mで5秒間ホバリングしてください。",
+  "error": 0.0,
+  "nature": 2.63,
+  "seconds": 4.92
  },
  "ja/flood_goro_0": {
   "from": "4e0e68b9f3635d58",
@@ -879,6 +1735,142 @@
   "nature": 3.27,
   "seconds": 1.73
  },
+ "ja/second_a": {
+  "from": "6ebab2acbaabf757",
+  "words": "機首をA地点に向け、移動してください。",
+  "heard": "機首をA地点に向け、移動してください。",
+  "error": 0.0,
+  "nature": 2.81,
+  "seconds": 3.08
+ },
+ "ja/second_a_first": {
+  "from": "d60e0bf7301b0c55",
+  "words": "機首を手前に向け、A地点へ移動してください。",
+  "heard": "機首を手前に向け、A地点へ移動してください。",
+  "error": 0.0,
+  "nature": 3.04,
+  "seconds": 3.64
+ },
+ "ja/second_a_nose": {
+  "from": "60ae8969dc4d94c9",
+  "words": "機首を前方に向けたまま、A地点へ移動してください。",
+  "heard": "機首を前方に向けたままA地点へ移動してください",
+  "error": 0.0,
+  "nature": 3.07,
+  "seconds": 3.92
+ },
+ "ja/second_b": {
+  "from": "43b64701bf53aef2",
+  "words": "機首をB地点に向け、移動してください。",
+  "heard": "機種をB地点に向け移動してください",
+  "error": 0.0,
+  "nature": 2.87,
+  "seconds": 3.06
+ },
+ "ja/second_b_side": {
+  "from": "e74533d7fed40705",
+  "words": "機首を前方に向けたまま、B地点へ移動してください。",
+  "heard": "機首を前方に向けたままB地点へ移動してください。",
+  "error": 0.0,
+  "nature": 2.93,
+  "seconds": 3.88
+ },
+ "ja/second_c": {
+  "from": "1532132e688368e3",
+  "words": "機首をC地点に向け、移動してください。",
+  "heard": "機種をC地点に向け移動してください",
+  "error": 0.0,
+  "nature": 2.88,
+  "seconds": 3.01
+ },
+ "ja/second_d": {
+  "from": "a8b1f692d00d1b9c",
+  "words": "機首をD地点に向け、移動してください。",
+  "heard": "機首をD地点に向け、移動してください。",
+  "error": 0.0,
+  "nature": 2.82,
+  "seconds": 3.05
+ },
+ "ja/second_e": {
+  "from": "81e64a6626980678",
+  "words": "機首をE地点に向け、移動してください。",
+  "heard": "機首をE地点に向け移動してください",
+  "error": 0.0,
+  "nature": 2.87,
+  "seconds": 3.02
+ },
+ "ja/second_e_side": {
+  "from": "96918cb563fc75bc",
+  "words": "機首を前方に向けたまま、E地点へ移動してください。",
+  "heard": "機首を前方に向けたまま、いい地点へ移動してください。",
+  "error": 0.036,
+  "nature": 3.03,
+  "seconds": 3.84
+ },
+ "ja/second_eight": {
+  "from": "1144045a4de23df7",
+  "words": "機首を進行方向に向け、左の円から8の字飛行を連続2周してください。",
+  "heard": "機首を進行方向に向け、左の円から8の字飛行を連続2周してください。",
+  "error": 0.0,
+  "nature": 2.94,
+  "seconds": 6.05
+ },
+ "ja/second_halt": {
+  "from": "4152fdd8241c926b",
+  "words": "緊急事態発生！その場でホバリングしてください。",
+  "heard": "緊急事態発生。その場でホバリングしてください。",
+  "error": 0.0,
+  "nature": 2.88,
+  "seconds": 4.21
+ },
+ "ja/second_land": {
+  "from": "3b4707379b4ecd02",
+  "words": "着陸してください。",
+  "heard": "着陸してください",
+  "error": 0.0,
+  "nature": 2.87,
+  "seconds": 1.67
+ },
+ "ja/second_on": {
+  "from": "718f5f74963e4860",
+  "words": "そのまま続けてください。",
+  "heard": "そのまま続けてください。",
+  "error": 0.0,
+  "nature": 2.89,
+  "seconds": 2.12
+ },
+ "ja/second_out": {
+  "from": "6883059b13a08e6b",
+  "words": "最短の経路で離着陸地点の上空へ移動し、着陸してください。",
+  "heard": "最短の経路で離着陸地点の上空へ移動し、着陸してください。",
+  "error": 0.0,
+  "nature": 2.65,
+  "seconds": 5.32
+ },
+ "ja/second_pad": {
+  "from": "d7ad5f4a3bc364eb",
+  "words": "機首を離着陸地点に向け、その上空へ移動してください。",
+  "heard": "機首を離着陸地点に向け、その上空へ移動してください。",
+  "error": 0.0,
+  "nature": 2.58,
+  "seconds": 4.36
+ },
+ "ja/second_up15": {
+  "from": "35e0b068c0c7ad72",
+  "words": "離陸し、高度1.5メートルで5秒間ホバリングしてください。",
+  "heard": "離陸し、高度1.5mで5秒間ホバリングしてください。",
+  "error": 0.0,
+  "nature": 2.63,
+  "seconds": 4.84
+ },
+ "ja/second_up35": {
+  "from": "7718e7d92ed8f9a4",
+  "words": "離陸し、高度3.5メートルで5秒間ホバリングしてください。",
+  "heard": "離陸し、高度3.5mで5秒間ホバリングしてください。",
+  "error": 0.0,
+  "nature": 2.68,
+  "seconds": 4.92
+ },
  "ja/sound_heard": {
   "from": "752708fde7fbd944",
   "words": "音を検知。人の可能性あり。",
@@ -886,6 +1878,166 @@
   "error": 0.125,
   "nature": 2.91,
   "seconds": 3.1
+ },
+ "ja/start_check": {
+  "from": "d53a2d39f4eb8ac7",
+  "words": "画面下のオレンジの枠が、次の一手です。まずは飛行前の点検から。",
+  "heard": "画面下のオレンジの枠が次の一手です。まずは飛行前の点検から。",
+  "error": 0.0,
+  "nature": 2.71,
+  "seconds": 5.96
+ },
+ "ja/start_inspect": {
+  "from": "cff06819e82c8237",
+  "words": "何か映りました。拡大して、人かどうか確かめます。",
+  "heard": "何か映りました拡大して人かどうか確かめます",
+  "error": 0.0,
+  "nature": 3.3,
+  "seconds": 4.75
+ },
+ "ja/start_listen": {
+  "from": "332ca9318d90a123",
+  "words": "全員に静かにしてもらいます。瓦礫をたたく小さな音を、床から聞き取るためです。",
+  "heard": "全員に静かにしてもらいます。瓦礫を叩く小さな音を床から聞き取るためです。",
+  "error": 0.0,
+  "nature": 2.6,
+  "seconds": 6.56
+ },
+ "ja/start_meet_air": {
+  "from": "6865e281e9f7630c",
+  "words": "声の届くところまで近づきます。ただし、真上には入らないこと。",
+  "heard": "声の届くところまで近づきます。ただし、真上には入らないこと。",
+  "error": 0.0,
+  "nature": 2.81,
+  "seconds": 5.38
+ },
+ "ja/start_meet_ground": {
+  "from": "2e68e9f2da7fc26f",
+  "words": "崩れた隙間を通って、声の届くところまで進みます。",
+  "heard": "崩れた隙間を通って、声の届くところまで進みます。",
+  "error": 0.0,
+  "nature": 2.74,
+  "seconds": 4.09
+ },
+ "ja/start_mika_0": {
+  "from": "9fb837c5e63ac01b",
+  "words": "はい、聞こえます！ 足をひねって立てません。",
+  "heard": "はい、聞こえます。足をひねって立てません。",
+  "error": 0.0,
+  "nature": 2.93,
+  "seconds": 3.9
+ },
+ "ja/start_mika_1": {
+  "from": "eeb1386c3b61b68f",
+  "words": "わかりました。ここを動かずに待ちます。",
+  "heard": "わかりました。ここを動かずに待ちます。",
+  "error": 0.0,
+  "nature": 2.7,
+  "seconds": 3.35
+ },
+ "ja/start_over": {
+  "from": "147dacfb613dec1b",
+  "words": "お見事。2人とも無事です。本番でも手順は同じです。",
+  "heard": "お見事、二人とも無事です。本番でも手順は同じです。",
+  "error": 0.0,
+  "nature": 2.54,
+  "seconds": 4.9
+ },
+ "ja/start_report": {
+  "from": "0589a18b4cdd39a8",
+  "words": "人です。近づく前に、まず位置を報告します。",
+  "heard": "人です。近づく前に、まず位置を報告します。",
+  "error": 0.0,
+  "nature": 2.84,
+  "seconds": 4.4
+ },
+ "ja/start_report_sound": {
+  "from": "1a8110ce6b17224c",
+  "words": "音が聞こえました。方向と強さから見当をつけて、地図に残します。",
+  "heard": "音が聞こえました。方向と強さから見当をつけて地図に残します。",
+  "error": 0.0,
+  "nature": 2.86,
+  "seconds": 5.6
+ },
+ "ja/start_search": {
+  "from": "70ca1b80146bfe77",
+  "words": "空から探します。カメラに映った場所だけが、地図の上で明るくなります。",
+  "heard": "空から探しますカメラに映った場所だけが地図の上で明るくなります",
+  "error": 0.0,
+  "nature": 2.74,
+  "seconds": 6.12
+ },
+ "ja/start_sent": {
+  "from": "a869ebc6f9b13645",
+  "words": "場所と安全な道がわかったので、救助隊が出発しました。",
+  "heard": "場所と安全な道がわかったので、救助隊が出発しました。",
+  "error": 0.0,
+  "nature": 3.08,
+  "seconds": 4.52
+ },
+ "ja/start_shota_0": {
+  "from": "bbda2470b39d1def",
+  "words": "よかった、気づいてくれた。柱の下の隙間にいます。",
+  "heard": "よかった、気づいてくれた。柱の下の隙間にいます。",
+  "error": 0.0,
+  "nature": 3.1,
+  "seconds": 5.12
+ },
+ "ja/start_shota_1": {
+  "from": "257e7d84b9753b5a",
+  "words": "けがはありません。足がはさまって抜けないだけです。",
+  "heard": "けがはありません。足が挟まって抜けないだけです。",
+  "error": 0.0,
+  "nature": 3.04,
+  "seconds": 4.66
+ },
+ "ja/start_survey": {
+  "from": "501f5468aaacc9c2",
+  "words": "隊員は、安全を確かめた地面しか歩けません。通り道を空から見ておきます。",
+  "heard": "隊員は安全を確かめた地面しか歩けません。通り道を空から見ておきます。",
+  "error": 0.0,
+  "nature": 2.86,
+  "seconds": 6.44
+ },
+ "ja/start_switch": {
+  "from": "7e624fd3ff98ca75",
+  "words": "任せている間に、もう1台を動かしましょう。",
+  "heard": "任せている間にもう一台を動かしましょう",
+  "error": 0.0,
+  "nature": 2.86,
+  "seconds": 3.36
+ },
+ "ja/start_take_off": {
+  "from": "56ac24ac8f76d7c4",
+  "words": "異常ありません。離陸しましょう。",
+  "heard": "異常ありません。離陸しましょう。",
+  "error": 0.0,
+  "nature": 3.07,
+  "seconds": 2.66
+ },
+ "ja/start_talk": {
+  "from": "b7ee49cb98692c83",
+  "words": "話しかけて、返事を待ちます。返事があるかどうかで、急ぐ順番が決まります。",
+  "heard": "話しかけて返事を待ちます返事があるかどうかで急ぐ順番が決まります",
+  "error": 0.0,
+  "nature": 2.97,
+  "seconds": 6.64
+ },
+ "ja/start_visit": {
+  "from": "76cf2c1971b37a4c",
+  "words": "つぶれた家の中は、空からは見えません。地上のロボットを近づけます。",
+  "heard": "潰れた家の中は空からは見えません地上のロボットを近づけます",
+  "error": 0.0,
+  "nature": 2.67,
+  "seconds": 5.72
+ },
+ "ja/start_wait": {
+  "from": "c71ed998ff7bc45e",
+  "words": "あとは救助隊の仕事です。時間は早送りできます。",
+  "heard": "あとは救助隊の仕事です時間は早送りできます",
+  "error": 0.0,
+  "nature": 2.93,
+  "seconds": 4.43
  },
  "ja/taking_off": {
   "from": "a902117a40437f48",
@@ -923,6 +2075,20 @@
   "nature": 4.41,
   "pitch": 112
  },
+ "voice/en/fire_mariko": {
+  "from": "b70e7a92a294dfc9",
+  "heard": "Yes, I can hear you. We're all safe in here, but we can't get out. What should we do?",
+  "error": 0.0,
+  "nature": 4.47,
+  "pitch": 194
+ },
+ "voice/en/fire_shigeru": {
+  "from": "c98dff23ae2a6436",
+  "heard": "Over here! Can you see me? I'm stuck. I can't get out of here. Please hurry!",
+  "error": 0.0,
+  "nature": 3.35,
+  "pitch": 286
+ },
  "voice/en/fumi": {
   "from": "4d1372b7301423de",
   "heard": "Oh, you came. Thank you. The house is alright, but my chest has been tight since this morning, and I'm running out of my medicine.",
@@ -943,6 +2109,13 @@
   "error": 0.0,
   "nature": 3.89,
   "pitch": 207
+ },
+ "voice/en/instructor": {
+  "from": "9c42f56c9b3221cd",
+  "heard": "All right, let's begin. Keep your eyes on the aircraft and take it slowly. There's no hurry at all.",
+  "error": 0.0,
+  "nature": 4.46,
+  "pitch": 115
  },
  "voice/en/kenji": {
   "from": "4140574ca7816657",
@@ -986,6 +2159,20 @@
   "nature": 4.03,
   "pitch": 188
  },
+ "voice/en/start_mika": {
+  "from": "c1ad14dc88cd69ec",
+  "heard": "Hi, I'm over here. I twisted my ankle and I can't walk and my phone doesn't work. Please come and get me.",
+  "error": 0.0,
+  "nature": 4.03,
+  "pitch": 267
+ },
+ "voice/en/start_shota": {
+  "from": "0f8e2a6b53d7dbd2",
+  "heard": "Yes, over here. The road's blocked and I'm stuck. I'm not badly hurt, but I could use some help.",
+  "error": 0.0,
+  "nature": 4.4,
+  "pitch": 89
+ },
  "voice/en/system": {
   "from": "0e923852cdd08694",
   "heard": "This is the operations support system. I report the state of the aircraft and any danger around it, calmly and in few words.",
@@ -1021,6 +2208,20 @@
   "nature": 2.88,
   "pitch": 117
  },
+ "voice/ja/fire_mariko": {
+  "from": "026a6a170b5488df",
+  "heard": "はい聞こえます家のものはみんな無事ですでも外に出られなくてどうすればいいですか",
+  "error": 0.0,
+  "nature": 3.15,
+  "pitch": 194
+ },
+ "voice/ja/fire_shigeru": {
+  "from": "7932a16535456c25",
+  "heard": "こっちです。見えますか?ここから動けないんです。早くお願いします。",
+  "error": 0.0,
+  "nature": 2.85,
+  "pitch": 167
+ },
  "voice/ja/fumi": {
   "from": "0a01aa70ffbcd0c8",
   "heard": "ああ、来てくださったんですね。うちは大丈夫なんですけど、朝から胸が苦しくて薬が足りないんです。",
@@ -1041,6 +2242,13 @@
   "error": 0.0,
   "nature": 2.57,
   "pitch": 200
+ },
+ "voice/ja/instructor": {
+  "from": "a3ede29ee1ecd78b",
+  "heard": "では始めましょう。 機体から目を離さずに、ゆっくり丁寧に操縦してください。 慌てなくて大丈夫です。",
+  "error": 0.0,
+  "nature": 2.78,
+  "pitch": 146
  },
  "voice/ja/kenji": {
   "from": "e3932dcac13f6efd",
@@ -1083,6 +2291,20 @@
   "error": 0.0,
   "nature": 3.57,
   "pitch": 222
+ },
+ "voice/ja/start_mika": {
+  "from": "400a8d6174c5ed50",
+  "heard": "あの、ここです。足をくじいて歩けなくて、スマホも繋がらないんです。お願いします。来てください。",
+  "error": 0.0,
+  "nature": 2.48,
+  "pitch": 300
+ },
+ "voice/ja/start_shota": {
+  "from": "b012665448991fe0",
+  "heard": "はい、ここです。道がふさがって動けません。けがはたいしたことないです。助けをお願いします。",
+  "error": 0.0,
+  "nature": 3.36,
+  "pitch": 130
  },
  "voice/ja/system": {
   "from": "78c7d79f3c1576ad",
