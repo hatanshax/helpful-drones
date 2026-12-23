@@ -116,6 +116,29 @@ pub struct Fence {
     pub skin: Skin,
 }
 
+/// A utility pole; wires run between pairs of them.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Pole {
+    pub at: Vec2,
+    #[serde(default)]
+    pub yaw: f64,
+    #[serde(default)]
+    pub lamp: bool,
+    #[serde(default)]
+    pub transformer: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Bridge {
+    pub ends: [Vec2; 2],
+    pub width: f64,
+    /// Elevation of the deck.
+    pub level: f64,
+    /// Piers, as x coordinates along the deck.
+    #[serde(default)]
+    pub piers: Vec<f64>,
+}
+
 /// Where water comes in, where it leaves, and the dyke that may fail.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct River {
@@ -144,6 +167,15 @@ pub struct Spec {
     pub fences: Vec<Fence>,
     #[serde(default)]
     pub props: Vec<Prop>,
+    #[serde(default)]
+    pub poles: Vec<Pole>,
+    #[serde(default)]
+    pub wires: Vec<[usize; 2]>,
+    #[serde(default)]
+    pub bridges: Vec<Bridge>,
+    /// By species: x, y, scale, yaw.
+    #[serde(default)]
+    pub trees: std::collections::BTreeMap<String, Vec<[f64; 4]>>,
     /// Named places for briefings, the map and spoken reports.
     #[serde(default)]
     pub places: Vec<Place>,

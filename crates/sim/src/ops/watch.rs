@@ -1,0 +1,160 @@
+//! What reaches the operator from the vehicles: link, picture, sound, gas, and changes worth a line in the log.
+
+use crate::log::Fact;
+use crate::people::Stage;
+use crate::sense::camera::Target;
+use crate::sim::Sim;
+use crate::unit::{Craft, Harm, Model, Why};
+use hd_physics::{BodyId, Vec3};
+
+/// A machine without a body of its own.
+const NOBODY: BodyId = BodyId(u32::MAX);
+/// Share of the lower explosive limit at which a detector sounds, %.
+pub const ALARM: f64 = 10.0;
+
+#[derive(Clone, Default)]
+pub struct Before {
+    flying: bool,
+    lost: bool,
+    harm: Option<Harm>,
+    failed: usize,
+    duty: Option<Why>,
+}
+
+pub fn radio(s: &mut Sim, dt: f64) {
+    let hop = s.units.iter().position(|u| u.relay && u.airborne() && u.harm.is_none());
+    let relay = hop.map(|k| (s.units[k].frame(&s.world).p, s.units[k].link.video));
+    for (k, u) in s.units.iter_mut().enumerate() {
+        u.listen_for(&s.world, s.base, relay.filter(|_| hop != Some(k)), dt);
+    }
+}
+
+pub fn sight(s: &mut Sim, dt: f64) {
+    let targets: Vec<Option<Target>> = s.people.iter().map(|p| (p.stage < Stage::Safe && p.aboard.is_none() && p.crew.is_none()).then(|| p.target())).collect();
+    let far = s.scenario.weather.visibility;
+    let Sim { units, world, twin, smoke, time, .. } = s;
+    let smoke = smoke.as_ref();
+    for u in units.iter_mut() {
+        let thermal = u.eye.thermal;
+        // Koschmieder: contrast falls to 5 % at the meteorological visibility. Heat gets through mist better.
+        let fog = if thermal { 1.4 } else { 3.0 } / far;
+        let lit = u.lamp;
+        u.look(world, &targets, dt, |a, b| (-fog * (b - a).length()).exp() * smoke.map_or(1.0, |m| m.clear(a, b, thermal)) * if lit { 1.0 } else { 0.97 });
+        if u.harm.is_some() || u.link.video < 0.15 || (matches!(u.craft, Craft::Air(_)) && !u.airborne()) {
+            continue;
+        }
+        let pose = u.eye.pose(&u.frame(world));
+        let dim = smoke.map_or(f64::INFINITY, |m| m.at(pose.p).visibility() * if thermal { 6.0 } else { 0.7 });
+        twin.observe(world, &u.eye, &pose, u.body(), *time, (far * 0.6).min(dim));
+    }
+}
+
+pub fn sound(s: &mut Sim) {
+    let time = s.time;
+    let calls: Vec<(usize, Vec3, f64)> = s.people.iter().enumerate().filter_map(|(i, p)| p.calling(time).map(|l| (i, p.at + Vec3::Z * 0.4, l))).collect();
+    let mut noises: Vec<(BodyId, Vec3, f64)> = s.units.iter().map(|u| (u.body(), u.frame(&s.world).p, u.loudness().0)).collect();
+    let quiet = time < s.quiet_until;
+    noises.extend(s.crews.iter().filter_map(|c| c.loudness(quiet).map(|l| (NOBODY, c.at + Vec3::Z, l))));
+    noises.extend(s.visitor.as_ref().and_then(|v| v.at(time)).map(|p| (NOBODY, p, 118.0)));
+    let w = &s.scenario.weather;
+    let ambient = crate::env::sound::ambient(w.rain, w.wind);
+    let mut found = Vec::new();
+    for (k, u) in s.units.iter_mut().enumerate() {
+        u.hark(&s.world, &calls, &noises, ambient);
+        if u.link.video > 0.1
+            && u.harm.is_none()
+            && let Some(h) = u.hearing.filter(|h| h.margin > 3.0)
+            && let Some(i) = h.person
+        {
+            found.push((k, i));
+        }
+    }
+    for (k, i) in found {
+        if s.ops.fresh("heard", k, i, time, f64::INFINITY) {
+            let unit = s.units[k].id.clone();
+            s.note(Some(k), Fact::Heard { unit });
+        }
+        s.people[i].advance(Stage::Suspected, time);
+    }
+}
+
+/// Propane is heavier than air: only what drives along the ground smells it.
+pub fn gas(s: &mut Sim) {
+    let mut alarms = Vec::new();
+    for (k, u) in s.units.iter_mut().enumerate() {
+        let at = u.nav.pos.truncate();
+        u.gas = s.leaks.iter().map(|l| 120.0 * (-2.5 * ((l.at - at).length() / l.radius).powi(2)).exp()).fold(0.0, f64::max) * (-u.around.height / 0.8).exp();
+        if u.gas > ALARM {
+            alarms.push(k);
+        }
+    }
+    for k in alarms {
+        if s.ops.fresh("gas", k, 0, s.time, 60.0) {
+            let unit = s.units[k].id.clone();
+            s.note(Some(k), Fact::Gas { unit });
+        }
+    }
+}
+
+/// Turns changes of state into log entries, and finishes work on vehicles at the command post.
+pub fn changes(s: &mut Sim) {
+    for k in 0..s.units.len() {
+        let done = s.units[k].service.as_ref().is_some_and(|(t, _)| *t <= s.time);
+        if done && let Some((_, cargo)) = s.units[k].service.take() {
+            let u = &mut s.units[k];
+            u.cargo = cargo;
+            u.battery_mut().charge = 1.0;
+            u.checked = false;
+            if let Craft::Air(c) = &mut u.craft {
+                c.failed.fill(false);
+            }
+            u.trim(&mut s.world);
+            s.ops.before[k].failed = 0;
+        }
+        let u = &s.units[k];
+        let (id, charge) = (u.id.clone(), u.battery().charge);
+        let now = Before {
+            flying: u.airborne(),
+            lost: u.link.silent > 2.0,
+            harm: u.harm,
+            failed: if let Craft::Air(c) = &u.craft { c.failed.iter().filter(|f| **f).count() } else { 0 },
+            duty: u.duty,
+        };
+        let had = std::mem::replace(&mut s.ops.before[k], now.clone());
+        let checked = u.checked;
+        let mut say = |fact| s.log.add(s.time, Some(s.units[k].nav.pos.truncate()), fact);
+        if now.harm.is_some() && had.harm.is_none() {
+            say(Fact::Harmed { unit: id.clone(), harm: now.harm.unwrap_or(Harm::Crashed) });
+        }
+        if now.failed > had.failed {
+            say(Fact::PropellerLost { unit: id.clone() });
+        }
+        if now.flying && !had.flying {
+            say(Fact::TookOff { unit: id.clone(), checked });
+        }
+        if had.flying && !now.flying && now.harm.is_none() {
+            say(Fact::Landed { unit: id.clone(), charge });
+        }
+        if now.lost && !had.lost && now.harm.is_none() {
+            say(Fact::LinkLost { unit: id.clone() });
+        }
+        if had.lost && !now.lost {
+            say(Fact::LinkBack { unit: id.clone() });
+        }
+        if let Some(why) = now.duty.filter(|_| now.duty != had.duty) {
+            say(Fact::Returning { unit: id.clone(), why });
+        }
+        // A flight ends when the rotors stop; the next one needs its own check.
+        if had.flying && !now.flying {
+            s.units[k].checked = false;
+        }
+        if s.units[k].model == Model::Crawler {
+            let u = &mut s.units[k];
+            let step = (u.mast_goal - u.mast).clamp(-0.05, 0.05);
+            if step.abs() > 1e-6 {
+                u.mast += step;
+                u.trim(&mut s.world);
+            }
+        }
+    }
+}

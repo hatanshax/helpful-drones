@@ -43,6 +43,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "hd-cli"
+version = "0.1.0"
+dependencies = [
+ "hd-coach",
+ "hd-sim",
+ "rayon",
+ "serde_json",
+]
+
+[[package]]
+name = "hd-coach"
+version = "0.1.0"
+dependencies = [
+ "hd-sim",
+]
+
+[[package]]
 name = "hd-physics"
 version = "0.1.0"
 dependencies = [

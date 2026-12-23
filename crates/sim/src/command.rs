@@ -1,0 +1,419 @@
+//! Carrying out orders: checks what a real vehicle or crew would refuse, then hands over.
+
+use crate::log::{Fact, Mark};
+use crate::ops::crews;
+use crate::order::{Order, Refusal, Stop};
+use crate::people::Stage;
+use crate::sim::{Report, Sim};
+use crate::unit::{Craft, Item, Model};
+use crate::vehicle::{Course, Fix, Mode, Nav, Waypoint};
+use crate::layer;
+use hd_physics::{Vec2, Vec3};
+use std::f64::consts::FRAC_PI_2;
+
+/// Seconds a battery change takes.
+const SERVICE: f64 = 30.0;
+/// Charge below which no flight starts.
+const RESERVE: f64 = 0.20;
+
+type Outcome = Result<(), Refusal>;
+
+impl Sim {
+    pub fn order(&mut self, order: Order) -> Outcome {
+        if self.over {
+            return Err(Refusal::Finished);
+        }
+        match order {
+            Order::Hands { unit, hands } => {
+                let k = self.ready(&unit)?;
+                self.units[k].hands(self.time, hands);
+                Ok(())
+            }
+            Order::Check { unit } => {
+                let k = self.ready(&unit)?;
+                if self.units[k].airborne() {
+                    return Err(Refusal::NotLanded);
+                }
+                self.units[k].checked = true;
+                self.note(Some(k), Fact::Checked { unit });
+                Ok(())
+            }
+            Order::TakeOff { unit, height } => {
+                let k = self.ready(&unit)?;
+                self.cleared(k)?;
+                self.launch(k, |c, nav| c.take_off(height.clamp(1.5, 150.0), nav))
+            }
+            Order::Mode { unit, mode } => {
+                let k = self.ready(&unit)?;
+                self.mode(k, mode)
+            }
+            Order::Hold { unit } => {
+                let k = self.ready(&unit)?;
+                self.mode(k, Mode::Hold)
+            }
+            Order::Go { unit, route } => {
+                let k = self.ready(&unit)?;
+                self.go(k, &route)
+            }
+            Order::Transit { unit, height } => {
+                let k = self.ready(&unit)?;
+                let Craft::Air(c) = &mut self.units[k].craft else { return Err(Refusal::NotFitted) };
+                c.pilot.transit = height.clamp(15.0, 150.0);
+                Ok(())
+            }
+            Order::Look { unit, yaw, pitch, fov } => {
+                let k = self.ready(&unit)?;
+                let eye = &mut self.units[k].eye;
+                let fov = fov.unwrap_or(eye.want.2);
+                eye.aim(yaw, pitch, fov);
+                Ok(())
+            }
+            Order::Thermal { unit, on } => {
+                let k = self.ready(&unit)?;
+                self.units[k].eye.thermal = on;
+                Ok(())
+            }
+            Order::Lamp { unit, on } => {
+                let k = self.ready(&unit)?;
+                self.units[k].lamp = on;
+                Ok(())
+            }
+            Order::Speaker { unit, on } => {
+                let k = self.ready(&unit)?;
+                self.units[k].speaker = on;
+                Ok(())
+            }
+            Order::Relay { unit, on } => {
+                let k = self.ready(&unit)?;
+                if !matches!(self.units[k].craft, Craft::Air(_)) {
+                    return Err(Refusal::NotFitted);
+                }
+                self.units[k].relay = on;
+                Ok(())
+            }
+            Order::Guard { unit, on } => {
+                let k = self.ready(&unit)?;
+                let Craft::Air(c) = &mut self.units[k].craft else { return Err(Refusal::NotFitted) };
+                c.pilot.guard = on;
+                Ok(())
+            }
+            Order::Flippers { unit, front, rear } => {
+                let k = self.ready(&unit)?;
+                let u = &mut self.units[k];
+                let Craft::Ground(c) = &mut u.craft else { return Err(Refusal::NotFitted) };
+                u.helm.auto_flip = front.is_none() && rear.is_none();
+                c.lift = [front.unwrap_or(c.lift[0]).clamp(-1.0, 1.5), rear.unwrap_or(c.lift[1]).clamp(-1.0, 1.5)];
+                Ok(())
+            }
+            Order::Mast { unit, up } => {
+                let k = self.ready(&unit)?;
+                if self.units[k].model != Model::Crawler {
+                    return Err(Refusal::NotFitted);
+                }
+                self.units[k].mast_goal = up.clamp(0.0, 1.0);
+                Ok(())
+            }
+            Order::Hose { unit, on, yaw, pitch } => {
+                let k = self.ready(&unit)?;
+                if !self.units[k].nozzle {
+                    return Err(Refusal::NotFitted);
+                }
+                self.units[k].hose = on.then(|| (yaw.clamp(-1.2, 1.2), pitch.clamp(-0.3, 1.0)));
+                Ok(())
+            }
+            Order::Release { unit, item } => {
+                let k = self.ready(&unit)?;
+                if !self.units[k].cargo.contains(&item) || self.units[k].winch.is_some() {
+                    return Err(Refusal::NotCarried);
+                }
+                self.release(k, item);
+                Ok(())
+            }
+            Order::Service { unit, cargo } => self.service(&unit, cargo),
+            Order::Mark { unit, mark, at } => {
+                let k = self.ready(&unit)?;
+                self.mark(k, mark, at)
+            }
+            Order::Pin { mark, at } => {
+                self.report(mark, at, None);
+                Ok(())
+            }
+            Order::Unmark { report } => {
+                self.find(report)?;
+                self.reports[report].gone = true;
+                Ok(())
+            }
+            Order::Triage { report, tag } => {
+                self.find(report)?;
+                let i = self.reports[report].person.ok_or(Refusal::Unassessed)?;
+                let p = &mut self.people[i];
+                if p.stage < Stage::Contacted {
+                    return Err(Refusal::Unassessed);
+                }
+                p.tag = Some(tag);
+                let (person, right, at) = (p.spec.id.clone(), p.condition() == tag, p.at.truncate());
+                self.log.add(self.time, Some(at), Fact::Triaged { person, tag, right });
+                Ok(())
+            }
+            Order::Send { crew, report } => {
+                self.find(report)?;
+                let k = self.crews.iter().position(|c| c.id == crew).ok_or(Refusal::NoSuch { name: crew })?;
+                crews::send(self, k, report)
+            }
+            Order::Withdraw { crew } => {
+                if let Some(name) = &crew
+                    && !self.crews.iter().any(|c| c.id == *name)
+                {
+                    return Err(Refusal::NoSuch { name: name.clone() });
+                }
+                for k in 0..self.crews.len() {
+                    if crew.as_ref().is_none_or(|name| self.crews[k].id == *name) {
+                        crews::withdraw(self, k);
+                    }
+                }
+                Ok(())
+            }
+            Order::Quiet { seconds } => {
+                let seconds = seconds.clamp(0.0, 180.0);
+                self.quiet_until = self.time + seconds;
+                self.note(None, Fact::Quiet { seconds });
+                Ok(())
+            }
+            Order::Finish => {
+                self.close(true);
+                Ok(())
+            }
+        }
+    }
+
+    /// The vehicle, if it can receive and carry out an order at all.
+    fn ready(&self, name: &str) -> Result<usize, Refusal> {
+        let k = self.unit(name).ok_or_else(|| Refusal::NoSuch { name: name.into() })?;
+        let u = &self.units[k];
+        if u.harm.is_some() {
+            Err(Refusal::Broken)
+        } else if u.service.is_some() {
+            Err(Refusal::Busy)
+        } else if u.link.control <= 0.0 {
+            Err(Refusal::NoLink)
+        } else {
+            Ok(k)
+        }
+    }
+
+    fn find(&self, report: usize) -> Outcome {
+        match self.reports.get(report) {
+            Some(r) if !r.gone => Ok(()),
+            _ => Err(Refusal::NoSuch { name: report.to_string() }),
+        }
+    }
+
+    /// Whether crewed aircraft have the airspace to themselves.
+    pub fn airspace_closed(&self) -> bool {
+        self.visitor.as_ref().is_some_and(|v| self.time > v.start - 15.0 && self.time < v.start + v.seconds)
+    }
+
+    /// What has to be in order before leaving the ground.
+    fn cleared(&self, k: usize) -> Outcome {
+        let u = &self.units[k];
+        let Craft::Air(c) = &u.craft else { return Err(Refusal::NotFitted) };
+        if c.flying() {
+            return Ok(());
+        }
+        let (gust, limit) = (self.scenario.weather.gust, c.frame.speed * 0.65);
+        if self.airspace_closed() {
+            Err(Refusal::AirspaceClosed)
+        } else if u.battery().charge < RESERVE {
+            Err(Refusal::LowBattery)
+        } else if u.nav.fix == Fix::None {
+            Err(Refusal::NoFix)
+        } else if gust > limit {
+            Err(Refusal::TooWindy { gust, limit })
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Hands the pilot a task, noting where the flight began.
+    fn launch(&mut self, k: usize, task: impl FnOnce(&mut crate::vehicle::Pilot, &Nav)) -> Outcome {
+        let u = &mut self.units[k];
+        let nav = u.nav;
+        let Craft::Air(c) = &mut u.craft else { return Err(Refusal::NotFitted) };
+        let grounded = !c.flying();
+        task(&mut c.pilot, &nav);
+        if grounded {
+            u.home = c.pilot.home;
+        }
+        u.free();
+        Ok(())
+    }
+
+    fn mode(&mut self, k: usize, mode: Mode) -> Outcome {
+        let home = self.units[k].home.truncate();
+        match &mut self.units[k].craft {
+            Craft::Air(c) => {
+                if !c.flying() {
+                    // Arming on the ground; anything else needs a take-off first.
+                    if !matches!(mode, Mode::Hold | Mode::Attitude) {
+                        return if mode == Mode::Off { Ok(()) } else { Err(Refusal::NotFlying) };
+                    }
+                    self.cleared(k)?;
+                } else if mode == Mode::Off && self.units[k].airborne() {
+                    return Err(Refusal::NotLanded);
+                }
+                self.launch(k, |p, nav| p.set_mode(mode, nav))
+            }
+            Craft::Ground(_) => {
+                let helm = &mut self.units[k].helm;
+                match mode {
+                    Mode::Hold | Mode::Off => helm.set(Course::Hold),
+                    Mode::Home => helm.set(Course::Retrace),
+                    _ => return Err(Refusal::NotFitted),
+                }
+                Ok(())
+            }
+            Craft::Sea(_) => {
+                let helm = &mut self.units[k].helm;
+                match mode {
+                    Mode::Hold => helm.set(Course::Hold),
+                    Mode::Off => helm.set(Course::Manual),
+                    Mode::Home => helm.follow(vec![home], 2.5),
+                    _ => return Err(Refusal::NotFitted),
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn go(&mut self, k: usize, route: &[Stop]) -> Outcome {
+        let Some(first) = route.first() else { return self.mode(k, Mode::Hold) };
+        let u = &mut self.units[k];
+        let nav = u.nav;
+        match &mut u.craft {
+            Craft::Air(c) => {
+                let grounded = !c.flying();
+                let base = if grounded { nav.pos.z } else { c.pilot.home.z };
+                let now = if grounded { 20.0 } else { nav.pos.z - base };
+                let speed = (c.frame.speed * 0.55).min(10.0);
+                let mut points: Vec<Waypoint> = Vec::new();
+                if grounded {
+                    self.cleared(k)?;
+                    points.push(Waypoint::new(nav.pos + Vec3::Z * first.z.unwrap_or(now).max(8.0), 3.0));
+                }
+                points.extend(route.iter().map(|s| Waypoint {
+                    at: Vec3::new(s.x, s.y, base + s.z.unwrap_or(now)),
+                    speed: s.speed.unwrap_or(speed),
+                    yaw: s.heading.map(|h| FRAC_PI_2 - h.to_radians()),
+                    pause: s.pause,
+                }));
+                self.launch(k, |p, nav| p.follow(points, nav))
+            }
+            Craft::Ground(_) => {
+                u.helm.follow(route.iter().map(|s| Vec2::new(s.x, s.y)).collect(), first.speed.unwrap_or(0.8).clamp(0.1, 1.5));
+                Ok(())
+            }
+            Craft::Sea(_) => {
+                u.helm.follow(route.iter().map(|s| Vec2::new(s.x, s.y)).collect(), first.speed.unwrap_or(2.5).clamp(0.2, 4.0));
+                Ok(())
+            }
+        }
+    }
+
+    /// Whether a vehicle stands where people can work on it.
+    pub fn attended(&self, k: usize) -> bool {
+        let u = &self.units[k];
+        let at = u.nav.pos.truncate();
+        let hands = std::iter::once(self.scenario.base).chain(self.scenario.landings.iter().copied()).any(|p| (p - at).length() < 28.0);
+        hands && !u.airborne() && u.nav.vel.length() < 0.6
+    }
+
+    fn service(&mut self, name: &str, cargo: Vec<Item>) -> Outcome {
+        let k = self.unit(name).ok_or_else(|| Refusal::NoSuch { name: name.into() })?;
+        if self.units[k].harm.is_some() {
+            return Err(Refusal::Broken);
+        }
+        if !self.attended(k) {
+            return Err(Refusal::NotAtBase);
+        }
+        let limit = self.units[k].capacity();
+        if cargo.iter().map(|i| i.mass()).sum::<f64>() > limit {
+            return Err(Refusal::TooHeavy { limit });
+        }
+        if let Craft::Air(c) = &mut self.units[k].craft {
+            c.pilot.mode = Mode::Off;
+        }
+        self.units[k].service = Some((self.time + SERVICE, cargo));
+        Ok(())
+    }
+
+    /// Turns a spot in the picture into a place on the map.
+    fn mark(&mut self, k: usize, mark: Mark, at: Vec2) -> Outcome {
+        let u = &self.units[k];
+        let pose = u.eye.pose(&u.frame(&self.world));
+        let margin = 0.06;
+        let boxed = u
+            .watch
+            .sightings
+            .iter()
+            .filter(|s| at.x > s.frame[0] - margin && at.x < s.frame[2] + margin && at.y > s.frame[1] - margin && at.y < s.frame[3] + margin)
+            .min_by(|a, b| {
+                let off = |s: &crate::sense::camera::Sighting| (Vec2::new(s.frame[0] + s.frame[2], s.frame[1] + s.frame[3]) * 0.5 - at).length();
+                off(a).total_cmp(&off(b))
+            });
+        let place = match boxed.filter(|_| mark == Mark::Person) {
+            Some(s) => (s.at, s.person),
+            None => {
+                let hit = self.world.ray(pose.p, u.eye.ray(&pose, at), 600.0, layer::SOLID, Some(u.body())).ok_or(Refusal::NothingInView)?;
+                let near = |i: &usize| (self.people[*i].at - hit.point).length() < 3.0 && self.people[*i].stage < Stage::Safe;
+                (hit.point, (0..self.people.len()).find(near).filter(|_| mark == Mark::Person))
+            }
+        };
+        // The vehicle knows its own position only as well as its receiver does.
+        let error = u.gnss.error;
+        self.report(mark, place.0 + error, place.1);
+        Ok(())
+    }
+
+    /// Adds an entry to the shared map, merging it with one already there.
+    pub fn report(&mut self, mark: Mark, at: Vec3, person: Option<usize>) -> usize {
+        let same = self.reports.iter().position(|r| !r.gone && r.mark == mark && if person.is_some() && mark == Mark::Person { r.person == person } else { r.person == person && (r.at - at).length() < 3.0 });
+        let id = same.unwrap_or_else(|| {
+            self.reports.push(Report { id: self.reports.len(), mark, at, time: self.time, person, gone: false });
+            self.reports.len() - 1
+        });
+        self.reports[id].at = at;
+        if same.is_some() {
+            return id;
+        }
+        let flat = at.truncate();
+        let (hit, error) = match mark {
+            Mark::Person => {
+                let near = person.or_else(|| (0..self.people.len()).find(|i| (self.people[*i].at.truncate() - flat).length() < 6.0 && self.people[*i].stage < Stage::Safe));
+                self.reports[id].person = near;
+                (near.is_some(), near.map(|i| (self.people[i].at - at).length()))
+            }
+            Mark::Hazard => (self.leaks.iter().any(|l| (l.at - flat).length() < l.radius * 1.6) || self.twin.trouble(flat, self.water.as_ref()) || self.fires.flux(at) > 0.5, None),
+            Mark::Blocked => (self.twin.trouble(flat, self.water.as_ref()), None),
+            Mark::Clear => (!self.twin.trouble(flat, self.water.as_ref()), None),
+        };
+        self.log.add(self.time, Some(flat), Fact::Marked { report: id, mark, hit, error });
+        if let Some(i) = self.reports[id].person
+            && self.people[i].advance(Stage::Located, self.time)
+        {
+            self.log.add(self.time, Some(flat), Fact::Progress { person: self.people[i].spec.id.clone(), stage: Stage::Located });
+        }
+        id
+    }
+
+    pub(crate) fn note(&mut self, unit: Option<usize>, fact: Fact) {
+        let at = unit.map(|k| self.units[k].nav.pos.truncate());
+        self.log.add(self.time, at, fact);
+    }
+
+    pub(crate) fn close(&mut self, done: bool) {
+        if !self.over {
+            self.over = true;
+            self.note(None, Fact::Over { done });
+        }
+    }
+}

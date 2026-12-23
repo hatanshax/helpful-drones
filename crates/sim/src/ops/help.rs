@@ -1,0 +1,307 @@
+//! Help reaching people: a voice, supplies, a way out on foot, a boat to climb into.
+
+use crate::layer;
+use crate::log::Fact;
+use crate::people::{Person, Stage, Work};
+use crate::scenario::Posture;
+use crate::sim::Sim;
+use crate::surface::Surface;
+use crate::unit::{Craft, Item};
+use hd_physics::{Vec2, Vec3};
+
+/// Seconds of talk that make a contact, and between two lines of what they tell.
+const GREETING: f64 = 5.0;
+/// Average weight of a person, kg.
+const WEIGHT: f64 = 62.0;
+/// Seconds it takes to climb aboard.
+const CLIMB: f64 = 3.0;
+
+fn say(s: &mut Sim, i: usize, fact: Fact) {
+    let at = s.people[i].at.truncate();
+    s.log.add(s.time, Some(at), fact);
+}
+
+fn advance(s: &mut Sim, i: usize, stage: Stage) {
+    if s.people[i].advance(stage, s.time) {
+        let person = s.people[i].spec.id.clone();
+        say(s, i, Fact::Progress { person, stage });
+    }
+}
+
+/// Handed over to medics.
+pub fn deliver(s: &mut Sim, i: usize) {
+    let p = &mut s.people[i];
+    (p.crew, p.aboard) = (None, None);
+    p.path.clear();
+    p.posture = if p.conscious() { Posture::Sitting } else { Posture::Lying };
+    let (person, vitality) = (p.spec.id.clone(), p.vitality);
+    advance(s, i, Stage::Safe);
+    say(s, i, Fact::HandedOver { person, vitality });
+}
+
+/// Conversation through the loudspeaker, and a close look at those who do not answer.
+pub fn talk(s: &mut Sim, dt: f64) {
+    for i in 0..s.people.len() {
+        let p = &s.people[i];
+        if p.stage < Stage::Located || p.stage >= Stage::Extracting {
+            s.people[i].hail = 0.0;
+            continue;
+        }
+        let ear = p.at + Vec3::Z * 0.6;
+        let mut pace = 0.0_f64;
+        let mut near = 0.0_f64;
+        for u in &s.units {
+            if u.harm.is_some() || u.link.control <= 0.0 {
+                continue;
+            }
+            let at = u.frame(&s.world).p;
+            let d = (at - ear).length();
+            if u.speaker && p.conscious() {
+                let reached = match &u.craft {
+                    Craft::Ground(_) => d < 9.0,
+                    Craft::Sea(_) => d < 30.0,
+                    Craft::Air(_) => d < 45.0 && s.world.clear(at, ear, layer::SOLID, Some(u.body())),
+                };
+                if reached {
+                    // Rotor noise makes every sentence a repetition.
+                    pace = pace.max(if u.airborne() { 0.6 } else { 1.0 });
+                }
+            }
+            if !p.conscious() && u.watch.sightings.iter().any(|v| v.person == Some(i) && v.frame[3] - v.frame[1] > 0.16) {
+                near = 1.0;
+            }
+        }
+        if p.conscious() && p.kit.contains(&Item::Handset) {
+            pace = 1.0;
+        }
+        let p = &mut s.people[i];
+        p.hail = pace;
+        p.talked += pace * dt;
+        p.watched += near * dt;
+        let (talked, told, watched) = (p.talked, p.told, p.watched);
+        if talked > GREETING || watched > GREETING {
+            advance(s, i, Stage::Contacted);
+        }
+        if pace > 0.0 && talked > GREETING * told as f64 && told < s.people[i].spec.story.len() {
+            let line = s.people[i].spec.story[told].clone();
+            s.people[i].told += 1;
+            let person = s.people[i].spec.id.clone();
+            say(s, i, Fact::Spoke { person, line });
+        }
+    }
+}
+
+/// Parcels that landed within reach.
+pub fn supply(s: &mut Sim) {
+    let mut struck = Vec::new();
+    for t in s.world.touches() {
+        if let Some(k) = s.drops.iter().position(|d| d.body == t.body) {
+            struck.push((k, t.approach));
+        }
+    }
+    for (k, speed) in struck {
+        let d = &mut s.drops[k];
+        d.landed = true;
+        // Bottles burst when dropped from more than a storey.
+        d.broken |= speed > 8.0 && d.item != Item::LifeBuoy;
+    }
+    for k in 0..s.drops.len() {
+        let d = &s.drops[k];
+        if d.taken || d.broken || d.hung {
+            continue;
+        }
+        let b = s.world.body(d.body);
+        let (at, slow) = (b.pose.p, b.vel.length() < 1.5);
+        let floating = s.water.as_ref().and_then(|w| w.at(at.truncate())).is_some_and(|h| at.z < h.level + 0.4);
+        if !(d.landed || floating) || !(slow || floating) {
+            continue;
+        }
+        let reach = |p: &Person| (p.at - at).truncate().length() < 2.6 && (p.at.z - at.z).abs() < 2.2;
+        let taker = (0..s.people.len()).filter(|i| s.people[*i].stage < Stage::Extracting && reach(&s.people[*i])).min_by(|a, b| (s.people[*a].at - at).length().total_cmp(&(s.people[*b].at - at).length()));
+        let Some(i) = taker else { continue };
+        let item = d.item;
+        s.drops[k].taken = true;
+        s.world.retire(s.drops[k].body);
+        s.people[i].kit.push(item);
+        let person = s.people[i].spec.id.clone();
+        say(s, i, Fact::Supplied { person, item });
+        // Whoever takes a parcel has been found and can be helped.
+        advance(s, i, Stage::Supported);
+    }
+}
+
+/// People who can walk set off once they have been told where to go and the way is known to be safe.
+pub fn walk(s: &mut Sim, dt: f64) {
+    for i in 0..s.people.len() {
+        let p = &s.people[i];
+        if !p.spec.walks || p.spec.pinned > 0.0 || !p.conscious() || p.aboard.is_some() || p.crew.is_some() || p.stage < Stage::Contacted || p.stage == Stage::Safe {
+            continue;
+        }
+        let from = p.at.truncate();
+        if p.path.is_empty() {
+            if p.talked < GREETING * 1.5 || !s.ops.fresh("way", i, 0, s.time, 4.0) {
+                continue;
+            }
+            match crate::ops::crews::way(s, from, s.scenario.base, 5.0, false) {
+                Ok(path) => {
+                    let p = &mut s.people[i];
+                    (p.path, p.posture, p.wants) = (path.into(), Posture::Walking, None);
+                    advance(s, i, Stage::Extracting);
+                }
+                Err(look) => s.people[i].wants = look,
+            }
+            continue;
+        }
+        let mut left = 1.0 * dt;
+        while left > 0.0 {
+            let Some(goal) = s.people[i].path.front().copied() else { break };
+            let to = goal - s.people[i].at.truncate();
+            let d = to.length();
+            let step = d.min(left);
+            let flat = if d > 1e-6 { s.people[i].at.truncate() + to / d * step } else { goal };
+            let z = s.footing(flat);
+            let p = &mut s.people[i];
+            if d > 1e-6 {
+                p.yaw = to.y.atan2(to.x);
+            }
+            p.at = flat.extend(z);
+            left -= step.max(1e-9);
+            if d <= step + 1e-9 {
+                p.path.pop_front();
+            }
+        }
+        if s.people[i].path.is_empty() {
+            deliver(s, i);
+        }
+    }
+}
+
+/// Into the boat, and out of it at a landing.
+pub fn board(s: &mut Sim, dt: f64) {
+    for k in 0..s.units.len() {
+        let Craft::Sea(b) = &s.units[k].craft else { continue };
+        let id = b.body;
+        let frame = s.world.body(id).frame();
+        let vel = s.world.body(id).vel;
+        let calm = b.jets.iter().all(|j| j.abs() < 0.22);
+        let room = ((crate::vehicle::Boat::PAYLOAD - b.aboard()) / WEIGHT) as usize;
+        let seated: Vec<usize> = (0..s.people.len()).filter(|i| s.people[*i].aboard == Some(k)).collect();
+        for (seat, i) in seated.iter().enumerate() {
+            s.people[*i].at = frame.point(seat_of(seat));
+        }
+        let ashore = s.scenario.landings.iter().any(|l| (*l - frame.p.truncate()).length() < 7.0) && vel.length() < 0.5;
+        if ashore && !seated.is_empty() {
+            for i in seated {
+                deliver(s, i);
+                let at = s.people[i].at.truncate();
+                // Onto the bank, towards the landing.
+                let to = s.scenario.landings.iter().copied().min_by(|a, b| (*a - at).length().total_cmp(&(*b - at).length())).unwrap_or(at);
+                let spot = to + (at - to).normalize_or(Vec2::X).perp() * (i as f64 * 0.9 - 1.5);
+                s.people[i].at = spot.extend(s.site.now.height(spot.x, spot.y));
+            }
+            if let Craft::Sea(b) = &mut s.units[k].craft {
+                b.stow(&mut s.world, Vec::new());
+            }
+            continue;
+        }
+        if !calm || room == 0 || s.units[k].harm.is_some() {
+            continue;
+        }
+        let mut boarded = false;
+        for i in 0..s.people.len() {
+            let p = &s.people[i];
+            // Reaching up from the deck, or across to a roof edge or a pole.
+            let local = frame.inv_point(p.at);
+            let beside = local.x.abs() < 2.3 && local.y.abs() < 1.9 && (-1.0..1.5).contains(&local.z);
+            let still = {
+                let flow = if p.posture == Posture::Floating { s.water.as_ref().and_then(|w| w.at(p.at.truncate())).map_or(Vec2::ZERO, |h| h.flow) } else { Vec2::ZERO };
+                (vel.truncate() - flow).length() < 0.7
+            };
+            if !(beside && still) || !p.conscious() || p.stage >= Stage::Extracting || p.spec.pinned > 0.0 {
+                s.people[i].climb = 0.0;
+                continue;
+            }
+            s.people[i].climb += dt;
+            if s.people[i].climb > CLIMB && !boarded && seated.len() < room {
+                boarded = true;
+                let seat = seated.len();
+                let load = |b: &crate::vehicle::Boat| {
+                    let mut l = b.load.clone();
+                    l.push((seat_of(seat) + Vec3::Z * 0.25, WEIGHT));
+                    l
+                };
+                if let Craft::Sea(b) = &mut s.units[k].craft {
+                    let l = load(b);
+                    b.stow(&mut s.world, l);
+                }
+                let p = &mut s.people[i];
+                (p.aboard, p.posture, p.climb) = (Some(k), Posture::Sitting, 0.0);
+                advance(s, i, Stage::Located);
+                advance(s, i, Stage::Extracting);
+            }
+        }
+    }
+}
+
+/// Places on the boat's deck.
+pub fn seat_of(n: usize) -> Vec3 {
+    let (row, side) = (n / 2, if n.is_multiple_of(2) { 1.0 } else { -1.0 });
+    Vec3::new(0.55 - 0.75 * row as f64, 0.27 * side, 0.24)
+}
+
+/// Vehicles doing harm: downwash, jets, tracks.
+pub fn harm(s: &mut Sim) {
+    let mut found = Vec::new();
+    for (k, u) in s.units.iter().enumerate() {
+        let at = u.frame(&s.world).p;
+        for (i, p) in s.people.iter().enumerate() {
+            if p.stage == Stage::Safe || p.aboard.is_some() || p.crew.is_some() {
+                continue;
+            }
+            let d = at - p.at;
+            match &u.craft {
+                Craft::Air(c) if c.flying() && d.truncate().length() < 3.0 && (0.0..7.0).contains(&d.z) => found.push(("wash", k, i)),
+                Craft::Sea(b) if p.posture == Posture::Floating && d.truncate().length() < 1.9 && b.jets.iter().any(|j| j.abs() > 0.35) => found.push(("jet", k, i)),
+                _ => {}
+            }
+        }
+    }
+    for t in s.world.touches().filter(|t| t.surface == Surface::Skin as u8 && t.other.is_none()) {
+        if let Some(k) = s.units.iter().position(|u| u.body() == t.body)
+            && let Some(i) = (0..s.people.len()).min_by(|a, b| (s.people[*a].at - t.point).length().total_cmp(&(s.people[*b].at - t.point).length()))
+        {
+            found.push(("bump", k, i));
+        }
+    }
+    for (what, k, i) in found {
+        if !s.ops.fresh(what, k, i, s.time, 20.0) {
+            continue;
+        }
+        let (unit, person) = (s.units[k].id.clone(), s.people[i].spec.id.clone());
+        say(
+            s,
+            i,
+            match what {
+                "wash" => Fact::Downwash { unit, person },
+                "jet" => Fact::JetNear { unit, person },
+                _ => Fact::Bumped { unit, person },
+            },
+        );
+    }
+}
+
+/// Notes when someone stops responding.
+pub fn fade(s: &mut Sim) {
+    for i in 0..s.people.len() {
+        let p = &s.people[i];
+        if !p.conscious() && p.spec.vitality > crate::people::RESPONSIVE && p.stage < Stage::Safe && p.stage >= Stage::Located && s.ops.fresh("fade", i, 0, s.time, f64::INFINITY) {
+            let person = p.spec.id.clone();
+            say(s, i, Fact::Faded { person });
+        }
+        // Whoever is being carried, rows or walks no longer lies in anyone's way.
+        let gone = s.people[i].aboard.is_some() || s.people[i].stage >= Stage::Extracting || s.crews.iter().any(|c| matches!(c.work, Work::Carrying { person } if person == i));
+        if gone && let Some(f) = s.people[i].solid.take() {
+            s.world.unfix(f);
+        }
+    }
+}

@@ -423,6 +423,22 @@ impl Smoke {
         self.soot.v.iter().zip(&self.heat.v).map(|(s, t)| [(s * EXTINCTION as f32 * 32.0).min(255.0) as u8, (t / 4.0).min(255.0) as u8]).collect()
     }
 
+    /// Everything that evolves, for saving a developed fire.
+    pub fn state(&self) -> Vec<f32> {
+        [&self.u.v, &self.v.v, &self.w.v, &self.heat.v, &self.soot.v, &self.p].into_iter().flatten().copied().collect()
+    }
+    pub fn size(&self) -> usize {
+        self.u.v.len() + self.v.v.len() + self.w.v.len() + 3 * self.p.len()
+    }
+    pub fn restore(&mut self, state: &[f32]) {
+        let mut rest = state;
+        for f in [&mut self.u.v, &mut self.v.v, &mut self.w.v, &mut self.heat.v, &mut self.soot.v, &mut self.p] {
+            let (mine, more) = rest.split_at(f.len());
+            f.copy_from_slice(mine);
+            rest = more;
+        }
+    }
+
     pub fn total_soot(&self) -> f64 {
         self.soot.v.iter().map(|s| *s as f64).sum::<f64>() * self.cell.powi(3)
     }

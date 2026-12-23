@@ -1,0 +1,138 @@
+//! Everything an operator can ask for. The game, the command line, Python and remote clients all speak this.
+
+use crate::log::Mark;
+use crate::people::Tag;
+use crate::unit::{Hands, Item};
+use crate::vehicle::Mode;
+use hd_physics::{Vec2, Vec3};
+use serde::{Deserialize, Serialize};
+
+/// A point on a route. `z` counts from the take-off point and only matters in the air.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Stop {
+    pub x: f64,
+    pub y: f64,
+    #[serde(default)]
+    pub z: Option<f64>,
+    #[serde(default)]
+    pub speed: Option<f64>,
+    /// Compass bearing of the nose, degrees.
+    #[serde(default)]
+    pub heading: Option<f64>,
+    #[serde(default)]
+    pub pause: f64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum Order {
+    /// Sticks, sent as often as they change.
+    Hands {
+        unit: String,
+        #[serde(flatten)]
+        hands: Hands,
+    },
+    /// The pre-use check: battery, propellers, position fix, home point.
+    Check { unit: String },
+    TakeOff {
+        unit: String,
+        #[serde(default = "ten")]
+        height: f64,
+    },
+    Mode { unit: String, mode: Mode },
+    Go { unit: String, route: Vec<Stop> },
+    Hold { unit: String },
+    /// Height above home at which it returns.
+    Transit { unit: String, height: f64 },
+    /// Radians relative to the nose; field of view in radians.
+    Look {
+        unit: String,
+        yaw: f64,
+        pitch: f64,
+        #[serde(default)]
+        fov: Option<f64>,
+    },
+    Thermal { unit: String, on: bool },
+    Lamp { unit: String, on: bool },
+    Relay { unit: String, on: bool },
+    Guard { unit: String, on: bool },
+    Speaker { unit: String, on: bool },
+    /// Radians; leave both out for automatic.
+    Flippers {
+        unit: String,
+        #[serde(default)]
+        front: Option<f64>,
+        #[serde(default)]
+        rear: Option<f64>,
+    },
+    Mast { unit: String, up: f64 },
+    Hose {
+        unit: String,
+        on: bool,
+        #[serde(default)]
+        yaw: f64,
+        #[serde(default)]
+        pitch: f64,
+    },
+    Release { unit: String, item: Item },
+    /// At the command post: fresh batteries and cargo.
+    Service {
+        unit: String,
+        #[serde(default)]
+        cargo: Vec<Item>,
+    },
+    /// Report what the camera sees at a picture coordinate (right, up; 1 at the upper edge).
+    Mark {
+        unit: String,
+        mark: Mark,
+        #[serde(default)]
+        at: Vec2,
+    },
+    /// Report a place on the map.
+    Pin { mark: Mark, at: Vec3 },
+    Unmark { report: usize },
+    Triage { report: usize, tag: Tag },
+    Send { crew: String, report: usize },
+    /// Everyone out, or one crew.
+    Withdraw {
+        #[serde(default)]
+        crew: Option<String>,
+    },
+    /// Crews down tools so that faint sounds can be heard.
+    Quiet { seconds: f64 },
+    /// Close the operation.
+    Finish,
+}
+
+fn ten() -> f64 {
+    10.0
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "why", rename_all = "snake_case")]
+pub enum Refusal {
+    NoSuch { name: String },
+    /// This vehicle has no such ability.
+    NotFitted,
+    NoLink,
+    Broken,
+    /// Must be at the command post, landed.
+    NotAtBase,
+    NotLanded,
+    NotFlying,
+    /// Being serviced.
+    Busy,
+    TooHeavy { limit: f64 },
+    /// Nobody has talked to or looked closely at this person yet.
+    Unassessed,
+    NothingInView,
+    LowBattery,
+    NoFix,
+    NotCarried,
+    CrewBusy,
+    /// No proven way there; `look` is the ground to survey next.
+    NoRoute { look: Option<Vec2> },
+    AirspaceClosed,
+    TooWindy { gust: f64, limit: f64 },
+    Finished,
+}

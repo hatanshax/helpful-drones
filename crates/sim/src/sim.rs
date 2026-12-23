@@ -1,0 +1,579 @@
+//! The simulation root: builds a scenario's world and moves it forward in fixed steps.
+//!
+//! Loading is the composition point of the domain; stepping only orders the parts:
+//! sensing and control, physics, surroundings, then (ten times a second) the operation itself.
+
+use crate::env::fire::Fuel;
+use crate::env::quake::Quake;
+use crate::env::water::{Breach, Inflow};
+use crate::env::{Air, Fires, Plume, Smoke, Water};
+use crate::exam::Trial;
+use crate::log::{Fact, Log, Mark};
+use crate::ops;
+use crate::people::{Crew, Person};
+use crate::scenario::{Blaze, Flood, Leak, PersonSpec, Posture, Scenario, Spot};
+use crate::site::spec::Prop;
+use crate::site::{Fault, Site, Skin, Standing, collapse, props};
+use crate::surface::Surface;
+use crate::twin::Twin;
+use crate::unit::{Craft, Item, Scene, Unit, Winch};
+use crate::{DT, SUBSTEPS, layer};
+use hd_physics::{BodyDef, BodyId, Fixed, Hull, Link, Pose, Quat, Vec2, Vec3, World};
+use rayon::prelude::*;
+use std::path::Path;
+use std::sync::Arc;
+
+/// An entry on the shared map, made by an operator.
+#[derive(Clone, Debug)]
+pub struct Report {
+    pub id: usize,
+    pub mark: Mark,
+    pub at: Vec3,
+    pub time: f64,
+    /// Whom it turned out to be about.
+    pub person: Option<usize>,
+    pub gone: bool,
+}
+
+/// Something released from a vehicle.
+pub struct Drop {
+    pub item: Item,
+    pub body: BodyId,
+    /// Still on the winch line.
+    pub hung: bool,
+    pub landed: bool,
+    pub broken: bool,
+    pub taken: bool,
+}
+
+/// A crewed helicopter passing through.
+#[derive(Clone, Debug)]
+pub struct Visitor {
+    pub line: [Vec3; 2],
+    pub start: f64,
+    pub seconds: f64,
+    /// Whom it stops above, and everyone it takes on board there.
+    pub over: Option<Vec3>,
+    pub lift: Vec<String>,
+}
+
+/// Share of the visit at which the helicopter arrives above people and leaves them again.
+const HOIST: [f64; 2] = [0.35, 0.75];
+
+impl Visitor {
+    pub fn at(&self, time: f64) -> Option<Vec3> {
+        let t = (time - self.start) / self.seconds;
+        if !(0.0..=1.0).contains(&t) {
+            return None;
+        }
+        let ease = |x: f64| x * x * (3.0 - 2.0 * x);
+        Some(match self.over {
+            None => self.line[0].lerp(self.line[1], t),
+            Some(p) => {
+                let spot = p + Vec3::Z * 28.0;
+                if t < HOIST[0] {
+                    // Fast at first, gentle at the end.
+                    self.line[0].lerp(spot, 1.0 - (1.0 - t / HOIST[0]).powi(2))
+                } else if t < HOIST[1] {
+                    spot
+                } else {
+                    spot.lerp(self.line[1], ease((t - HOIST[1]) / (1.0 - HOIST[1])))
+                }
+            }
+        })
+    }
+
+    /// Whether people are on the hook by now.
+    pub fn hoisting(&self, time: f64) -> bool {
+        self.over.is_some() && time > self.start + self.seconds * (HOIST[1] - 0.02)
+    }
+}
+
+pub struct Sim {
+    pub scenario: Scenario,
+    pub site: Site,
+    pub world: World,
+    pub air: Air,
+    pub water: Option<Water>,
+    pub smoke: Option<Smoke>,
+    pub fires: Fires,
+    pub units: Vec<Unit>,
+    pub people: Vec<Person>,
+    pub crews: Vec<Crew>,
+    pub twin: Twin,
+    pub reports: Vec<Report>,
+    pub drops: Vec<Drop>,
+    pub log: Log,
+    pub trial: Option<Trial>,
+    pub quake: Option<(Quake, f64)>,
+    pub visitor: Option<Visitor>,
+    pub leaks: Vec<Leak>,
+    /// Points along the hose stream, for the display.
+    pub jet: Vec<Vec3>,
+    /// What came down since the mission began.
+    pub debris: Vec<Prop>,
+    pub quiet_until: f64,
+    pub base: Vec3,
+    pub time: f64,
+    pub over: bool,
+    /// Counts changes to terrain or fixed scenery.
+    pub scenery: u64,
+    pub(crate) events: Vec<(f64, crate::scenario::Event)>,
+    pub(crate) ops: ops::State,
+    tick: u64,
+}
+
+/// Files worked out ahead of time so that a mission starts at once.
+pub struct Prepared;
+
+impl Prepared {
+    pub fn ruins(root: &Path, scenario: &str) -> std::path::PathBuf {
+        root.join("ruins").join(scenario)
+    }
+    /// Scenarios without a flood share the river's everyday state.
+    pub fn water(root: &Path, s: &Scenario) -> std::path::PathBuf {
+        root.join(if s.flood.is_some() { format!("{}.water", s.id) } else { "calm.water".into() })
+    }
+    pub fn smoke(root: &Path, scenario: &str) -> std::path::PathBuf {
+        root.join(format!("{scenario}.smoke"))
+    }
+}
+
+fn read_state(path: &Path, floats: usize) -> Option<Vec<f32>> {
+    let bytes = std::fs::read(path).ok()?;
+    (bytes.len() == floats * 4).then(|| bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect())
+}
+
+pub fn write_state(path: &Path, state: &[f32]) -> Result<(), Fault> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    Ok(std::fs::write(path, state.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>())?)
+}
+
+impl Scenario {
+    pub fn read(sites: &Path, name: &str) -> Result<Self, Fault> {
+        let (folder, file) = name.split_once('/').ok_or_else(|| format!("{name}: expected site/scenario"))?;
+        let mut s: Self = crate::site::read_json(&sites.join(folder).join(format!("{file}.json")))?;
+        s.id = file.into();
+        if s.site.is_empty() {
+            s.site = folder.into();
+        }
+        Ok(s)
+    }
+}
+
+impl Sim {
+    /// Opens `site/scenario` from a folder of site bundles.
+    pub fn open(sites: &Path, name: &str) -> Result<Self, Fault> {
+        Self::build(sites, Scenario::read(sites, name)?)
+    }
+
+    pub fn build(sites: &Path, scenario: Scenario) -> Result<Self, Fault> {
+        let root = sites.join(&scenario.site);
+        let site = Site::load(&root, scenario.ground.as_deref(), &scenario.falls, Some(&Prepared::ruins(&root, &scenario.id)))?;
+        let mut world = World::new();
+        site.install(&mut world, scenario.weather.rain > 0.5);
+        for p in &scenario.props {
+            props::install(p, &site.now, &mut world);
+        }
+        world.prepare();
+
+        let air = Air::new(scenario.weather.clone(), scenario.seed);
+        let water = site.spec.river.as_ref().map(|_| flood(&site, scenario.flood.as_ref(), &scenario, &root));
+        let (smoke, fires) = match &scenario.blaze {
+            Some(b) => {
+                let (s, f) = blaze(&site, &world, b, scenario.weather.celsius, Some(&Prepared::smoke(&root, &scenario.id)))?;
+                (Some(s), f)
+            }
+            None => (None, Fires::default()),
+        };
+
+        let ground = |p: Vec2| p.extend(site.now.height(p.x, p.y));
+        let mut units = Vec::new();
+        for u in &scenario.units {
+            let mut at = ground(u.at);
+            if let Some(h) = water.as_ref().and_then(|w| w.at(u.at)).filter(|_| u.model == crate::unit::Model::Boat) {
+                at.z = at.z.max(h.level);
+            }
+            let mut unit = Unit::new(&mut world, &u.id, u.name.clone(), u.model, at, u.yaw.to_radians(), scenario.corrected, scenario.seed);
+            unit.cargo.clone_from(&u.cargo);
+            unit.battery_mut().charge = u.charge;
+            unit.nozzle = u.nozzle;
+            unit.trim(&mut world);
+            units.push(unit);
+        }
+        let mut people = scenario.people.iter().map(|p| place(p, &site, &world, water.as_ref())).collect::<Result<Vec<_>, _>>()?;
+        let crews = scenario.crews.iter().map(|c| Crew::new(c, ground(c.at))).collect();
+        let mut twin = Twin::new(&world, &site.before);
+        for p in &mut people {
+            p.solid = shape(p).map(|f| world.fix(f));
+        }
+        world.prepare();
+        twin.reveal(scenario.base, 40.0, 0.0);
+        for l in &scenario.landings {
+            twin.reveal(*l, 14.0, 0.0);
+        }
+        let base = ground(scenario.base) + Vec3::Z * 6.0;
+        let mut events: Vec<_> = scenario.events.iter().map(|e| (e.at(), e.clone())).collect();
+        events.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut log = Log::default();
+        log.add(0.0, None, Fact::Started);
+        Ok(Self {
+            trial: scenario.exam.clone().map(Trial::new),
+            ops: ops::State::new(units.len(), scenario.sectors.iter().map(|k| twin.inside(&k.outline)).collect()),
+            leaks: scenario.leaks.clone(),
+            scenario,
+            site,
+            world,
+            air,
+            water,
+            smoke,
+            fires,
+            units,
+            people,
+            crews,
+            twin,
+            reports: Vec::new(),
+            drops: Vec::new(),
+            log,
+            quake: None,
+            visitor: None,
+            jet: Vec::new(),
+            debris: Vec::new(),
+            quiet_until: -1.0,
+            base,
+            time: 0.0,
+            over: false,
+            scenery: 1,
+            events,
+            tick: 0,
+        })
+    }
+
+    pub fn unit(&self, id: &str) -> Option<usize> {
+        self.units.iter().position(|u| u.id == id)
+    }
+
+    /// Ground or water surface height, for people on foot.
+    pub fn footing(&self, p: Vec2) -> f64 {
+        let g = self.site.now.height(p.x, p.y);
+        self.world.ray(p.extend(g + 1.4), -Vec3::Z, 1.6, layer::SOLID, None).map_or(g, |h| h.point.z)
+    }
+
+    /// One step of [`DT`].
+    pub fn step(&mut self) {
+        self.step_with(|_, _, _| {});
+    }
+
+    /// One step, with a hook before each physics sub-step. External autopilots exchange data there.
+    pub fn step_with(&mut self, mut hook: impl FnMut(&mut World, &mut [Unit], f64)) {
+        self.time += DT;
+        self.tick += 1;
+        self.air.advance(DT);
+        let shake = self.quake.as_ref().map_or(Vec3::ZERO, |(q, start)| q.at(self.time - start));
+        {
+            let Self { world, units, air, water, smoke, drops, time, .. } = self;
+            let scene = Scene { air, water: water.as_ref(), smoke: smoke.as_ref(), time: *time };
+            for u in units.iter_mut() {
+                u.think(world, &scene);
+            }
+            world.step(DT, SUBSTEPS, |w, h| {
+                hook(w, units, h);
+                for u in units.iter_mut() {
+                    u.actuate(w, &scene, h);
+                    if shake != Vec3::ZERO && matches!(u.craft, Craft::Ground(_)) {
+                        // The ground moves under the tracks: an inertial push, seen from the ground.
+                        let id = u.body();
+                        let push = -shake * w.body(id).mass();
+                        w.body_mut(id).push(push, Vec3::ZERO);
+                    }
+                }
+                for d in drops.iter().filter(|d| !d.taken) {
+                    float(w, d, scene.water, scene.air, *time);
+                }
+            });
+            for u in units.iter_mut() {
+                u.endure(world, &scene);
+            }
+        }
+        if let Some(w) = &mut self.water {
+            w.advance(DT);
+        }
+        self.lower();
+        self.burn();
+        if let Some(mut trial) = self.trial.take() {
+            ops::examine(self, &mut trial);
+            self.trial = Some(trial);
+        }
+        if self.tick.is_multiple_of(10) {
+            ops::tick(self, 0.1);
+        }
+    }
+
+    pub fn run(&mut self, seconds: f64) {
+        for _ in 0..(seconds / DT).round() as usize {
+            self.step();
+        }
+    }
+
+    fn burn(&mut self) {
+        self.jet.clear();
+        if let Some(smoke) = &mut self.smoke {
+            if self.tick.is_multiple_of(10) {
+                self.fires.step(0.1);
+                self.air.plumes = if self.fires.power() > 50.0 {
+                    // Outdoors the heat is felt above the roof.
+                    let hot = self.fires.fuels.iter().max_by(|a, b| a.power.total_cmp(&b.power)).map_or(Vec3::ZERO, |f| f.at);
+                    vec![Plume { at: hot + Vec3::Z * 6.0, power: self.fires.power() * 0.35 }]
+                } else {
+                    Vec::new()
+                };
+            }
+            let sources = self.fires.sources();
+            smoke.advance(DT, &sources);
+        }
+        for u in &self.units {
+            let (Some((yaw, pitch)), Craft::Ground(c)) = (u.hose, &u.craft) else { continue };
+            let frame = self.world.body(c.body).frame();
+            let way = frame.q * (hd_physics::Quat::from_rotation_z(yaw) * hd_physics::Quat::from_rotation_y(-pitch) * Vec3::X);
+            let (mut p, mut v) = (frame.point(Vec3::new(0.30, 0.0, 0.26)), way * 24.0);
+            self.jet.push(p);
+            let mut hit = None;
+            for _ in 0..60 {
+                v += (Vec3::new(0.0, 0.0, -9.81) - v * 0.02 * v.length()) * 0.05;
+                let d = v * 0.05;
+                if let Some(h) = self.world.ray(p, d.normalize(), d.length(), layer::SOLID, Some(c.body)) {
+                    hit = Some(h.point);
+                    self.jet.push(h.point);
+                    break;
+                }
+                p += d;
+                self.jet.push(p);
+            }
+            if let Some(at) = hit {
+                let taken = self.fires.douse(at, 6.5 * DT);
+                if let Some(s) = &mut self.smoke {
+                    s.cool(self.jet[0], at, taken * 0.25 + 1.0);
+                }
+            }
+        }
+    }
+
+    /// Lets out winch lines, and unhooks what has reached the ground.
+    fn lower(&mut self) {
+        for u in &mut self.units {
+            let Some(w) = u.winch else { continue };
+            let body = u.body();
+            let (at, vel) = (self.world.body(body).pose.p, self.world.body(body).vel);
+            let d = &mut self.drops[w.drop];
+            let parcel = self.world.body(d.body);
+            // Unhooks once the load rests, floats, or is about to be dragged along.
+            let slow = parcel.vel.length() < 0.8;
+            let rest = self.world.touches().any(|t| t.body == d.body && t.normal.z < -0.5);
+            let wet = self.water.as_ref().and_then(|w| w.at(parcel.pose.p.truncate())).is_some_and(|h| parcel.pose.p.z < h.level + 0.05);
+            let line = (at - parcel.pose.p).length();
+            if (rest && slow) || wet || line > 40.0 || vel.truncate().length() > 4.0 || u.harm.is_some() {
+                self.world.joints[w.joint].broken = true;
+                (d.hung, d.landed) = (false, d.landed || rest || wet);
+                u.winch = None;
+            } else if let Link::Rope { length } = &mut self.world.joints[w.joint].link {
+                *length += 2.0 * DT;
+            }
+        }
+    }
+
+    /// Lets go of an item below or in front of a vehicle.
+    pub(crate) fn release(&mut self, k: usize, item: Item) {
+        let u = &mut self.units[k];
+        let frame = u.frame(&self.world);
+        let (at, vel) = match &u.craft {
+            Craft::Air(c) => (frame.point(Vec3::new(0.0, 0.0, -c.frame.stance() + 0.05)), self.world.body(c.body).vel),
+            Craft::Ground(_) => (frame.point(Vec3::new(0.72, 0.0, 0.12)), Vec3::ZERO),
+            Craft::Sea(_) => (frame.point(Vec3::new(0.4, 0.95, 0.3)), self.world.body(u.body()).vel),
+        };
+        let mut body = BodyDef::default().solid(Arc::new(Hull::cuboid(item.half())), Pose::IDENTITY, Surface::Plastic.material(), item.mass()).build(Pose::new(at, frame.q));
+        (body.vel, body.layer) = (vel, layer::PERSON);
+        body.mask = layer::SOLID;
+        body.damp = (0.05, 0.4);
+        let body = self.world.add(body);
+        // Buoys are thrown; everything else goes down on a line.
+        let hung = u.airborne() && item != Item::LifeBuoy;
+        if hung {
+            let hook = frame.point(Vec3::new(0.0, 0.0, -0.1));
+            let joint = self.world.rope(u.body(), Some(body), hook, at + Vec3::Z * item.half().z, 0.35);
+            u.winch = Some(Winch { drop: self.drops.len(), joint });
+        }
+        self.drops.push(Drop { item, body, hung, landed: false, broken: false, taken: false });
+        if let Some(i) = u.cargo.iter().position(|c| *c == item) {
+            u.cargo.remove(i);
+        }
+        u.trim(&mut self.world);
+    }
+}
+
+/// Buoyancy, current and wind on a floating parcel.
+fn float(w: &mut World, d: &Drop, water: Option<&Water>, air: &Air, time: f64) {
+    let half = d.item.half();
+    let b = w.body_mut(d.body);
+    let wind = air.at(b.pose.p, 2.0, 0.0) - b.vel;
+    b.push(wind * wind.length() * 0.5 * 1.2 * half.x * half.y * 4.0 * 0.6, Vec3::ZERO);
+    let Some(here) = water.and_then(|w| w.at(b.pose.p.truncate())) else { return };
+    let level = here.level + water.map_or(0.0, |w| w.ripple(b.pose.p.truncate(), time, here.depth));
+    let sunk = ((level - b.pose.p.z) / (2.0 * half.z) + 0.5).clamp(0.0, 1.0);
+    if sunk > 0.0 {
+        let volume = 8.0 * half.x * half.y * half.z * if d.item == Item::LifeBuoy { 0.55 } else { 0.9 };
+        let slip = here.flow.extend(0.0) - b.vel;
+        b.push(Vec3::Z * 9810.0 * volume * sunk + slip * (6.0 + 25.0 * slip.length()) * sunk, Vec3::ZERO);
+        let spin = b.spin;
+        b.twist(-spin * 0.4 * sunk);
+    }
+}
+
+fn place(p: &PersonSpec, site: &Site, world: &World, water: Option<&Water>) -> Result<Person, Fault> {
+    let mut at = p.at;
+    let mut yaw = p.yaw.to_radians();
+    if let Some(id) = &p.building {
+        let b = site.buildings.iter().find(|b| b.spec.id == *id).ok_or_else(|| format!("{}: no building {id}", p.id))?;
+        at = b.frame.point(p.at.extend(0.0)).truncate();
+        yaw += b.spec.yaw.to_radians();
+        if p.spot == Spot::Inside {
+            let floor = if b.ruin.is_some() { collapse::DROPPED } else { crate::site::block::HALL_FLOOR };
+            return Ok(Person::new(p.clone(), at.extend(b.frame.p.z + floor), yaw));
+        }
+    }
+    let ground = site.now.height(at.x, at.y);
+    let z = match p.spot {
+        Spot::Top => world.ray(at.extend(ground + 40.0), -Vec3::Z, 60.0, layer::SOLID, None).map_or(ground, |h| h.point.z),
+        Spot::Water => water.and_then(|w| w.at(at)).map_or(ground, |h| h.level),
+        _ => ground,
+    };
+    Ok(Person::new(p.clone(), at.extend(z), yaw))
+}
+
+/// A body as something vehicles must not run into. Swimmers give way.
+fn shape(p: &Person) -> Option<Fixed> {
+    let turn = Quat::from_rotation_z(p.yaw);
+    let (half, at) = match p.posture {
+        Posture::Standing | Posture::Waving | Posture::Clinging => (Vec3::new(0.16, 0.23, 0.82), Vec3::Z * 0.84),
+        Posture::Sitting | Posture::Crouching => (Vec3::new(0.30, 0.24, 0.42), Vec3::Z * 0.44),
+        Posture::Lying => (Vec3::new(0.82, 0.22, 0.13), Vec3::Z * 0.15),
+        Posture::Floating | Posture::Walking => return None,
+    };
+    Some(Fixed { hull: Arc::new(Hull::cuboid(half)), pose: Pose::new(p.at + at, turn), material: Surface::Skin.material(), layer: layer::PERSON, tag: 0 })
+}
+
+/// River and flood plain on a two-metre grid, brought to the state in which the mission begins.
+pub fn flood(site: &Site, event: Option<&Flood>, scenario: &Scenario, root: &Path) -> Water {
+    let (g, now) = (&site.spec.grid, &site.now);
+    let cell = 2.0;
+    let (nx, ny) = (((g.nx - 1) as f64 * g.cell / cell) as usize, ((g.ny - 1) as f64 * g.cell / cell) as usize);
+    let at = |i: usize| g.origin + Vec2::new((i % nx) as f64 + 0.5, (i / nx) as f64 + 0.5) * cell;
+    let bed: Vec<f32> = (0..nx * ny)
+        .map(|i| {
+            let c = at(i);
+            // Never lower than the ground seen by wheels and feet, never leaky through a narrow crest.
+            let h = [(-0.5, -0.5), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)].map(|(x, y)| now.height(c.x + x, c.y + y));
+            (h.iter().sum::<f64>() / 4.0) as f32
+        })
+        .collect();
+    let mut w = Water::new(g.origin, cell, nx, ny, bed);
+    let houses: Vec<&Standing> = site.buildings.iter().collect();
+    w.rough = (0..nx * ny)
+        .into_par_iter()
+        .map(|i| {
+            let c = at(i);
+            // Water gets into houses, slowly.
+            if houses.iter().any(|b| b.covers(c, 0.0)) {
+                return 0.35;
+            }
+            match Surface::of(now.surface_at(c.x, c.y)) {
+                Surface::Asphalt | Surface::Concrete => 0.016,
+                Surface::Gravel | Surface::Sand => 0.028,
+                Surface::Soil | Surface::Mud => 0.032,
+                _ => 0.045,
+            }
+        })
+        .collect();
+    let river = site.spec.river.as_ref().expect("checked by the caller");
+    let (lo, hi) = (river.inflow[0].min(river.inflow[1]), river.inflow[0].max(river.inflow[1]));
+    let inlet: Vec<usize> = (0..nx * ny).filter(|i| at(*i).cmpge(lo).all() && at(*i).cmple(hi).all()).collect();
+    w.inflows = vec![Inflow { cells: inlet, rate: event.map_or(18.0, |e| e.discharge) }];
+    w.sea = (0..nx * ny).filter(|i| at(*i).y < river.shore).collect();
+    w.tide = river.tide + event.map_or(0.0, |e| e.tide);
+    w.rain = scenario.weather.rain;
+    w.fill(w.tide, (0..nx * ny).filter(|i| at(*i).y < river.shore + 40.0).collect::<Vec<_>>().into_iter());
+    if let Some(b) = event.and_then(|e| e.breach.as_ref()) {
+        let (lo, hi) = (b.from.min(b.to), b.from.max(b.to));
+        let cells = (0..nx * ny).filter(|i| at(*i).cmpge(lo).all() && at(*i).cmple(hi).all()).map(|i| (i, w.bed[i])).filter(|c| c.1 as f64 > b.sill).collect();
+        w.breaches.push(Breach { start: b.start, duration: b.duration, sill: b.sill, cells });
+    }
+    w.ruffle(scenario.weather.wind, Air::new(scenario.weather.clone(), 0).way(), scenario.seed);
+    let lead = event.map_or(1500.0, |e| e.lead);
+    match read_state(&Prepared::water(root, scenario), nx * ny * 3) {
+        Some(state) => {
+            w.time = lead;
+            w.erode();
+            w.load(&state);
+        }
+        None => {
+            while w.time < lead {
+                w.advance(0.1);
+            }
+        }
+    }
+    w.steady = event.is_none();
+    w
+}
+
+/// The burning building with its smoke, as the crews find it.
+pub fn blaze(site: &Site, world: &World, b: &Blaze, ambient: f64, saved: Option<&Path>) -> Result<(Smoke, Fires), Fault> {
+    let house = site.buildings.iter().find(|s| s.spec.id == b.building).ok_or_else(|| format!("no building {}", b.building))?;
+    let cell = 0.5;
+    let corners = house.outline();
+    let lo = corners.iter().fold(Vec2::INFINITY, |a, c| a.min(*c)) - Vec2::new(3.0, 4.0);
+    let hi = corners.iter().fold(Vec2::NEG_INFINITY, |a, c| a.max(*c)) + Vec2::new(3.0, 3.0);
+    let n = [((hi.x - lo.x) / cell).round() as usize, ((hi.y - lo.y) / cell).round() as usize, 18];
+    // A quarter of a cell up, so that the floor slab fills the lowest layer's bottom half at most.
+    let origin = lo.extend(house.frame.p.z + 0.05);
+    // Catches thin walls wherever they cross a cell, yet leaves a doorway open.
+    let probe = Arc::new(Hull::cuboid(Vec3::splat(0.21)));
+    let cells: Vec<bool> = (0..n[0] * n[1] * n[2])
+        .into_par_iter()
+        .map(|i| {
+            let p = origin + Vec3::new((i % n[0]) as f64 + 0.5, (i / n[0] % n[1]) as f64 + 0.5, (i / (n[0] * n[1])) as f64 + 0.5) * cell;
+            let pose = Pose::at(p);
+            world.fixed_near(&probe.aabb(&pose)).into_iter().any(|k| {
+                let f = &world.fixed()[k];
+                let size = f.hull.bound.max - f.hull.bound.min;
+                let slim = size.max_element() < 0.3 || (size.min_element() < 0.3 && size.x + size.y + size.z - size.max_element() < 0.6);
+                f.layer & layer::SOLID != 0 && !slim && size.z > 0.05 && f.pose.p.z + size.z * 0.5 > house.frame.p.z + 0.2 && hd_physics::contact::hulls(&probe, &pose, &f.hull, &f.pose, 0.0).is_some()
+            })
+        })
+        .collect();
+    let index = |p: Vec3| {
+        let g = (p - origin) / cell;
+        (g.z as usize * n[1] + g.y as usize) * n[0] + g.x as usize
+    };
+    let mut smoke = Smoke::new(origin, cell, n, ambient, |p| cells[index(p)]);
+    let mut fires = Fires::default();
+    for (i, p) in house.parts.iter().enumerate().filter(|(_, p)| p.skin == Skin::Goods) {
+        fires.fuels.push(Fuel::new(house.pose_now(i).p, p.volume()));
+    }
+    fires.ignite(house.frame.point(b.at.extend(0.8)), b.power);
+    let state = saved.and_then(|f| read_state(f, smoke.size()));
+    let steps = (b.lead / 0.1) as usize;
+    match state {
+        Some(s) => {
+            (0..steps).for_each(|_| fires.step(0.1));
+            smoke.restore(&s);
+        }
+        None => {
+            for _ in 0..steps {
+                fires.step(0.1);
+                smoke.advance(0.1, &fires.sources());
+            }
+        }
+    }
+    Ok((smoke, fires))
+}

@@ -3,6 +3,7 @@
 pub mod battery;
 pub mod boat;
 pub mod crawler;
+pub mod helm;
 pub mod pilot;
 pub mod rotor;
 pub mod rotorcraft;
@@ -10,5 +11,6 @@ pub mod rotorcraft;
 pub use battery::{Battery, Rating};
 pub use boat::Boat;
 pub use crawler::Crawler;
+pub use helm::{Course, Helm};
 pub use pilot::{Fix, Mode, Nav, Pilot, Sticks, Waypoint};
 pub use rotorcraft::{Airframe, Around, Rotorcraft};

@@ -11,7 +11,10 @@ use std::f64::consts::TAU;
 const G: f32 = 9.80665;
 const DRY: f32 = 1e-3;
 const FASTEST: f32 = 9.0;
-const BATCH: usize = 8192;
+/// Cells worth handing to another thread.
+const BATCH: usize = 6000;
+/// Edge of the tiles that are skipped while they and their neighbours are dry.
+const TILE: usize = 8;
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Cell {
@@ -80,12 +83,20 @@ pub struct Water {
     /// mm/h of rain falling on the grid.
     pub rain: f64,
     pub time: f64,
+    /// Nothing disturbs the flow, so it stays as it is and only the ripples move.
+    pub steady: bool,
     now: Vec<Cell>,
     before: Vec<Cell>,
     span: f64,
     pending: f64,
     fx: Vec<Face>,
     fy: Vec<Face>,
+    speeds: Vec<(f32, f32)>,
+    active: Vec<bool>,
+    /// Runs of active cells, row by row.
+    spans: Vec<Vec<(usize, usize)>>,
+    /// Rows per thread.
+    share: usize,
 }
 
 fn speed_of(c: &Cell) -> (f32, f32) {
@@ -142,13 +153,62 @@ impl Water {
             ripples: Vec::new(),
             rain: 0.0,
             time: 0.0,
+            steady: false,
             before: dry.clone(),
             now: dry,
             span: 0.1,
             pending: 0.0,
             fx: vec![Face::default(); (nx + 1) * ny],
             fy: vec![Face::default(); nx * (ny + 1)],
+            speeds: vec![(0.0, 0.0); nx * ny],
+            active: vec![false; nx.div_ceil(TILE) * ny.div_ceil(TILE)],
+            spans: vec![Vec::new(); ny],
+            share: ny,
         }
+    }
+
+    /// Finds the tiles where water is, or may arrive before the next call.
+    fn muster(&mut self) {
+        let (nx, ny) = (self.nx, self.ny);
+        let (tx, ty) = (nx.div_ceil(TILE), ny.div_ceil(TILE));
+        let mut wet = vec![false; tx * ty];
+        for (y, row) in self.now.chunks_exact(nx).enumerate() {
+            for (x, cells) in row.chunks(TILE).enumerate() {
+                wet[y / TILE * tx + x] |= cells.iter().any(|c| c.h > DRY);
+            }
+        }
+        for i in self.inflows.iter().flat_map(|q| &q.cells) {
+            wet[i / nx / TILE * tx + i % nx / TILE] = true;
+        }
+        for t in 0..tx * ty {
+            let (x, y) = (t % tx, t / tx);
+            let near = (y.saturating_sub(1)..(y + 2).min(ty)).any(|v| (x.saturating_sub(1)..(x + 2).min(tx)).any(|u| wet[v * tx + u]));
+            if self.active[t] && !near {
+                // Whatever last crossed these faces must not go on flowing.
+                for v in y * TILE..((y + 1) * TILE).min(ny) {
+                    let (a, b) = (x * TILE, ((x + 1) * TILE).min(nx));
+                    self.fx[v * (nx + 1) + a..=v * (nx + 1) + b].fill(Face::default());
+                    self.fy[v * nx + a..v * nx + b].fill(Face::default());
+                    self.fy[(v + 1) * nx + a..(v + 1) * nx + b].fill(Face::default());
+                    self.speeds[v * nx + a..v * nx + b].fill((0.0, 0.0));
+                }
+            }
+            self.active[t] = near;
+        }
+        let mut cells = 0;
+        for y in 0..ny {
+            let row = &mut self.spans[y];
+            row.clear();
+            for x in (0..tx).filter(|x| self.active[y / TILE * tx + x]) {
+                let (a, b) = (x * TILE, ((x + 1) * TILE).min(nx));
+                cells += b - a;
+                match row.last_mut() {
+                    Some(r) if r.1 == a => r.1 = b,
+                    _ => row.push((a, b)),
+                }
+            }
+        }
+        self.share = (BATCH * ny / cells.max(1)).clamp(1, ny);
     }
 
     /// Wind waves limited by a short fetch.
@@ -188,25 +248,35 @@ impl Water {
 
     /// Moves time forward, solving in as many stable steps as needed. Returns whether the grid changed.
     pub fn advance(&mut self, dt: f64) -> bool {
+        if self.steady {
+            return false;
+        }
         self.pending += dt;
         if self.pending < self.span {
             return false;
         }
         self.pending -= self.span;
         self.before.clone_from(&self.now);
+        self.muster();
+        let nx = self.nx;
         let mut left = self.span;
         while left > 1e-9 {
+            let (now, spans) = (&self.now, &self.spans);
             let fastest = self
-                .now
-                .par_iter()
-                .with_min_len(BATCH)
-                .map(|c| {
-                    if c.h > DRY {
-                        let (u, v) = speed_of(c);
-                        u.abs().max(v.abs()) + (G * c.h).sqrt()
-                    } else {
-                        0.0
+                .speeds
+                .par_chunks_mut(nx)
+                .with_min_len(self.share)
+                .enumerate()
+                .map(|(y, row)| {
+                    let mut most = 0.1_f32;
+                    for x in spans[y].iter().flat_map(|r| r.0..r.1) {
+                        let c = &now[y * nx + x];
+                        row[x] = speed_of(c);
+                        if c.h > DRY {
+                            most = most.max(row[x].0.abs().max(row[x].1.abs()) + (G * c.h).sqrt());
+                        }
                     }
+                    most
                 })
                 .reduce(|| 0.1, f32::max);
             let h = (0.45 * self.cell / fastest as f64).min(left);
@@ -217,21 +287,19 @@ impl Water {
         true
     }
 
+    /// One stable step, from the speeds just worked out.
     fn solve(&mut self, dt: f64) {
         let (nx, ny) = (self.nx, self.ny);
-        let (now, bed) = (&self.now, &self.bed);
-        // Small grids run on one thread: handing out work would cost more than doing it.
-        let rows = BATCH.div_ceil(nx);
-        let speeds: Vec<(f32, f32)> = now.par_iter().with_min_len(BATCH).map(speed_of).collect();
-        self.fx.par_chunks_mut(nx + 1).with_min_len(rows).enumerate().for_each(|(y, row)| {
-            for x in 1..nx {
+        let (now, bed, speeds, spans) = (&self.now, &self.bed, &self.speeds, &self.spans);
+        self.fx.par_chunks_mut(nx + 1).with_min_len(self.share).enumerate().for_each(|(y, row)| {
+            for x in spans[y].iter().flat_map(|r| r.0.max(1)..(r.1 + 1).min(nx)) {
                 let (a, b) = (y * nx + x - 1, y * nx + x);
                 row[x] = face(&now[a], speeds[a].0, speeds[a].1, bed[a], &now[b], speeds[b].0, speeds[b].1, bed[b]);
             }
         });
-        self.fy.par_chunks_mut(nx).with_min_len(rows).enumerate().for_each(|(y, row)| {
+        self.fy.par_chunks_mut(nx).with_min_len(self.share).enumerate().for_each(|(y, row)| {
             if y > 0 && y < ny {
-                for x in 0..nx {
+                for x in spans[y].iter().flat_map(|r| r.0..r.1) {
                     let (a, b) = ((y - 1) * nx + x, y * nx + x);
                     row[x] = face(&now[a], speeds[a].1, speeds[a].0, bed[a], &now[b], speeds[b].1, speeds[b].0, bed[b]);
                 }
@@ -240,20 +308,23 @@ impl Water {
         let k = (dt / self.cell) as f32;
         let rain = (self.rain / 3.6e6 * dt) as f32;
         let (fx, fy, rough, dt32) = (&self.fx, &self.fy, &self.rough, dt as f32);
-        self.now.par_chunks_mut(nx).with_min_len(rows).enumerate().for_each(|(y, row)| {
-            for (x, c) in row.iter_mut().enumerate() {
+        self.now.par_chunks_mut(nx).with_min_len(self.share).enumerate().for_each(|(y, row)| {
+            for x in spans[y].iter().flat_map(|r| r.0..r.1) {
+                let c = &mut row[x];
                 let (w, e) = (&fx[y * (nx + 1) + x], &fx[y * (nx + 1) + x + 1]);
                 let (s, n) = (&fy[y * nx + x], &fy[(y + 1) * nx + x]);
                 // Outer faces stay zero: `push` is relative to the cell's own pressure, so that is a wall.
-                c.h = (c.h - k * (e.mass - w.mass + n.mass - s.mass) + rain).max(0.0);
+                c.h = (c.h - k * (e.mass - w.mass + n.mass - s.mass)).max(0.0);
                 c.hu -= k * (e.push[0] - w.push[1] + n.side - s.side);
                 c.hv -= k * (n.push[0] - s.push[1] + e.side - w.side);
                 if c.h < DRY {
                     (c.hu, c.hv) = (0.0, 0.0);
                 } else {
+                    // Rain on open ground drains away; only standing water collects it.
+                    c.h += rain;
                     let (u, v) = speed_of(c);
                     let m = rough[y * nx + x];
-                    let drag = G * m * m * (u * u + v * v).sqrt() / c.h.powf(4.0 / 3.0);
+                    let drag = G * m * m * (u * u + v * v).sqrt() / (c.h * c.h.cbrt());
                     (c.hu, c.hv) = (c.h * u / (1.0 + dt32 * drag), c.h * v / (1.0 + dt32 * drag));
                 }
             }
@@ -268,6 +339,11 @@ impl Water {
             let c = &mut self.now[*i];
             c.h = (self.tide as f32 - self.bed[*i]).max(0.0);
         }
+        self.erode();
+    }
+
+    /// Lowers failing dykes to where they are at the present time.
+    pub fn erode(&mut self) {
         for b in &self.breaches {
             let worn = ((self.time - b.start) / b.duration).clamp(0.0, 1.0) as f32;
             for (i, crest) in &b.cells {

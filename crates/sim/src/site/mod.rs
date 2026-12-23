@@ -4,6 +4,7 @@ pub mod block;
 pub mod collapse;
 pub mod house;
 pub mod parts;
+pub mod props;
 pub mod spec;
 
 pub use collapse::{Fall, Void};
@@ -96,7 +97,7 @@ impl Site {
             let mut b = b.clone();
             let fall = falls.get(&b.id);
             b.open |= fall.is_some();
-            let frame = Pose::new(b.at.extend(before.height(b.at.x, b.at.y)), Quat::from_rotation_z(b.yaw.to_radians()));
+            let frame = Pose::new(b.at.extend(now.height(b.at.x, b.at.y)), Quat::from_rotation_z(b.yaw.to_radians()));
             let mut parts = build(&b);
             let mut ruin = None;
             if let Some(fall) = fall {
@@ -134,6 +135,7 @@ impl Site {
                 world.fix(Fixed { hull: hulls.get(&piece), pose: piece.pose, material: piece.skin.surface().material(), layer: layer::SCENERY, tag: 0 });
             }
         }
+        props::install_all(&self.spec, &self.now, world);
         world.prepare();
     }
 }

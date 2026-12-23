@@ -1,0 +1,110 @@
+{
+  "title": { "ja": "地震：瓦礫の下の声", "en": "Earthquake: voices under the rubble" },
+  "brief": [
+    { "ja": "午前7時、直下型地震。橋の取り付け部が沈下し、山際の道は土砂でふさがれた。", "en": "7 a.m., a shallow earthquake. The bridge approach has settled and a landslide blocks the hillfoot road." },
+    { "ja": "救助隊は、上空と地上から安全を確かめた道しか歩けない。", "en": "Crews may only walk where you have shown the ground to be safe." },
+    { "ja": "中町で複数の家屋が倒壊。余震の警報が出たら、隊を必ず退避させること。", "en": "Several houses are down in Nakamachi. When an aftershock is announced, pull the crews out." }
+  ],
+  "seed": 7,
+  "weather": { "wind": 2.6, "gust": 5.2, "from": 320, "rain": 0, "celsius": 4, "visibility": 1100, "hour": 7.4, "sky": "misty" },
+  "ground": "quake",
+  "falls": {
+    "h34": { "lean": [0.3, 0.7], "whole": 0.35, "seed": 7, "voids": [{ "at": [2.2, 0.4], "half": [1.15, 0.6] }], "crawlway": [[0.6, -6.0], [0.6, 0.4], [2.2, 0.4]] },
+    "h14": { "lean": [0.5, 0.2], "whole": 0.9, "seed": 5 },
+    "h31": { "lean": [-0.7, 0.3], "whole": 0.3, "seed": 8 },
+    "h33": { "lean": [-0.6, -0.5], "whole": 0.5, "seed": 11 },
+    "h11": { "lean": [0.7, 0.4], "whole": 0.4, "seed": 12 },
+    "h35": { "lean": [-0.4, -0.6], "whole": 0.7, "seed": 13 },
+    "h36": { "lean": [0.5, -0.6], "whole": 0.5, "seed": 14 },
+    "h40": { "lean": [-0.6, 0.5], "whole": 0.6, "seed": 15 },
+    "h44": { "lean": [0.6, 0.6], "whole": 0.2, "seed": 16 },
+    "h24": { "lean": [-0.5, 0.6], "whole": 0.4, "seed": 17 },
+    "h17": { "lean": [0.4, -0.7], "whole": 0.8, "seed": 18 },
+    "h60": { "lean": [0.7, 0.1], "whole": 0.5, "seed": 19 },
+    "h73": { "lean": [-0.6, -0.4], "whole": 0.5, "seed": 20 }
+  },
+  "leaks": [{ "at": [40.0, -31.5], "radius": 8 }],
+  "base": [78, 20],
+  "limit": 1500,
+  "units": [
+    { "id": "tobi", "name": { "ja": "トビ", "en": "Tobi" }, "model": "hexa", "at": [70, 15], "yaw": 180, "cargo": ["medicine", "relief"] },
+    { "id": "mogura", "name": { "ja": "モグラ", "en": "Mogura" }, "model": "crawler", "at": [66, 21], "yaw": 180, "cargo": ["relief"] }
+  ],
+  "crews": [
+    { "id": "alpha", "name": { "ja": "第1隊", "en": "Crew 1" }, "at": [78, 24] },
+    { "id": "bravo", "name": { "ja": "第2隊", "en": "Crew 2" }, "at": [82, 24] }
+  ],
+  "people": [
+    {
+      "id": "haruko", "name": { "ja": "佐藤 春子", "en": "Haruko Sato" }, "age": 78, "look": "elder_f",
+      "building": "h34", "at": [2.3, 0.45], "spot": "inside", "yaw": 0, "posture": "lying",
+      "vitality": 0.78, "decline": 0.010, "call": "knock", "pinned": 3,
+      "story": [
+        { "ja": "……だれか、そこにいるの？", "en": "…Is somebody there?" },
+        { "ja": "足がたんすに挟まれて動けません。痛みはまだあります。", "en": "A chest of drawers is on my leg. I can still feel it." },
+        { "ja": "ガスのにおいがしました。隣の家のほうからです。", "en": "I smelled gas, from the house next door." }
+      ]
+    },
+    {
+      "id": "kenji", "name": { "ja": "田村 健二", "en": "Kenji Tamura" }, "age": 45, "look": "man_b",
+      "building": "h14", "at": [0.0, 1.2], "spot": "top", "yaw": -90, "posture": "waving",
+      "vitality": 0.9, "decline": 0.004, "call": "shout", "pinned": 1,
+      "story": [
+        { "ja": "1階がつぶれて、2階から屋根に出ました！", "en": "The ground floor is gone. I climbed out onto the roof!" },
+        { "ja": "腕を切ったけど血は止まってます。はしごがあれば降りられます。", "en": "I cut my arm but it stopped bleeding. I can get down with a ladder." }
+      ]
+    },
+    {
+      "id": "yuna", "name": { "ja": "小林 結菜", "en": "Yuna Kobayashi" }, "age": 19, "look": "woman_a",
+      "at": [24.6, -72.4], "yaw": 60, "posture": "lying",
+      "vitality": 0.30, "decline": 0.014, "pinned": 1,
+      "story": []
+    },
+    {
+      "id": "naoki", "name": { "ja": "石井 直樹", "en": "Naoki Ishii" }, "age": 52, "look": "man_a",
+      "at": [112.4, 69.0], "yaw": -120, "posture": "sitting",
+      "vitality": 0.85, "decline": 0.003, "call": "shout", "walks": true,
+      "story": [
+        { "ja": "車ごと土砂に押されました。歩けます。どっちへ行けばいい？", "en": "The slide pushed my car. I can walk. Which way should I go?" },
+        { "ja": "わかりました、南へ下ります。", "en": "All right, heading south." }
+      ]
+    },
+    {
+      "id": "fumi", "name": { "ja": "高橋 フミ", "en": "Fumi Takahashi" }, "age": 81, "look": "elder_f",
+      "at": [-189.6, 84.5], "yaw": -20, "posture": "waving",
+      "vitality": 0.72, "decline": 0.016,
+      "story": [
+        { "ja": "橋が渡れなくて、診療所に行けないんです。", "en": "We can't cross the bridge to the clinic." },
+        { "ja": "今朝の心臓の薬が、もうありません。", "en": "I have no heart medicine left for this morning." }
+      ]
+    }
+  ],
+  "sectors": [
+    { "name": { "ja": "中町", "en": "Nakamachi" }, "outline": [[-60, -80], [60, -80], [60, -24], [-60, -24]] },
+    { "name": { "ja": "山際の道", "en": "Hillfoot road" }, "outline": [[106, 34], [124, 34], [130, 112], [104, 112]] },
+    { "name": { "ja": "川西", "en": "West bank" }, "outline": [[-208, 74], [-180, 74], [-180, 106], [-208, 106]] },
+    { "name": { "ja": "浜町", "en": "Hamacho" }, "outline": [[-60, -186], [52, -186], [52, -90], [-60, -90]] }
+  ],
+  "events": [
+    { "kind": "note", "at": 25, "text": { "ja": "通報：中町で「屋根の上に人が見える」との情報。", "en": "Call received: someone was seen on a roof in Nakamachi." } },
+    { "kind": "note", "at": 90, "text": { "ja": "通報：川西の高橋さん宅、持病の薬が切れかけている。", "en": "Call received: the Takahashi home on the west bank is running out of medicine." } },
+    { "kind": "note", "at": 200, "text": { "ja": "通報：中町の佐藤さん（78）と連絡がとれない。自宅は2階建て。", "en": "Call received: Mrs Sato, 78, of Nakamachi is missing. Two-storey home." } },
+    {
+      "kind": "aftershock", "at": 620, "peak": 3.6, "seconds": 14, "warning": 9,
+      "debris": [
+        { "kind": "block_wall_debris", "at": [38.5, -29.2], "yaw": 12 }, { "kind": "block_wall_debris", "at": [40.6, -28.0], "yaw": -20 },
+        { "kind": "block_wall_debris", "at": [39.4, -26.6], "yaw": 40 }, { "kind": "fallen_pole", "at": [39.8, -27.6], "yaw": 78 }
+      ]
+    },
+    { "kind": "helicopter", "at": 860, "warning": 60, "seconds": 120, "line": [[-310, 300, 150], [-300, -300, 160]], "lift": ["fumi"] }
+  ],
+  "props": [
+    { "kind": "sedan", "at": [113.6, 73.2], "yaw": 70 },
+    { "kind": "boulder", "at": [111.0, 77.5], "yaw": 20 },
+    { "kind": "boulder", "at": [117.5, 76.0], "yaw": 70, "scale": 1.4 },
+    { "kind": "tree_trunk", "at": [113.0, 80.5], "yaw": 160 },
+    { "kind": "fallen_pole", "at": [53.6, -52.0], "yaw": 20 },
+    { "kind": "block_wall_debris", "at": [21.8, -30.0], "yaw": 5 },
+    { "kind": "block_wall_debris", "at": [44.0, -30.0], "yaw": -8 }
+  ]
+}

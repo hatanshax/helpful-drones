@@ -1,0 +1,12 @@
+[package]
+name = "hd-coach"
+description = "Plays missions by the book through the same orders and board an operator has. Demonstrations and tests."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+hd-sim.workspace = true
+
+[lints]
+workspace = true
