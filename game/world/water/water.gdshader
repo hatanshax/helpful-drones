@@ -4,13 +4,12 @@ shader_type spatial;
 render_mode cull_disabled, depth_draw_always, shadows_disabled, ambient_light_disabled, specular_disabled;
 
 #include "../common.gdshaderinc"
+#include "open.gdshaderinc"
 
 uniform sampler2D state : filter_nearest, repeat_disable; // depth, level, flow east, flow north
 uniform sampler2D stream : filter_linear, repeat_disable; // the same, eased between the cells
 uniform sampler2D bed : filter_linear, repeat_disable; // the ground the water stands on
-uniform sampler2D ripples : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D foam : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D sky : filter_linear_mipmap, repeat_enable;
 uniform sampler2D screen : hint_screen_texture, repeat_disable, filter_linear_mipmap;
 uniform sampler2D depths : hint_depth_texture, repeat_disable, filter_nearest;
 
@@ -21,18 +20,12 @@ uniform vec4 ground_grid; // origin and size in metres of the bed map
 uniform vec4 waves[8]; // kx, kz, omega, amplitude
 uniform float phases[8];
 uniform float clock;
-uniform float muddy;
 uniform float rain;
-uniform vec3 mud : source_color = vec3(0.52, 0.45, 0.35);
-uniform vec3 daylight : source_color;
-uniform float sky_turn;
-uniform vec3 sky_tint = vec3(1.0);
-uniform vec3 sun_way;
-uniform vec3 sun_light : source_color;
 
 varying vec3 at;
 varying vec2 flow;
 varying float swell;
+varying float filled;
 
 // Level and flow at a place, looking only at cells that hold water, so that the surface runs level into its banks.
 vec4 water(vec2 xz) {
@@ -53,7 +46,8 @@ vec4 water(vec2 xz) {
 	}
 	if (sum.w > 0.05) return vec4(sum.xyz / sum.w, 1.0);
 	if (wide.y > 0.0) return vec4(wide.x / wide.y, 0.0, 0.0, 1.0);
-	return vec4(-100.0, 0.0, 0.0, 0.0);
+	// Dry, and level with the nearest water, lest the surface climb the banks between one corner of the mesh and the next.
+	return vec4(texelFetch(state, clamp(i, ivec2(0), ivec2(count) - 1), 0).g, 0.0, 0.0, 0.0);
 }
 
 float bed_at(vec2 xz) {
@@ -68,14 +62,9 @@ void vertex() {
 	swell = clamp((level - bed_at(w.xz)) / 0.8, 0.0, 1.0);
 	float h = 0.0;
 	for (int i = 0; i < 8; i++) h += waves[i].w * sin(dot(waves[i].xy, w.xz) - waves[i].z * clock + phases[i]);
-	VERTEX.y = (s.w > 0.0 ? level + h * swell : bed_at(w.xz) - 0.6) - UV.x;
+	filled = s.w;
+	VERTEX.y = level + h * swell * filled - UV.x;
 	at = vec3(w.x, VERTEX.y, w.z);
-}
-
-vec3 sky_at(vec3 d, float blur) {
-	d.y = abs(d.y);
-	vec2 uv = vec2(fract(atan(d.x, -d.z) / TAU + 0.5 + sky_turn), acos(clamp(d.y, 0.0, 1.0)) / PI);
-	return textureLod(sky, uv, blur).rgb * sky_tint;
 }
 
 // Follows a reflected ray across the picture until something stands in its way.
@@ -122,10 +111,15 @@ vec2 rings(vec2 p, float time) {
 }
 
 void fragment() {
+	if (filled < 0.5) discard;
 	float ground = bed_at(at.xz);
 	float deep = at.y - ground;
 	float d = length(VERTEX);
 	float speed = length(flow);
+	vec2 rest = vec2(at.x - origin.x, -at.z - origin.y);
+	rest = min(rest, count * cell - rest);
+	// Metres to where the sea beyond the site takes over.
+	float border = min(rest.x, rest.y);
 
 	// Long ripples as geometry gave them, short ones from the picture, both carried by the current.
 	vec2 slope = vec2(0.0);
@@ -133,18 +127,17 @@ void fragment() {
 	slope *= swell;
 	float beat = clock * 0.45 + value_noise(at.xz * 0.07) * 1.5, a = fract(beat), b = fract(beat + 0.5), turn_ = abs(a * 2.0 - 1.0);
 	vec2 pa = at.xz - flow * a / 0.45, pb = at.xz - flow * b / 0.45 + 0.37;
-	vec2 na = texture(ripples, pa / 4.0 + clock * 0.03).rg * 2.0 - 1.0, nb = texture(ripples, pb / 4.0 + clock * 0.03).rg * 2.0 - 1.0;
-	vec2 ma = texture(ripples, pa / 13.0 - clock * 0.012).rg * 2.0 - 1.0, mb = texture(ripples, pb / 13.0 - clock * 0.012).rg * 2.0 - 1.0;
+	vec2 na = ripple(pa / 4.0 + clock * 0.03), nb = ripple(pb / 4.0 + clock * 0.03);
+	vec2 ma = ripple(pa / 13.0 - clock * 0.012), mb = ripple(pb / 13.0 - clock * 0.012);
 	float rough_water = 0.16 + 0.42 * smoothstep(0.3, 2.6, speed);
 	slope += (mix(na, nb, turn_) * 0.6 + mix(ma, mb, turn_)) * vec2(-1.0, 1.0) * rough_water * smoothstep(0.0, 0.12, deep + 0.03);
 	if (rain > 0.0 && d < 80.0) slope += rings(at.xz, clock) * rain * exp(-d * 0.05);
-	slope *= mix(1.0, 0.35, smoothstep(60.0, 400.0, d));
+	slope *= liveliness(at.xz, d);
 	vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
 	vec3 nv = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	vec3 look = normalize(-VERTEX);
 	float facing = clamp(dot(nv, look), 0.0, 1.0);
-	float fresnel = 0.02 + 0.98 * pow(1.0 - max(facing, 0.04), 5.0);
-	fresnel *= mix(1.0, 0.62, smoothstep(40.0, 300.0, d)); // unseen facets turn away from grazing light
+	float fresnel = mirrored(facing, d);
 
 	// What lies below, bent by the surface.
 	vec2 bend = nv.xy * 0.05 * clamp(deep * 2.0, 0.0, 1.0) / max(1.0, d * 0.12);
@@ -158,22 +151,25 @@ void fragment() {
 	}
 	float path = max(VERTEX.z - far, 0.0) * d / max(-VERTEX.z, 1e-3);
 	vec3 clear = exp(-path * mix(vec3(0.75, 0.42, 0.50), vec3(5.0, 6.0, 8.0), muddy));
+	// Its surface must not show through this one.
+	clear *= mix(1.0, smoothstep(1.0, 6.0, border), smoothstep(0.5, 1.5, deep));
 	vec3 below = textureLod(screen, uv, 0.0).rgb * clear * mix(1.0, 0.55, smoothstep(0.0, 0.06, deep));
-	float broad = value_noise(at.xz * 0.09 + 3.0) * 0.67 + value_noise(at.xz * 0.21) * 0.33;
-	vec3 body = mix(vec3(0.020, 0.034, 0.032), mud * (0.82 + 0.36 * broad), muddy) * daylight * (1.0 - clear);
+	vec3 body = depths_of(at.xz) * (1.0 - clear);
 	// Crests let light through.
 	body *= 1.0 + 0.35 * clamp(-slope.x * sun_way.x - slope.y * sun_way.z, -0.5, 1.0);
 
 	vec3 r = reflect(-look, nv);
 	vec3 rw = (INV_VIEW_MATRIX * vec4(r, 0.0)).xyz;
 	vec3 above = sky_at(rw, 1.5);
-	// From above one looks into the water, not at what it mirrors.
+	// From above one looks into the water, not at what it mirrors. The sea beyond mirrors the sky alone.
 	if (fresnel > 0.05) {
-		vec3 calm = normalize((VIEW_MATRIX * vec4(normalize(vec3(-slope.x * 0.35, 1.0, -slope.y * 0.35)), 0.0)).xyz);
-		vec4 seen = mirror(VERTEX, reflect(-look, calm), PROJECTION_MATRIX, INV_PROJECTION_MATRIX, hash21(FRAGCOORD.xy));
-		above = mix(above, seen.rgb, seen.a * smoothstep(0.05, 0.08, fresnel));
+		// Further off, ripples finer than a pixel would tear the mirrored edges into grains.
+		vec2 soft = slope * 0.35 / (1.0 + d * 0.025);
+		vec3 calm = normalize((VIEW_MATRIX * vec4(normalize(vec3(-soft.x, 1.0, -soft.y)), 0.0)).xyz);
+		vec4 seen = mirror(VERTEX, reflect(-look, calm), PROJECTION_MATRIX, INV_PROJECTION_MATRIX, hash21(FRAGCOORD.xy) / (1.0 + d * 0.025));
+		above = mix(above, seen.rgb, seen.a * smoothstep(0.0, 40.0, border) * smoothstep(0.05, 0.08, fresnel));
 	}
-	above += sun_light * pow(max(dot(rw, sun_way), 0.0), 900.0) * 60.0;
+	above += sun_in(rw);
 
 	// Foam where water is quick, shears, or licks at things.
 	vec2 g = vec2(at.x - origin.x, -at.z - origin.y) / cell / count, e = 1.0 / count;
@@ -196,6 +192,6 @@ void fragment() {
 	NORMAL = nv;
 	if ((CAMERA_VISIBLE_LAYERS & THERMAL) != 0u) {
 		// Opaque to heat radiation, cool, and a mirror at a slant.
-		EMISSION = vec3(0.155 + 0.02 * (broad - 0.5) - 0.05 * fresnel);
+		EMISSION = vec3(0.155 + 0.02 * (value_noise(at.xz * 0.12) - 0.5) - 0.05 * fresnel);
 	}
 }

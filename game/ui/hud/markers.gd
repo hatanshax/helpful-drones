@@ -26,6 +26,8 @@ func _draw() -> void:
 			_mark(Enu.point(r.at) + Vector3.UP * 0.8, icon(r), Ui.AMBER, u, "report", r.id)
 		elif r.person == null:
 			_mark(Enu.point(r.at) + Vector3.UP * 1.4, icon(r), Ui.DIM, u, "report", r.id)
+	for h: Dictionary in b.blaze.hot if b.blaze else []:
+		_mark(Enu.point(h.at), "fire", Ui.DANGER, u, "", "")
 	for i in b.units.size():
 		if i != desk.deck.unit:
 			_mark(_unit(i), b.units[i].model, Ui.OWN, u, "unit", i)

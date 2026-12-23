@@ -5,6 +5,8 @@ const HIGH := 88.0
 const SMALL := 118.0
 const LARGE := 724.0
 const GAP := 8.0
+## A position that may be further off than this is worth a warning, m.
+const DOUBT := 0.35
 
 var _areas: Array[Rect2] = []
 
@@ -60,7 +62,9 @@ func _draw_mine(area: Rect2, u: Dictionary) -> void:
 		x += _wind(Vector2(x, y), u)
 	else:
 		var lean := rad_to_deg(maxf(absf(u.pitch), absf(u.roll)))
-		if u.earshot > 0.0 and lean < 15.0:
+		if u.warmth > 45.0:
+			x += _value(Vector2(x, y), str(roundi(u.warmth)), "°C", 82, "thermal", Ui.DANGER if u.warmth > 70.0 else Ui.AMBER)
+		elif u.earshot > 0.0 and lean < 15.0:
 			# Standing still it hears knocking, so far as everybody else is quiet.
 			x += _value(Vector2(x, y), str(roundi(u.earshot)), "m", 82, "ear", Ui.AMBER if u.earshot < 8.0 else Ui.TEXT)
 		else:
@@ -71,12 +75,15 @@ func _draw_mine(area: Rect2, u: Dictionary) -> void:
 			x += 92.0
 	_home(Vector2(x, y), u)
 	_link(at + Vector2(area.size.x - 46, 37), u)
+	if u.doubt > DOUBT:
+		var w := Ui.write(self, at + Vector2(area.size.x - 62, 30), "±%.1f m" % u.doubt, 15, Ui.AMBER, 1.0)
+		Glyph.draw(self, "place", at + Vector2(area.size.x - 74 - w, 25), 19, Ui.AMBER)
 	_draw_power(Rect2(at + Vector2(236, 60), Vector2(258, 8)), u)
 	x = at.x + area.size.x - 26.0
 	for item: String in u.cargo:
 		Glyph.draw(self, item, Vector2(x, at.y + 63), 23, Ui.TEXT)
 		x -= 28.0
-	for device: Array in [["thermal", u.camera.thermal], ["lamp", u.lamp], ["speaker", u.speaker], ["hose", u.hose]]:
+	for device: Array in [["thermal", u.camera.thermal], ["lamp", u.lamp], ["speaker", u.speaker], ["hose", u.nozzle != null and u.nozzle.open]]:
 		if device[1]:
 			Glyph.draw(self, device[0], Vector2(x, at.y + 63), 23, Ui.ACCENT)
 			x -= 28.0

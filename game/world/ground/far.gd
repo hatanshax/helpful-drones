@@ -6,7 +6,7 @@ const SHADER := preload("far.gdshader")
 var _material := ShaderMaterial.new()
 
 
-func build(site: Dictionary, day: Color) -> void:
+func build(site: Dictionary, sky: Sky3D) -> void:
 	if site.far == null:
 		return
 	var rings: Array = site.far.rings
@@ -42,7 +42,7 @@ func build(site: Dictionary, day: Color) -> void:
 	_material.set_shader_parameter("middle", middle)
 	_material.set_shader_parameter("reach", site.far.reach)
 	_material.set_shader_parameter("ripples", load("res://assets/surfaces/ripples.png"))
-	_material.set_shader_parameter("daylight", day)
+	sky.light_water(_material)
 	for map: Array in [["colours", "colour.webp"]]:
 		_material.set_shader_parameter(map[0], load("res://assets/surfaces/ground_" + map[1]))
 	material_override = _material

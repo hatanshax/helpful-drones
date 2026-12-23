@@ -11,6 +11,8 @@ signal asked_help
 signal asked_step
 
 const EXPO := 0.45
+## The mast as low as the camera still sees over the robot's raised flippers.
+const LOOKOUT := 0.35
 const PRESSES := ["step", "halt", "home", "view", "map", "thermal", "lamp", "speaker", "drop", "quiet", "withdraw", "mast", "hose", "ahead", "next_unit", "unit_1", "unit_2", "unit_3", "faster", "slower", "point"]
 
 var active := false:
@@ -204,10 +206,10 @@ func _do(action: String, u: Dictionary) -> void:
 		"withdraw": _session.order({ do = "withdraw" })
 		"mast":
 			if u.model == "crawler":
-				_session.order({ do = "mast", unit = u.id, up = 0.0 if u.mast > 0.5 else 1.0 })
+				_session.order({ do = "mast", unit = u.id, up = LOOKOUT if u.mast > 0.6 else 1.0 })
 		"hose":
 			if u.nozzle:
-				_session.order({ do = "hose", unit = u.id, on = not u.hose, yaw = aim().x, pitch = aim().y })
+				_session.order({ do = "hose", unit = u.id, on = not u.nozzle.open })
 		"ahead":
 			recentred.emit()
 			if _deck.view == Deck.View.EYE:

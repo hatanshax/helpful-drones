@@ -69,7 +69,6 @@ void fragment() {
 	ROUGHNESS = 0.03 + 0.10 * smoothstep(0.5, 0.9, smear) + 0.05 * wetness;
 	SPECULAR = 0.65;
 	METALLIC = 0.0;
-	if (!FRONT_FACING) NORMAL = -NORMAL;
 	if ((CAMERA_VISIBLE_LAYERS & THERMAL) != 0u) {
 		// Glass is a mirror to the thermal camera: a cold sky, never the room.
 		ALBEDO = vec3(0);

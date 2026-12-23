@@ -58,7 +58,7 @@ func tell(fact: Dictionary) -> String:
 		"returning": key += "_" + fact.why
 		"marked": key += "_" + fact.mark
 		"triaged": key += "_" + fact.tag
-		"progress": key = "fact_" + fact.stage
+		"progress": key = "fact_silent" if unanswered(fact) else "fact_" + fact.stage
 		"docked": return "%s  −%d" % [Words.say("exam_" + fact.fault), fact.points]
 		"judged": return "%s  %d" % [Words.say(fact.verdict), fact.marks]
 	if not key in Words.TABLE:
@@ -66,6 +66,11 @@ func tell(fact: Dictionary) -> String:
 	return Words.say(key, {
 		unit = Words.pick(unit(fact.get("unit")).get("name", "")), crew = Words.pick(crew(fact.get("crew")).get("name", "")),
 		who = Words.who(person(fact.get("person"))), place = sector(int(fact.get("sector", 0))) })
+
+
+## Whether this is the news that somebody was reached who does not answer.
+func unanswered(fact: Dictionary) -> bool:
+	return fact.what == "progress" and fact.stage == "contacted" and person(fact.person).get("responds") == false
 
 
 ## What advice asks for, in words.

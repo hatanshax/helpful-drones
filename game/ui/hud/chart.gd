@@ -103,6 +103,8 @@ func _draw_over() -> void:
 		var down: bool = h.id in ruins
 		_over.draw_colored_polygon(points, Color(Ui.ACCENT, 0.75) if down else Color(0.62, 0.67, 0.69, 0.9))
 	_draw_sectors(b)
+	if b.blaze:
+		_draw_blaze(b.blaze)
 	for c: Dictionary in b.crews:
 		_draw_way(c.path, c.at, Ui.GOOD, 2.0)
 	for i in b.units.size():
@@ -161,6 +163,14 @@ func _draw_sectors(b: Dictionary) -> void:
 				Ui.cast(_over, middle + Vector2(0, 20), "%d%%" % floori(s.seen * 100.0), 15, Ui.DIM, 0.5)
 		if done:
 			Glyph.draw(_over, "check", middle + Vector2(0, 18 if large else 0), 18, Ui.GOOD)
+
+
+## The house on fire: which sides have been looked at, and where it burns.
+func _draw_blaze(f: Dictionary) -> void:
+	for i in 4:
+		_over.draw_line(on_screen(Enu.flat(f.outline[i])), on_screen(Enu.flat(f.outline[(i + 1) % 4])), Ui.GOOD if f.sides[i] else Ui.DANGER, 3.5, true)
+	for h: Dictionary in f.hot:
+		Glyph.pin(_over, "fire", on_screen(Enu.flat(h.at)), 20, Ui.DANGER)
 
 
 func _draw_way(points: Array, from: Array, colour: Color, width: float) -> void:

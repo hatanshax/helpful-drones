@@ -5,12 +5,17 @@ const FOLDER := "res://assets/vehicles/"
 const HEAT := { motor = 0.42, battery = 0.34, belt = 0.24, rubber = 0.23, light = 0.40, metal = 0.16 }
 ## Rotor speed at which blades blur into a disc, rad/s.
 const BLUR := 90.0
+## Brightness of a lamp.
+const BEAM := 5.0
+const SPILL := 0.045
 ## How far the mast lifts the camera, m.
 const RISE := 0.75
 
 ## What a unit's own camera looks past, by cull-mask bit for the first three units: the housing it sits in, and of an
 ## aircraft everything, because it hangs below.
 const OWN := 16
+## With the camera below the body, which would only stand in its way.
+const SLUNG := ["hexa", "quad"]
 
 var _index := 0
 var _unit := {}
@@ -29,6 +34,9 @@ var _mast_rests := PackedFloat32Array()
 ## What hangs below an aircraft that has something to let down.
 var _load: Array[Node3D] = []
 var _lights: Array[Light3D] = []
+var _nozzle_yaw: Node3D
+var _nozzle_pitch: Node3D
+var _hose: Hose
 var _flashes := {}
 var _cable: MeshInstance3D
 var _hook: Node3D
@@ -61,13 +69,18 @@ func _ready() -> void:
 			_flippers.append(f)
 	_yaw = body.find_child("gimbal_yaw", true, false)
 	_pitch = body.find_child("gimbal_pitch", true, false)
-	var own: Node = body if _model in ["hexa", "quad"] else _yaw
+	var own: Node = body if _model in SLUNG else _yaw
 	for part: Node in own.find_children("*", "VisualInstance3D", true, false) + [own]:
 		if part is VisualInstance3D:
 			part.layers = 1 << (OWN + _index)
 	var nozzle := body.find_child("nozzle", true, false) as Node3D
 	if nozzle:
 		nozzle.visible = _unit.nozzle
+		_nozzle_yaw = body.find_child("nozzle_yaw", true, false)
+		_nozzle_pitch = body.find_child("nozzle_pitch", true, false)
+	if _unit.nozzle:
+		_hose = Hose.new()
+		add_child(_hose)
 	for name: String in ["mast_1", "mast_2", "mast_3", "mast_4", "mast"]:
 		var stage := body.find_child(name, true, false) as Node3D
 		if stage:
@@ -106,19 +119,42 @@ func _add_lights(body: Node) -> void:
 		spot.spot_range = 45.0
 		spot.spot_angle = 26.0
 		spot.spot_attenuation = 1.1
-		spot.light_energy = 14.0
+		spot.light_energy = BEAM
 		spot.light_color = Color(1.0, 0.96, 0.88)
 		spot.shadow_enabled = _lights.is_empty()
 		spot.light_volumetric_fog_energy = 1.5
 		spot.visible = false
 		node.add_child(spot)
 		_lights.append(spot)
+		if _lights.size() == 1:
+			# The ground, dust and smoke throw some of it back.
+			var spill := OmniLight3D.new()
+			spill.position = Vector3(0.5, 0.25, 0.0)
+			spill.omni_range = 6.0
+			spill.omni_attenuation = 1.2
+			spill.light_energy = BEAM * SPILL
+			spill.light_color = spot.light_color
+			spill.light_specular = 0.2
+			spill.visible = false
+			node.add_child(spill)
+			_lights.append(spill)
 	for flash: Array in [["nav_red", Color(1, 0.06, 0.04)], ["nav_green", Color(0.05, 1, 0.25)], ["nav_white", Color(1, 1, 1)], ["beacon", Color(1, 0.1, 0.05)]]:
 		var at := body.find_child(flash[0], true, false) as Node3D
 		if at:
 			var glow := Glint.new(flash[1])
+			if _model in SLUNG:
+				glow.layers = 1 << (OWN + _index)
 			at.add_child(glow)
 			_flashes[flash[0]] = glow
+
+
+func is_lit() -> bool:
+	return not _lights.is_empty() and _lights[0].visible
+
+
+## Where its lamp stands, and where that points.
+func beam() -> Array:
+	return [_lights[0].global_position, -_lights[0].global_basis.z.normalized()]
 
 
 func draw(s: Dictionary, delta: float) -> void:
@@ -151,6 +187,11 @@ func draw(s: Dictionary, delta: float) -> void:
 		_mast[i].position.y = _mast_rests[i] + RISE * s.mast * (i + 1) / _mast.size()
 	for part in _load:
 		part.visible = s.laden
+	if _nozzle_yaw and _nozzle_pitch:
+		_nozzle_yaw.rotation.y = s.nozzle.x
+		_nozzle_pitch.rotation.z = s.nozzle.y
+	if _hose:
+		_hose.draw(s.hose, transform)
 	for l in _lights:
 		l.visible = s.lamp and not s.broken
 	var beat := fmod(_time, 1.0)

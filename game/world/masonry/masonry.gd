@@ -5,14 +5,19 @@ const PART := preload("part.gdshader")
 const FRAME := preload("window_frame.gdshader")
 const GLASS := preload("window_glass.gdshader")
 const CLEAR := preload("window_clear.gdshader")
+## Most pieces of goods that can be shown burnt.
+const BURNT := 32
 
 var _kinds := {}
+var _part: ShaderMaterial
 var _glass: ShaderMaterial
 var _heap: Node3D
+var _burnt := 0
 
 
 func _init() -> void:
-	var part := Skins.material(PART)
+	_part = Skins.material(PART)
+	var part := _part
 	var frame := ShaderMaterial.new()
 	frame.shader = FRAME
 	_glass = ShaderMaterial.new()
@@ -48,6 +53,23 @@ func pile(batches: Array) -> void:
 
 func add(batch: Dictionary) -> void:
 	add_child(_node(batch))
+
+
+## Goods that burn or have burnt: black, and glowing while they do.
+func burn(flames: Array) -> void:
+	if flames.is_empty() and _burnt == 0:
+		return
+	var at: Array[Vector4] = []
+	var glow := PackedFloat32Array()
+	for f: Dictionary in flames.slice(0, BURNT):
+		at.append(Vector4(f.at.x, f.at.y, f.at.z, f.charred))
+		glow.append(clampf(f.power / 300.0, 0.0, 1.0))
+	_burnt = at.size()
+	at.resize(BURNT)
+	glow.resize(BURNT)
+	_part.set_shader_parameter("burnt", _burnt)
+	_part.set_shader_parameter("burns", at)
+	_part.set_shader_parameter("embers", glow)
 
 
 func _node(batch: Dictionary) -> MultiMeshInstance3D:

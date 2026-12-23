@@ -13,7 +13,6 @@ instance uniform float share = 1.0;
 
 void fragment() {
 	vec4 c = texture(colour_map, UV) * colour;
-	if (!FRONT_FACING) NORMAL = -NORMAL;
 	ALBEDO = c.rgb;
 	ROUGHNESS = rough;
 	METALLIC = metal;

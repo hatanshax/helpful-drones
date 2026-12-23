@@ -6,14 +6,14 @@ const LINES := 6
 const STEP := 30.0
 ## Facts by weight; the rest is plain.
 const BAD := ["harmed", "propeller_lost", "crew_hurt", "conflict", "gas_ignored", "faded", "overboard", "bumped", "jet_near", "downwash", "shake_warning"]
-const CARE := ["gas", "gas_met", "link_lost", "returning", "helicopter_due", "nothing_there"]
-const GOOD := ["freed", "handed_over", "searched", "fire_out", "valve_shut"]
+const CARE := ["gas", "gas_met", "link_lost", "returning", "helicopter_due", "nothing_there", "search_again"]
+const GOOD := ["freed", "handed_over", "searched", "sized_up", "fire_found", "fire_out", "valve_shut"]
 const ICONS := {
 	checked = "check", took_off = "height", landed = "check", harmed = "wrench", propeller_lost = "wrench", link_lost = "link", link_back = "link", returning = "back",
 	contacted = "talk", supported = "relief", extracting = "crew", safe = "check", heard = "ear", triaged = "person", sent = "crew", nothing_there = "crew", freed = "crew",
 	handed_over = "check", faded = "weak", shake_warning = "shake", shaken = "shake", crew_hurt = "crew", helicopter_due = "helicopter", helicopter_gone = "helicopter",
-	conflict = "helicopter", downwash = "downwash", jet_near = "hazard", bumped = "hazard", overboard = "life_buoy", gas = "gas", gas_ignored = "gas", gas_met = "gas", valve_shut = "gas", searched = "search",
-	quiet = "quiet", fire_out = "fire", person = "person", hazard = "hazard", blocked = "blocked", clear = "check", docked = "cap", judged = "cap",
+	conflict = "helicopter", downwash = "downwash", jet_near = "hazard", bumped = "hazard", overboard = "life_buoy", gas = "gas", gas_ignored = "gas", gas_met = "gas", valve_shut = "gas", searched = "search", search_again = "search",
+	quiet = "quiet", sized_up = "eye", fire_found = "fire", fire_out = "fire", person = "person", hazard = "hazard", blocked = "blocked", clear = "check", docked = "cap", judged = "cap",
 }
 
 var _lines: Array[Dictionary] = []
@@ -35,8 +35,9 @@ func _hear(fact: Dictionary) -> void:
 	# The same news again takes the place of the old.
 	_lines = _lines.filter(func(l: Dictionary) -> bool: return l.text != text)
 	var what: String = fact.what
-	var icon: String = ICONS.get(fact.get("stage", fact.get("mark", what)), ICONS.get(what, "check"))
-	_lines.append({ text = text, icon = icon, born = tick(), colour = Ui.DANGER if what in BAD else (Ui.AMBER if what in CARE else (Ui.GOOD if what in GOOD else Ui.TEXT)) })
+	var silent := desk.roster.unanswered(fact)
+	var icon: String = "silent" if silent else ICONS.get(fact.get("stage", fact.get("mark", what)), ICONS.get(what, "check"))
+	_lines.append({ text = text, icon = icon, born = tick(), colour = Ui.DANGER if what in BAD else (Ui.AMBER if silent or what in CARE else (Ui.GOOD if what in GOOD else Ui.TEXT)) })
 	if _lines.size() > LINES:
 		_lines.pop_front()
 

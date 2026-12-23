@@ -107,7 +107,8 @@ func build(weather: Dictionary) -> void:
 	var eye := CameraAttributesPractical.new()
 	eye.auto_exposure_enabled = true
 	eye.auto_exposure_scale = MIDDLE
-	eye.auto_exposure_min_sensitivity = MIDDLE / MOST / SENSE
+	# At dusk they open further.
+	eye.auto_exposure_min_sensitivity = MIDDLE / MOST / SENSE * minf(look.sky / 0.62, 1.0) ** 1.6
 	eye.auto_exposure_max_sensitivity = MIDDLE / LEAST / SENSE
 	eye.auto_exposure_speed = 1.5
 	_holder.camera_attributes = eye

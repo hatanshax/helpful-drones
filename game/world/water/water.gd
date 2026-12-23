@@ -17,9 +17,10 @@ func build(scenery: Dictionary, bed: Texture2D, sky: Sky3D) -> void:
 	if not "water" in scenery:
 		return
 	_grid = scenery.water
-	var flooded: bool = scenery.scenario.flood != null
 	var m := _material
 	m.shader = SHADER
+	# It shows what lies beneath as it was before any smoke was drawn, so the smoke has to come later.
+	m.render_priority = -3
 	m.set_shader_parameter("bed", bed)
 	m.set_shader_parameter("ripples", load("res://assets/surfaces/ripples.png"))
 	m.set_shader_parameter("foam", load("res://assets/surfaces/foam.png"))
@@ -38,14 +39,14 @@ func build(scenery: Dictionary, bed: Texture2D, sky: Sky3D) -> void:
 	m.set_shader_parameter("muddy", muddiness(scenery))
 	m.set_shader_parameter("rain", clampf(scenery.scenario.weather.rain / 14.0, 0.0, 1.0))
 	sky.light_water(m)
-	_pieces(flooded)
+	_pieces()
 
 
 static func muddiness(scenery: Dictionary) -> float:
 	return 1.0 if scenery.scenario.flood != null else 0.12
 
 
-func _pieces(_flooded: bool) -> void:
+func _pieces() -> void:
 	var meshes := LEVELS.map(func(l: Array) -> Mesh: return Ground.square(PIECE, l[0], 0.0))
 	var wide: float = _grid.nx * _grid.cell
 	for j in ceili(wide / PIECE):

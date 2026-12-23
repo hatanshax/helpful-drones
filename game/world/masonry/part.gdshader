@@ -2,6 +2,7 @@ shader_type spatial;
 // Every solid piece of a building: a unit shape scaled to half its size, finished with a layer of the skins array.
 
 #include "../common.gdshaderinc"
+#include "../blaze/smoke.gdshaderinc"
 
 uniform sampler2DArray colours : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray normals : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -10,6 +11,11 @@ uniform sampler2DArray arms : filter_linear_mipmap_anisotropic, repeat_enable;
 // Metres across the picture, across and up; strength of its relief; how much water it takes in.
 uniform vec4 skins[32];
 
+// Goods that have caught fire: their middle and how black they are, and how strongly they glow.
+uniform int burnt = 0;
+uniform vec4 burns[32];
+uniform float embers[32];
+
 varying flat vec3 size;
 varying flat vec4 info; // layer, ground height, state, spare
 varying flat vec4 tint;
@@ -17,6 +23,27 @@ varying vec3 local;
 varying vec3 at;
 varying vec3 face; // normal in the part's own axes
 varying flat mat3 turn;
+varying flat vec2 fire; // blackness and glow
+
+// Charcoal breaks into scales: how far it is to the next crack, and a number for every scale.
+vec2 scales(vec2 p) {
+	vec2 i = floor(p), f = fract(p);
+	float one = 9.0, two = 9.0, which = 0.0;
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			vec2 g = vec2(float(x), float(y));
+			float d = length(g + 0.5 + (hash22(i + g) - 0.5) * 0.8 - f);
+			if (d < one) {
+				two = one;
+				one = d;
+				which = hash21(i + g + 0.7);
+			} else {
+				two = min(two, d);
+			}
+		}
+	}
+	return vec2(two - one, which);
+}
 
 void vertex() {
 	size = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
@@ -28,6 +55,12 @@ void vertex() {
 	local = VERTEX * size;
 	at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	face = normalize(NORMAL / size);
+	fire = vec2(0.0);
+	if (info.x > 23.5 && info.x < 24.5) {
+		for (int i = 0; i < burnt; i++) {
+			if (distance(MODEL_MATRIX[3].xyz, burns[i].xyz) < 0.06) fire = vec2(burns[i].w, embers[i]);
+		}
+	}
 }
 
 void fragment() {
@@ -100,9 +133,25 @@ void fragment() {
 	float open_sky = smoothstep(-0.1, 0.7, up.y);
 	soak(colour, arm.g, wetness * mix(0.45, 1.0, open_sky), skin.w);
 
+	if (fire.x > 0.0) {
+		// Black from the edges inwards, cracked into scales like charcoal, with embers deep in the cracks and ash on the scales.
+		vec2 m = uv * skin.xy + tint.a * 31.0;
+		float patches = fractal(m * 2.6), black = smoothstep(0.0, 0.35, fire.x * 1.35 - patches * 0.35);
+		vec2 bent = m + 0.05 * vec2(value_noise(m * 9.0), value_noise(m * 9.0 + 17.0));
+		vec2 scale = scales(bent * vec2(17.0, 25.0));
+		float crack = smoothstep(0.13, 0.02, scale.x), hot = smoothstep(0.50, 0.78, patches + 0.07 * sin(TIME * 1.7 + scale.y * 6.0));
+		vec3 coal = mix(vec3(0.011, 0.010, 0.010), vec3(0.17, 0.165, 0.155), smoothstep(0.66, 0.30, patches) * scale.y * 0.55 * (1.0 - crack));
+		colour = mix(colour, coal * (1.0 - 0.7 * crack), black);
+		arm.g = mix(arm.g, 0.93, black);
+		arm.b *= 1.0 - black;
+		float live = fire.y * black * (crack * mix(0.02, 1.0, hot) + 0.22 * hot * hot * scale.y);
+		EMISSION = mix(vec3(1.0, 0.11, 0.01), vec3(1.0, 0.30, 0.05), crack * hot) * live * 1.3;
+	}
+
 	ALBEDO = colour;
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz) * (FRONT_FACING ? 1.0 : -1.0);
-	AO = arm.r;
+	// Half a metre off, so that it is the room in front of a wall that counts, not the wall.
+	AO = arm.r * smoke_shade(at + up * 0.55);
 	ROUGHNESS = arm.g;
 	METALLIC = arm.b;
 	SPECULAR = 0.42;
@@ -110,6 +159,9 @@ void fragment() {
 	if ((CAMERA_VISIBLE_LAYERS & THERMAL) != 0u) {
 		// Bare metal mirrors the cold sky; walls of heated houses glow faintly.
 		float heat = 0.20 + 0.05 * (blot - 0.5) + (wall && layer <= 5 ? 0.035 : 0.0) - 0.10 * METALLIC - 0.05 * max(up.y, 0.0);
+		// Hot smoke warms what it touches, and a roof or a wall of sheet metal all the way through.
+		heat += max(smoke_glow(smoke_at(at + up * 0.3).y), 0.62 * smoke_glow(smoke_at(at - up * 0.45).y));
+		heat += fire.y * 0.9 + fire.x * 0.12;
 		ALBEDO = vec3(0);
 		METALLIC = 0.0;
 		SPECULAR = 0.0;

@@ -2,6 +2,7 @@ shader_type spatial;
 // Any modelled thing: what its own material says, plus rain, dust and how warm it is to a thermal camera.
 
 #include "../common.gdshaderinc"
+#include "../blaze/smoke.gdshaderinc"
 
 uniform sampler2D colour_map : source_color, filter_linear_mipmap_anisotropic, repeat_enable, hint_default_white;
 uniform sampler2D normal_map : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -59,7 +60,7 @@ void fragment() {
 	NORMAL_MAP_DEPTH = relief;
 	ROUGHNESS = r;
 	METALLIC = m;
-	AO = mix(1.0, texture(occlusion_map, uv).r, occlusion);
+	AO = mix(1.0, texture(occlusion_map, uv).r, occlusion) * smoke_shade(p + wn * 0.25);
 	EMISSION = texture(glow_map, uv).rgb * glow * glow_energy * lit;
 	if ((CAMERA_VISIBLE_LAYERS & THERMAL) != 0u) {
 		ALBEDO = vec3(0);
@@ -67,6 +68,6 @@ void fragment() {
 		SPECULAR = 0.0;
 		ROUGHNESS = 1.0;
 		// Edges radiate a little less towards the camera.
-		EMISSION = vec3((heat + warmth) * (0.86 + 0.14 * clamp(dot(NORMAL, VIEW), 0.0, 1.0)) - 0.05 * m);
+		EMISSION = vec3((heat + warmth) * (0.86 + 0.14 * clamp(dot(NORMAL, VIEW), 0.0, 1.0)) - 0.05 * m + 0.7 * smoke_glow(smoke_at(p + wn * 0.2).y));
 	}
 }

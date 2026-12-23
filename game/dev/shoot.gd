@@ -6,7 +6,8 @@ class_name Shoot extends Node
 ## `unit` and `view` (`chase` or `eye`): what the player sees;
 ## `page`: `title`, `pause`, `options`, `controls`, `credits` or `debrief`, after `wait` seconds;
 ## `press`: a list of keys to press one after the other, as `Enter` or `Escape`, then a `wait`.
-## Optional: `time` to run ahead to, `frames` to wait, `fov`, `thermal`, `map` for the large one, `click` at a point, `hud` off;
+## Optional: `time` to run ahead to, `frames` to wait, `fov`, `thermal`, `map` for the large one, `click` at a point, `hud` off,
+## `hide` for classes of the scene to leave out;
 ## `hear`: instead of a picture, `out` becomes a sound file of so many seconds, of one `bus` or of all;
 ## `census`: also print what is near enough to be drawn, by its triangles.
 
@@ -87,6 +88,9 @@ func _run() -> void:
 func _aim(shot: Dictionary) -> void:
 	for page: Screen in [_stage.pause, _stage.options, _stage.controls]:
 		page.hide()
+	for node: Node in _desk.world.find_children("*", "Node3D", true, false):
+		if node.get_script() and node.get_script().get_global_name() in shot.get("hide", []):
+			node.hide()
 	var free: bool = "eye" in shot
 	_desk.rig.free = free
 	_hud.visible = not free and shot.get("hud", true)

@@ -146,6 +146,35 @@ void fragment() {
 	if (second >= 0) {
 		o = blend(o, look(second, p, dx, dy, away), share[second] / (share[first] + share[second]));
 	}
+	// From above, a picture would be drawn out into streaks over steep ground; there it is laid on from the side.
+	float sheer = smoothstep(0.75, 1.25, steep);
+	vec3 side = up;
+	if (sheer > 0.0) {
+		bool east_west = abs(up.x) + (fine - 0.5) * 0.12 > abs(up.z);
+		vec3 ax = dFdx(at), ay = dFdy(at);
+		vec2 q = vec2(east_west ? at.z : at.x, -at.y);
+		vec2 qx = vec2(east_west ? ax.z : ax.x, -ax.y), qy = vec2(east_west ? ay.z : ay.x, -ay.y);
+		Look w = look(first, q, qx, qy, away);
+		w.colour *= first == CONCRETE ? 0.62 + 0.30 * fractal(q * vec2(1.3, 0.16)) : 1.0;
+		if (first == CONCRETE && steep < 2.4) {
+			// Cut slopes, unlike walls, are held by a lattice of raised beams with whatever grows in its squares.
+			vec2 square = fract(q * vec2(0.5, 0.58)) - 0.5, out_ = abs(square);
+			float blur = max(length(vec2(qx.x, qy.x)), length(vec2(qx.y, qy.y))) * 0.5, sharp = smoothstep(0.30, 0.08, blur);
+			float rim = max(out_.x, out_.y);
+			float beam = smoothstep(-0.012 - blur, 0.012 + blur, rim - 0.41);
+			Look green = look(withered > 0.5 ? DRY : GRASS, q, qx, qy, away);
+			// Each square lies in the shade of the beam above it.
+			green.colour *= mix(0.72, 0.45 + 0.55 * smoothstep(-0.41, -0.12, square.y) * smoothstep(0.42, 0.30, out_.x), sharp);
+			w = blend(green, w, mix(0.32, beam, sharp));
+			vec2 flank = step(out_.yx, out_) * smoothstep(0.375, 0.40, out_) * smoothstep(0.425, 0.41, out_);
+			w.normal.xy += vec2(-square.x, square.y) * flank * 2.6 * sharp;
+			w.normal = normalize(w.normal);
+		}
+		vec3 along = normalize((east_west ? vec3(0, 0, 1) : vec3(1, 0, 0)) - up * (east_west ? up.z : up.x));
+		side = along * w.normal.x + normalize(vec3(0, 1, 0) - up * up.y) * w.normal.y + up * w.normal.z;
+		o.colour = mix(o.colour, w.colour, sheer);
+		o.arm = mix(o.arm, w.arm, sheer);
+	}
 	// Splinters and dust around fallen houses.
 	float dust = road.b;
 	float litter = dust * smoothstep(0.35, 0.75, mid + dust * 0.45);
@@ -192,7 +221,7 @@ void fragment() {
 
 	vec3 east = normalize(vec3(1, 0, 0) - up * up.x);
 	vec3 north = cross(up, east);
-	vec3 bent = normalize(east * o.normal.x + north * o.normal.y + up * o.normal.z);
+	vec3 bent = normalize(mix(east * o.normal.x + north * o.normal.y + up * o.normal.z, side, sheer));
 	NORMAL = (VIEW_MATRIX * vec4(bent, 0.0)).xyz;
 	ALBEDO = o.colour;
 	AO = o.arm.r;

@@ -49,3 +49,19 @@ wetness={
 "type": "float",
 "value": 0.0
 }
+smoke_field={
+"type": "sampler3D",
+"value": ""
+}
+smoke_daylight={
+"type": "sampler3D",
+"value": ""
+}
+smoke_from={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+smoke_size={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
