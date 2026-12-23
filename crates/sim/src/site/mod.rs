@@ -86,6 +86,9 @@ pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Fault
     serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()).into())
 }
 
+/// Nothing keeps standing where the ground rose or sank by more, m.
+const SWEPT: f64 = 0.6;
+
 impl Site {
     /// Reads a bundle. `after` names the terrain left by the disaster; `falls` lists collapsed buildings.
     pub fn load(root: &Path, after: Option<&str>, falls: &HashMap<String, Fall>, ruins: Option<&Path>) -> Result<Self, Fault> {
@@ -128,6 +131,7 @@ impl Site {
             })
         };
         spec.props.retain(|p| !(props::is_light(&p.kind) && buried(p.at)));
+        spec.sweep(|at| (now.height(at.x, at.y) - before.height(at.x, at.y)).abs() > SWEPT);
         let sea = spec.waters.as_ref().map_or(f64::NEG_INFINITY, |w| w.tide);
         Ok(Self { spec, root: root.into(), before, now, sea, buildings })
     }

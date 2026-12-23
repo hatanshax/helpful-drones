@@ -2,11 +2,10 @@ class_name Woods extends Node3D
 ## Every tree and shrub of the site, in the levels of detail that Plants has for its species.
 
 var _nodes: Array[Node] = []
-var _species: Dictionary = (load(Plants.FOLDER + "plants.json") as JSON).data
 
 
 func knows(species: String) -> bool:
-	return species in _species
+	return Plants.knows(species)
 
 
 func add(batch: Dictionary) -> void:

@@ -262,6 +262,17 @@ pub struct Spec {
     pub far: Option<Far>,
 }
 
+impl Spec {
+    /// Takes away what stood where `gone` holds, and the wires that hung there.
+    pub fn sweep(&mut self, gone: impl Fn(Vec2) -> bool) {
+        self.props.retain(|p| !gone(p.at));
+        self.trees.values_mut().for_each(|list| list.retain(|t| !gone(Vec2::new(t[0], t[1]))));
+        let left: Vec<Option<usize>> = self.poles.iter().scan(0, |n, p| Some((!gone(p.at)).then(|| std::mem::replace(n, *n + 1)))).collect();
+        self.poles.retain(|p| !gone(p.at));
+        self.wires = self.wires.iter().filter_map(|[a, b]| Some([left[*a]?, left[*b]?])).collect();
+    }
+}
+
 /// Land around the grid, for the eye only: heights on square rings from the grid's edge outwards in `far.f32`, and what
 /// covers it in `far.png` (distance to a shore, woodland, settlement).
 #[derive(Clone, Debug, Serialize, Deserialize)]

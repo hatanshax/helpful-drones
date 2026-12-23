@@ -448,13 +448,17 @@ dl, il = after.near(line)
 south = y < np.interp(x, line[:, 0], line[:, 1])
 drop = 0.46 * np.exp(-dl / 16) * np.interp(x, [-78, -66, 112, 140], [0, 1, 1, 0])
 after.z -= np.where(south, drop, -0.12 * np.exp(-dl / 6) * np.interp(x, [-78, -66, 112, 140], [0, 1, 1, 0]))
-# Landslide across the hillfoot road.
-u, v = (x - 121) / 21, (y - 92) / 17
-tongue = np.clip(1 - u**2 - v**2, 0, None)
-slide = 3.4 * np.sqrt(tongue) * (1 + 0.45 * fine) * smooth(98, 112, x)
-scar = np.clip(1 - ((x - 158) / 26) ** 2 - ((y - 94) / 15) ** 2, 0, None)
-after.z += np.maximum(slide, 0) - 3.2 * np.sqrt(scar) * (1 + 0.3 * fine)
-after.kind[(slide > 0.12) | (scar > 0.02)] = SURFACE["soil"]
+# Landslide across the hillfoot road: a hollow torn out of the slope, and what came out of it spread below in lobes.
+rough, clods = after.noise(9, 3), after.noise(3.2, 2)
+middle = np.interp(x, [100, 130, 150, 190], [92, 92.5, 94, 97]) + 1.5 * rough
+wide = np.interp(x, [97, 101, 107, 117, 128, 139, 151, 166, 181, 190, 194], [0, 7, 14.5, 16.5, 14, 10.5, 11.5, 14.5, 13.5, 9, 0]) * (1 + 0.16 * rough)
+off = np.abs(y - middle) / np.maximum(wide, 0.01)
+torn = np.interp(x + 1.2 * clods, [136, 143, 156, 171, 185, 191, 193.5], [0, 1.2, 2.9, 3.7, 3.5, 2.8, 0]) * (1 - np.clip(off, 0, 1) ** 5)
+heap = np.interp(x, [97, 99.5, 104, 112, 122, 131, 139, 147], [0, 1.0, 1.9, 2.9, 3.1, 2.3, 0.9, 0]) * np.clip(1 - np.clip(off, 0, 1) ** 3.2, 0, None) ** 0.7
+heap *= np.clip(1 + 0.42 * rough + 0.30 * clods, 0, None)
+after.z += heap - torn
+after.kind[(heap > 0.10) | (torn > 0.10)] = SURFACE["mud"]
+after.kind[torn > 0.8 + 0.7 * rough] = SURFACE["sand"]
 # The bridge approach settles away from its abutment.
 settle = 0.55 * np.exp(-np.clip(x + 82.5, 0, None) / 12) * (x > -82.5) * (np.abs(y - 36) < 10)
 after.z -= settle

@@ -35,6 +35,8 @@ fn shapes(kind: &str) -> Vec<Solid> {
         "fish_crates" => vec![solid([0.6, 0.45, 0.4], [0.0, 0.0, 0.4], Plastic)],
         "boulder" => vec![solid([0.75, 0.65, 0.5], [0.0, 0.0, 0.35], Rubble)],
         "tree_trunk" => vec![solid([3.2, 0.19, 0.19], [0.0, 0.0, 0.2], Wood)],
+        "fallen_cedar" => felled("cedar"),
+        "fallen_oak" => felled("oak"),
         "fallen_pole" => vec![solid([4.8, 0.15, 0.15], [0.0, 0.0, 0.17], Concrete)],
         "block_wall_debris" => vec![solid([1.0, 0.55, 0.12], [0.0, 0.0, 0.1], Concrete)],
         "barrier" => vec![solid([1.0, 0.3, 0.42], [0.0, 0.0, 0.42], Concrete)],
@@ -66,6 +68,20 @@ fn shapes(kind: &str) -> Vec<Solid> {
     }
 }
 
+/// A tree on the ground, its foot at the origin and its top ahead.
+fn felled(species: &str) -> Vec<Solid> {
+    let (r, trunk, wide, crown) = tree_size(species);
+    vec![
+        solid([trunk * 0.5, r, r], [trunk * 0.5, 0.0, r], Surface::Wood),
+        Solid { layer: layer::FOLIAGE, ..solid([crown * 0.5, wide * 0.7, wide * 0.45], [trunk + crown * 0.5, 0.0, wide * 0.4], Surface::Foliage) },
+    ]
+}
+
+/// The species of a tree that lies on the ground, if the prop is one.
+pub fn fallen(kind: &str) -> Option<&str> {
+    kind.strip_prefix("fallen_").filter(|k| matches!(*k, "cedar" | "oak"))
+}
+
 /// Posts of 0.1 m by 0.1 m, 0.1 to 0.4 m high, with a ridge along the diagonal: what robots are tested on.
 fn step_field() -> Vec<Solid> {
     let post = |i: i32, j: i32| {
@@ -90,7 +106,15 @@ pub fn place(prop: &Prop, ground: &Terrain, sea: f64) -> Pose {
         _ => None,
     };
     let z = draught.map_or(low, |d| low.max(sea - d));
-    Pose::new(prop.at.extend(z + prop.lift), Quat::from_rotation_z(prop.yaw.to_radians()))
+    let turn = Quat::from_rotation_z(prop.yaw.to_radians());
+    // Long things lie along the ground.
+    let lean = fallen(&prop.kind).map_or(0.0, |species| {
+        let (_, trunk, _, crown) = tree_size(species);
+        let reach = (trunk + crown * 0.6) * prop.scale;
+        let top = prop.at + (turn * Vec3::X * reach).truncate();
+        -((ground.height(top.x, top.y) - low) / reach).atan()
+    });
+    Pose::new(prop.at.extend(z + prop.lift), turn * Quat::from_rotation_y(lean))
 }
 
 pub fn install(prop: &Prop, ground: &Terrain, sea: f64, world: &mut World) {

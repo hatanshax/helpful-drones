@@ -10,6 +10,7 @@ use hd_sim::site::spec::{Bridge, Prop, Road};
 use hd_sim::site::{self, Shape, Site, Skin, Standing, fence};
 use hd_sim::{Rng, Sim, Surface};
 use std::collections::BTreeMap;
+use std::f64::consts::FRAC_PI_2;
 
 /// Side of the squares into which batches are cut, so that what is out of sight costs nothing.
 const TILE: f64 = 80.0;
@@ -191,7 +192,16 @@ impl Layout {
 }
 
 fn prop(sorter: &mut Sorter, p: &Prop, at: &Site, rng: &mut Rng) {
-    sorter.model(&p.kind, PLOT, &site::props::place(p, &at.now, at.sea), p.scale, 6.0, rng);
+    let pose = site::props::place(p, &at.now, at.sea);
+    match site::props::fallen(&p.kind) {
+        // The model stands upright.
+        Some(species) => {
+            let (r, trunk, _, crown) = site::props::tree_size(species);
+            let turn = pose.q * Quat::from_rotation_y(FRAC_PI_2) * Quat::from_rotation_z(p.yaw);
+            sorter.model(&p.kind, PLOT, &Pose::new(pose.p + pose.q * Vec3::Z * r, turn), p.scale, trunk + crown, rng);
+        }
+        None => sorter.model(&p.kind, PLOT, &pose, p.scale, 6.0, rng),
+    }
 }
 
 /// A garden wall panel with its coping, or a light railing.

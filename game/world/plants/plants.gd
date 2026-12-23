@@ -17,6 +17,8 @@ const IMPOSTOR := preload("impostor.gdshader")
 const GRASS := preload("grass.gdshader")
 ## The richest level casts no shadow; the next one does so up to this share of its reach, and the one for far away beyond.
 const SHADE := 0.35
+## Trees that may lie on the ground, each under its name after `fallen_`.
+const FALLEN: Array[String] = ["cedar", "oak"]
 ## Beyond this zoom plants stay as they are: whole woods of the richest level would have to be drawn.
 const CLOSEST := 4.0
 
@@ -69,6 +71,16 @@ static func _span(level: Dictionary, reach: float) -> Vector2:
 static func _all() -> Dictionary:
 	if _table.is_empty():
 		_table = (load(FOLDER + "plants.json") as JSON).data
+		for species in FALLEN:
+			# The stand-in for far away only knows how to stand, and the wind no longer bends them.
+			var about: Dictionary = _table[species].duplicate(true)
+			about.file = species
+			about.levels.erase("far")
+			about.levels.mid.end = 0
+			for part: String in ["leaf", "bark"]:
+				about[part].supple = 0.1
+				about.levels.mid[part].yields = false
+			_table["fallen_" + species] = about
 	return _table
 
 
@@ -87,7 +99,8 @@ static func _build(species: String) -> Array[Dictionary]:
 		if names.size() == 3:
 			var turn: float = about.levels[names[1]].end * SHADE
 			shade = [Vector2.ZERO, Vector2(0.0, turn), Vector2(turn, 1e9)][names.find(name)]
-		var mesh: Mesh = (scene.get_node(name) as MeshInstance3D).mesh
+		# Its own, because two species may be made from the same file.
+		var mesh: Mesh = (scene.get_node(name) as MeshInstance3D).mesh.duplicate()
 		for i in mesh.get_surface_count():
 			var kind := mesh.surface_get_material(i).resource_name
 			mesh.surface_set_material(i, _material(kind, about, begin, melt, level))
