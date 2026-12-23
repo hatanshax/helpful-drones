@@ -1,0 +1,8 @@
+/target
+/.claude
+.godot/
+__pycache__/
+*.pyc
+.venv/
+/build
+/game/bin/

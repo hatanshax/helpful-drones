@@ -1,0 +1,32 @@
+{
+  "polyhaven": {
+    "skies": {
+      "resolution": "8k",
+      "light_resolution": "1k",
+      "ids": ["kloofendal_misty_morning_puresky", "kloofendal_overcast_puresky", "kloofendal_48d_partly_cloudy_puresky", "qwantani_dusk_2_puresky"]
+    },
+    "surfaces": {
+      "2k": ["asphalt_02", "worn_asphalt", "brown_mud", "brown_mud_leaves_01", "leafy_grass", "forest_leaves_02", "forest_ground_04", "rock_face_03", "concrete_floor_worn_001", "rubble", "gravel_road"],
+      "1k": ["cracked_concrete", "concrete_wall_008", "rebar_reinforced_concrete", "concrete_debris", "concrete_block_wall", "excavated_soil_wall", "burned_ground_01",
+             "grey_roof_tiles_02", "clay_roof_tiles", "roof_tiles_14", "bitumen", "beige_wall_001", "plastered_wall_04", "yellow_plaster", "white_plaster_02", "grey_plaster_02", "clay_plaster",
+             "exterior_wall_cladding", "exterior_wall_cladding_03", "corrugated_iron", "rusty_corrugated_iron", "box_profile_metal_sheet", "rectangular_facade_tiles",
+             "japanese_wooden_wall", "japanese_cedar_planks", "hinoki_planks", "old_planks_02", "rough_wood", "plywood", "tatami_mat", "wood_floor",
+             "metal_plate_02", "rusty_metal_02", "painted_metal_shutter", "rubberized_track", "pavement_02", "container_side", "tarred_gravel"]
+    },
+    "models": {
+      "1k": ["tree_small_02", "island_tree_01", "island_tree_02", "pine_tree_01", "fir_tree_01", "fir_sapling_medium", "pine_sapling_medium", "shrub_01", "shrub_02", "shrub_03", "shrub_04",
+             "grass_medium_01", "grass_medium_02", "grass_bermuda_01", "weed_plant_02", "fern_02", "boulder_01", "rock_09", "rock_07", "namaqualand_boulder_02", "tree_stump_01", "dead_tree_trunk", "dead_tree_trunk_02", "dry_branches_medium_01",
+             "exterior_aircon_unit", "covered_car", "modular_electricity_poles", "concrete_road_barrier", "street_lamp_01", "utility_box_01", "water_manhole_cover", "old_tyre",
+             "propane_tank", "small_lpg_tank", "Barrel_01", "barrel_03", "cardboard_box_01", "wooden_crate_02", "plastic_crate_01", "metal_trash_can", "portable_generator", "portable_searchlight", "flood_lights",
+             "korean_fire_extinguisher_01", "fire_hydrant", "modular_chainlink_fence", "rollershutter_door", "ladder_sectioned_01", "life_jacket", "lifebuoy", "medical_box", "Megaphone_01", "trashbag", "cement_bag",
+             "Television_01", "drawer_cabinet", "Sofa_01", "wooden_bookshelf_worn", "dining_chair_02", "WoodenTable_02", "throw_pillows_01", "steel_frame_shelves_01", "steel_frame_shelves_02", "steel_frame_shelves_03", "electric_stove",
+             "modular_industrial_pipes_01", "hand_truck", "wheelchair_01", "alarm_clock_01", "ceramic_vase_01"]
+    }
+  },
+  "rocketbox": {
+    "avatars": ["Adults/Female_Adult_05", "Adults/Female_Adult_11", "Adults/Female_Adult_12", "Adults/Male_Adult_03", "Adults/Male_Adult_10", "Adults/Male_Adult_14", "Children/Male_Child_01",
+                "Professions/Fire_Male_01", "Professions/Fire_Male_05", "Professions/Medical_Female_03"],
+    "clips": ["f_wave_01", "f_wave_02", "f_crouch_idle", "f_idle_nervous_01", "f_idle_cough_01", "f_walk_neutral_01", "f_walk_injured",
+              "m_wave_01", "m_wave_02", "m_crouch_idle", "m_idle_nervous_01", "m_idle_cough_01", "m_walk_neutral_01", "m_walk_fast_01", "m_idle_neutral_01", "m_crouch_gestic", "m_gestic_talk_neutral_01", "m_sit_table_idle_neutral_01", "f_sit_table_idle_neutral_01"]
+  }
+}
