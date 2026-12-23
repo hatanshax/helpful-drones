@@ -14,7 +14,7 @@ pub fn prepare(sites: &Path, name: &str) -> Result<(), Fault> {
     // Start from nothing, so that stale results cannot slip in.
     let folder = Prepared::ruins(&root, &s.id);
     for old in [Prepared::water(&root, &s), Prepared::smoke(&root, &s.id)] {
-        if old.exists() && !old.ends_with("calm.water") {
+        if old.exists() {
             std::fs::remove_file(old)?;
         }
     }

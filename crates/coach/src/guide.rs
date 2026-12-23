@@ -58,6 +58,8 @@ pub enum Step {
     Gap,
     /// Something is in the way: put it on the map and find another way.
     Blocked,
+    /// There is no other way: lift the marks and try once more.
+    Reopen,
     /// To a collapsed house; everyone quiet.
     Visit,
     Listen,
@@ -183,9 +185,13 @@ impl Guide {
         let skip = |what: &str| self.shelved.get(&(k, what.to_owned())).is_some_and(|(until, _)| *until > b.time);
         let mut advice = match u.model {
             Model::Hexa | Model::Quad => air(b, u, &skip),
-            Model::Crawler => ground(b, u, &skip),
+            Model::Crawler => ground(b, u, &skip).or_else(|| reopen(b, u).filter(|_| self.shelved.iter().any(|((i, _), (until, _))| *i == k && *until > b.time))),
             Model::Boat => sea(b, u, &skip),
         }?;
+        if advice.step == Step::Reopen {
+            // What was out of reach is worth another try at once.
+            self.shelved.iter_mut().filter(|((i, _), _)| *i == k).for_each(|(_, (until, _))| *until = until.min(b.time + 2.0));
+        }
         if u.flying {
             advice.orders.iter_mut().for_each(|o| rise(u, o));
         }
@@ -710,6 +716,13 @@ fn ground(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
     }
     let orders = if bound(ruin.at, EARSHOT) { Vec::new() } else { nearer(EARSHOT - 4.0) };
     Some(Advice { place, at, ..Advice::new(Step::Visit, orders) })
+}
+
+/// With something left undone and no way to it, the marks that shut every way are lifted: better to try again than to wait.
+fn reopen(b: &Board, u: &UnitView) -> Option<Advice> {
+    let shut: Vec<_> = b.reports.iter().filter(|r| r.mark == Mark::Blocked).collect();
+    let last = shut.last().filter(|_| u.route.is_empty())?;
+    Some(Advice::new(Step::Reopen, shut.iter().map(|r| Order::Unmark { report: r.id }).collect()).at(last.at))
 }
 
 /// Somebody within a robot's earshot, or a short drive away. Who stands at a window of a burning house is spoken to from

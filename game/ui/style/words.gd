@@ -30,6 +30,7 @@ const TABLE := {
 	step_search = ["{place}を捜索する", "Search {place}"],
 	step_gap = ["{place}の見落としを確かめる", "Check what was missed in {place}"],
 	step_blocked = ["通れない所を地図に記す", "Put the blocked way on the map"],
+	step_reopen = ["ほかに道がない。通れない印を外して、もう一度", "No other way: lift the marks and try again"],
 	step_visit = ["倒壊した家のそばへ行く", "Go beside the collapsed house"],
 	step_listen = ["止まって、音を聞く", "Stand still and listen"],
 	step_size_up = ["建物を一周して、四つの面を見る", "Fly round the building and see all four sides"],

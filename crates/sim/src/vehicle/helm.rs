@@ -61,7 +61,8 @@ pub struct Helm {
 /// Trouble with getting on.
 #[derive(Clone, Copy, Debug, Default)]
 struct Hitch {
-    /// Last place and heading at which there was progress, and seconds since.
+    /// Last place and heading at which there was progress, and seconds since. A robot sees how far it has moved over the
+    /// ground, whatever it believes about where on the map that is.
     mark: (Vec2, f64),
     since: f64,
     /// Seconds left of backing off, and how often that was needed around here.
@@ -241,7 +242,7 @@ impl Helm {
             },
         }
         let driven = matches!(self.course, Course::Route | Course::Retrace);
-        self.hitch.watch(at, nav.yaw(), driven && (x.abs() > 0.1 || r.abs() > 0.2), dt);
+        self.hitch.watch(real.p.truncate(), nav.yaw(), driven && (x.abs() > 0.1 || r.abs() > 0.2), dt);
         if driven && self.hitch.back > 0.0 {
             (x, r) = (-0.5, 0.0);
             if self.hitch.back == Hitch::BACK {
@@ -294,8 +295,8 @@ impl Helm {
         want + turn as f64 * STEP
     }
 
-    /// Leads the route square over a straight step that it would cross at a slant, by way of a point in front of it: one
-    /// track would scrape along the edge and the robot would hang there.
+    /// Leads the route square over a straight step that it would cross at a slant or with one track only, by way of a point
+    /// in front of it: that track would scrape along the edge and the robot would hang there.
     fn square(&mut self, world: &World, body: BodyId, real: &Pose, at: Vec2, goal: Vec2) {
         const SEES: f64 = 1.5;
         const BEFORE: f64 = 0.8;
@@ -304,11 +305,13 @@ impl Helm {
         let here = real.p.truncate();
         let Some(way) = (goal - at).try_normalize() else { return };
         // The face of the step shows below the height of the axles, and nothing above it.
-        let Some(face) = [0.0, -0.05].into_iter().find_map(|z| ray(here, z, way, SEES).filter(|h| h.normal.z.abs() < 0.3)) else { return };
+        let meets = |aside: f64| [0.0, -0.05].into_iter().find_map(|z| ray(here + way.perp() * aside, z, way, SEES).filter(|h| h.normal.z.abs() < 0.3));
+        let (centre, sides) = (meets(0.0), [meets(0.3), meets(-0.3)]);
+        let Some(face) = centre.or(sides[0]).or(sides[1]) else { return };
         let (edge, out) = (face.point.truncate(), face.normal.truncate().normalize());
         let known = |e: Vec2| self.step.is_some_and(|s| (s - e).length() < 1.5);
         let across = (here + goal - at - edge).dot(-out) > 0.2;
-        if known(edge) || !across || out.angle_to(-way).abs() < 0.35 {
+        if known(edge) || !across || out.angle_to(-way).abs() < 0.35 && centre.is_some() && sides.iter().all(Option::is_some) {
             return;
         }
         // Where the edge is as wide as the robot, and there is room above.
