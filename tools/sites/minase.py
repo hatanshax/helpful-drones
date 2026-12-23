@@ -51,12 +51,12 @@ beach = mix(land.z, -7.0, smooth(0, 95, shore + 22 - y))
 land.z = np.where((y < shore + 22) & (d > 30), np.minimum(land.z, beach), land.z)
 land.z = np.where(y < shore - 6, np.minimum(land.z, -1.2 - 0.06 * np.maximum(shore - 6 - y, 0)), land.z)
 land.kind[(y < shore + 24) & (east < 1)] = SURFACE["sand"]
-quay = (x > 14) & (x < 198) & (y < -219) & (y > -251)
+quay = (x > 14) & (x < 198) & (y < -219) & (y > -252.5)
 land.z = np.where(quay, 1.65, land.z)
 land.kind[quay] = SURFACE["concrete"]
-basin = (x > 14) & (x < 198) & (y <= -251)
+basin = (x > 14) & (x < 198) & (y <= -252.5)
 land.z = np.where(basin, np.minimum(land.z, -4.0), land.z)
-land.kind[basin & (y > -254)] = SURFACE["concrete"]
+land.kind[basin & (y > -255.5)] = SURFACE["concrete"]
 
 yard_level = 6.6
 land.pad((64, 208), (92, 92), 0, yard_level, margin=0, skirt=6, surface="soil")
@@ -266,7 +266,9 @@ for at, yaw in [((90, -8), 90), ((92.6, -8), 90), ((101, 5), 0), ((70, -45), 90)
 for at, yaw in [((92.5, -5.4), 0), ((93.8, -5.4), 0), ((56, -224.5), 0)]:
     props.append(dict(kind="vending", at=at, yaw=yaw))
 for at, yaw in [((40, -243), 80), ((78, -246), 95), ((150, -247), 90)]:
-    props.append(dict(kind="fishing_boat", at=(at[0], at[1] - 11), yaw=yaw, lift=0.0))
+    props.append(dict(kind="fishing_boat", at=(at[0], at[1] - 12.5), yaw=yaw, lift=0.0))
+# Kerbs along the edge of the quay, so that nothing rolls into the harbour.
+slabs = [dict(at=(17.5 + 6 * k, -251.7, 1.75), size=(5.4, 0.2, 0.3), skin="concrete") for k in range(30)]
 for k in range(9):
     props.append(dict(kind="fish_crates", at=(74 + 3.1 * k + rng.uniform(-1, 1), -241 + rng.uniform(-3, 3)), yaw=float(rng.uniform(0, 90))))
 
@@ -435,7 +437,7 @@ site = dict(
     id="minase", name=dict(ja="水無瀬町", en="Minase"), credit="Fictional town, authored for this project.",
     geo=dict(lat=37.2, lon=136.6, alt=0.0), grid=dict(origin=(-320.0, -320.0), cell=1.0, nx=land.n, ny=land.n),
     waters=dict(shore=-262.0, tide=0.0, river=dict(inflow=[(-178, 304), (-148, 318)], course=(0.16, -0.99))),
-    roads=roads, buildings=buildings, fences=fences, poles=poles, wires=wires, bridges=[bridge], galleries=[gallery], props=props, places=places, trees=trees, far=round_)
+    roads=roads, buildings=buildings, fences=fences, poles=poles, wires=wires, bridges=[bridge], galleries=[gallery], slabs=slabs, props=props, places=places, trees=trees, far=round_)
 write(OUT, "site.json", site)
 save(OUT, None, land)
 

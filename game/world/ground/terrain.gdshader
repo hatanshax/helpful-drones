@@ -83,8 +83,11 @@ void fragment() {
 	float l = textureLod(heights, uv - vec2(px.x, 0), 0.0).r, r = textureLod(heights, uv + vec2(px.x, 0), 0.0).r;
 	float s = textureLod(heights, uv - vec2(0, px.y), 0.0).r, n = textureLod(heights, uv + vec2(0, px.y), 0.0).r;
 	vec3 up = normalize(vec3((l - r) / (2.0 * cell), 1.0, (n - s) / (2.0 * cell)));
-	float steep = 1.0 - up.y;
-	steep = length(up.xz) / up.y;
+	// Quays and walls keep their edges: a level piece beside a drop does not lean towards it.
+	vec3 face = normalize(cross(dFdy(at), dFdx(at)));
+	face *= face.y < 0.0 ? -1.0 : 1.0;
+	up = normalize(mix(face, up, smoothstep(0.78, 0.92, dot(face, up))));
+	float steep = length(up.xz) / up.y;
 
 	vec2 p = at.xz;
 	vec4 road = texture(paint, uv);

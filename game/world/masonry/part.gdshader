@@ -85,9 +85,11 @@ void fragment() {
 	vec2 uv = vec2(dot(q, t), -dot(q, b)) / skin.xy;
 	if (layer == 6 && size.y > max(size.x, size.z)) uv = uv.yx; // grain runs along the post
 	if (layer == 6 && size.z > max(size.x, size.y)) uv = uv.yx;
-	vec3 colour = texture(colours, vec3(uv, info.x)).rgb * tint.rgb;
-	vec3 relief = unpack_normal(texture(normals, vec3(uv, info.x)).rgb, skin.z);
-	vec3 arm = texture(arms, vec3(uv, info.x)).rgb;
+	// Ribs and slats a few pixels apart would beat against the pixels.
+	float soft = layer == 5 || layer == 15 || layer == 27 ? 0.9 : 0.0;
+	vec3 colour = texture(colours, vec3(uv, info.x), soft).rgb * tint.rgb;
+	vec3 relief = unpack_normal(texture(normals, vec3(uv, info.x), soft).rgb, skin.z);
+	vec3 arm = texture(arms, vec3(uv, info.x), soft).rgb;
 
 	// Rounded edges catch the light.
 	vec3 gap = size - abs(local);
