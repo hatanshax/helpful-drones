@@ -1,0 +1,12 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "helpful-drones"
+version = "0.1.0"
+description = "Fly, drive and steer the rescue vehicles of the Helpful Drones simulation from Python."
+requires-python = ">=3.10"
+
+[project.optional-dependencies]
+mavlink = ["pymavlink>=2.4.41"]

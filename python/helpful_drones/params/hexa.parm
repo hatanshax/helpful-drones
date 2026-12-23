@@ -1,0 +1,12 @@
+FRAME_CLASS 2
+FRAME_TYPE 1
+# The simulation answers 400 times a second.
+SCHED_LOOP_RATE 200
+# Outputs are shares of full rotor speed; thrust goes with their square.
+MOT_THST_EXPO 1
+MOT_PWM_MIN 1000
+MOT_PWM_MAX 2000
+MOT_SPIN_ARM 0.10
+MOT_SPIN_MIN 0.15
+MOT_SPIN_MAX 1
+MOT_THST_HOVER 0.40
