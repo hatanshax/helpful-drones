@@ -1,0 +1,54 @@
+class_name Mixer
+## Four ways to the ear: the world outside, the radio, the signals of the station itself, and music.
+
+const WORLD := &"World"
+const RADIO := &"Radio"
+const SIGNALS := &"Signals"
+const MUSIC := &"Music"
+
+
+static func install() -> void:
+	if AudioServer.get_bus_index(WORLD) >= 0:
+		return
+	# Later buses are mixed first; the world can listen to the radio only if it comes before it.
+	for name: StringName in [WORLD, RADIO, SIGNALS, MUSIC]:
+		AudioServer.add_bus()
+		AudioServer.set_bus_name(AudioServer.bus_count - 1, name)
+		AudioServer.set_bus_send(AudioServer.bus_count - 1, &"Master")
+	# The world steps back while somebody speaks.
+	var duck := AudioEffectCompressor.new()
+	duck.sidechain = RADIO
+	duck.threshold = -34.0
+	duck.ratio = 2.2
+	duck.attack_us = 40000.0
+	duck.release_ms = 500.0
+	AudioServer.add_bus_effect(AudioServer.get_bus_index(WORLD), duck)
+	# What the small speaker of a handset leaves of a voice.
+	var low := AudioEffectHighPassFilter.new()
+	low.cutoff_hz = 320.0
+	low.db = AudioEffectFilter.FILTER_12DB
+	var high := AudioEffectLowPassFilter.new()
+	high.cutoff_hz = 3900.0
+	high.db = AudioEffectFilter.FILTER_18DB
+	var firm := AudioEffectCompressor.new()
+	firm.threshold = -22.0
+	firm.ratio = 3.0
+	firm.attack_us = 2000.0
+	firm.release_ms = 120.0
+	firm.gain = 7.5
+	for effect: AudioEffect in [low, firm, high]:
+		AudioServer.add_bus_effect(AudioServer.get_bus_index(RADIO), effect)
+	var limit := AudioEffectHardLimiter.new()
+	limit.ceiling_db = -1.0
+	AudioServer.add_bus_effect(0, limit)
+
+
+## Each 0 to 1, as on a slider: half way sounds about half as loud.
+static func set_levels(volume: float, voices: float, music: float) -> void:
+	for l: Array in [[&"Master", volume], [RADIO, voices], [MUSIC, music]]:
+		AudioServer.set_bus_volume_db(AudioServer.get_bus_index(l[0]), linear_to_db(maxf(l[1] ** 1.7, 0.00001)))
+
+
+## How near the world outside is: 1 when out there, 0 gone.
+static func set_presence(share: float) -> void:
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index(WORLD), linear_to_db(maxf(share, 0.00001)))

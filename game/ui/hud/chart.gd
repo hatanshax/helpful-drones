@@ -1,0 +1,252 @@
+class_name Chart extends Part
+## The shared map, small in the corner or large on request.
+
+## Somebody clicked on a place (Godot's axes), at this point of the screen.
+signal pointed(place: Vector3, screen: Vector2)
+signal picked_person(id: String, screen: Vector2)
+signal picked_unit(index: int)
+
+const SHADER := preload("map.gdshader")
+
+## Whether it can be moved, shows names, and stays where it was put.
+var large := false
+## Middle of the picture, metres east and north, and metres from there to the upper edge.
+var centre := Vector2.ZERO
+var reach := 95.0
+
+var _land := ColorRect.new()
+var _over := Control.new()
+var _material := ShaderMaterial.new()
+var _twin: ImageTexture
+var _press := Vector2.INF
+var _moved := false
+var _scenery := {}
+
+
+func _init(desk_: Desk, large_ := false) -> void:
+	super(desk_)
+	large = large_
+	mouse_filter = MOUSE_FILTER_STOP
+	clip_contents = true
+	_material.shader = SHADER
+	_land.material = _material
+	_land.set_anchors_preset(PRESET_FULL_RECT)
+	_land.mouse_filter = MOUSE_FILTER_IGNORE
+	_over.set_anchors_preset(PRESET_FULL_RECT)
+	_over.mouse_filter = MOUSE_FILTER_IGNORE
+	_over.draw.connect(_draw_over)
+	add_child(_land)
+	add_child(_over)
+	pause = 0.05
+
+
+func open(scenery: Dictionary) -> void:
+	_scenery = scenery
+	_twin = null
+	var g: Dictionary = scenery.ground
+	var world := desk.world
+	for picture: Array in [["heights", world.ground.heights], ["kinds", world.ground.kinds], ["paint", world.ground.paint], ["woods", world.ground.woods], ["water", null], ["twin", null]]:
+		_material.set_shader_parameter(picture[0], picture[1])
+	_material.set_shader_parameter("land", Vector4(g.origin.x - g.cell * 0.5, g.origin.y - g.cell * 0.5, g.nx * g.cell, g.ny * g.cell))
+	var t: Dictionary = scenery.twin
+	_material.set_shader_parameter("survey", Vector4(t.origin.x, t.origin.y, t.nx * t.cell, t.ny * t.cell))
+	if "water" in scenery:
+		var w: Dictionary = scenery.water
+		_material.set_shader_parameter("pool", Vector4(w.origin.x, w.origin.y, w.nx * w.cell, w.ny * w.cell))
+	centre = Enu.flat(scenery.scenario.base)
+	reach = 210.0 if large else 95.0
+
+
+func picture(pictures: Dictionary) -> void:
+	if "twin" in pictures:
+		var t: Dictionary = _scenery.twin
+		var image := Image.create_from_data(t.nx, t.ny, false, Image.FORMAT_RGBA8, pictures.twin)
+		if _twin:
+			_twin.update(image)
+		else:
+			_twin = ImageTexture.create_from_image(image)
+			_material.set_shader_parameter("twin", _twin)
+	if "water" in pictures:
+		_material.set_shader_parameter("water", desk.world.water.picture)
+
+
+func on_screen(p: Vector2) -> Vector2:
+	return size * 0.5 + (p - centre) * Vector2(1, -1) * (size.y * 0.5 / reach)
+
+
+func in_world(v: Vector2) -> Vector2:
+	return centre + (v - size * 0.5) * Vector2(1, -1) * (reach / (size.y * 0.5))
+
+
+func _draw() -> void:
+	var u := desk.deck.mine()
+	if u and not large:
+		centre = centre.lerp(Enu.flat(u.at), 0.35)
+	_material.set_shader_parameter("size", size)
+	_material.set_shader_parameter("centre", centre)
+	_material.set_shader_parameter("span", Vector2(size.x / size.y, 1.0) * reach * 2.0)
+	_over.queue_redraw()
+
+
+func _draw_over() -> void:
+	var b := board()
+	if b.is_empty() or _scenery.is_empty():
+		return
+	var ruins: Array = b.ruins.map(func(r: Dictionary) -> String: return r.id)
+	var near := Rect2(Vector2.ZERO, size).grow(30.0)
+	for h: Dictionary in _scenery.buildings:
+		if not near.has_point(on_screen(Enu.flat(h.at))):
+			continue
+		var points := PackedVector2Array()
+		for p: Array in h.outline:
+			points.append(on_screen(Enu.flat(p)))
+		var down: bool = h.id in ruins
+		_over.draw_colored_polygon(points, Color(Ui.ACCENT, 0.75) if down else Color(0.62, 0.67, 0.69, 0.9))
+	_draw_sectors(b)
+	for c: Dictionary in b.crews:
+		_draw_way(c.path, c.at, Ui.GOOD, 2.0)
+	for i in b.units.size():
+		_draw_way(b.units[i].route, b.units[i].at, Color(Ui.OWN, 1.0 if i == desk.deck.unit else 0.45), 2.0)
+	_draw_view()
+	for u: Dictionary in b.units:
+		if u.earshot > 1.0:
+			_over.draw_circle(on_screen(Enu.flat(u.at)), u.earshot * size.y * 0.5 / reach, Color(Ui.AMBER, 0.75), false, 1.5, true)
+	for r: Dictionary in b.ruins:
+		if not r.listened:
+			Glyph.pin(_over, "ear", on_screen(Enu.flat(r.at)), 18 if large else 15, Ui.AMBER)
+	Glyph.pin(_over, "home", on_screen(Enu.flat(b.base)), 20, Ui.TEXT)
+	for p: Array in b.landings:
+		Glyph.pin(_over, "landing", on_screen(Enu.flat(p)), 18, Ui.TEXT)
+	for c: Dictionary in b.calls:
+		Glyph.pin(_over, "call", on_screen(Enu.flat(c.at)), 20, Ui.AMBER)
+	for r: Dictionary in b.reports:
+		if r.mark != "person":
+			Glyph.pin(_over, "blocked" if r.mark == "blocked" else ("check" if r.mark == "clear" else "hazard"), on_screen(Enu.flat(r.at)), 20, Ui.AMBER)
+		elif r.person == null:
+			Glyph.pin(_over, "person", on_screen(Enu.flat(r.at)), 20, Ui.DIM)
+	for p: Dictionary in desk.roster.people():
+		if p.stage != "safe":
+			var at := on_screen(Enu.flat(p.at))
+			Glyph.pin(_over, "person", at, 22, Ui.TAGS.get(p.tag, Ui.TEXT))
+			if large:
+				Ui.cast(_over, at + Vector2(16, 6), Words.who(p), 16)
+	for c: Dictionary in b.crews:
+		Glyph.pin(_over, "crew", on_screen(Enu.flat(c.at)), 20, Ui.GOOD if c.work.is != "hurt" else Ui.DANGER)
+	if b.visitor:
+		Glyph.pin(_over, "helicopter", on_screen(Enu.flat(b.visitor)), 24, Ui.DANGER)
+	for i in b.units.size():
+		_draw_unit(b.units[i], i == desk.deck.unit)
+	if not large:
+		return
+	Ui.cast(_over, Vector2(size.x - 26, 34), "N", 20, Ui.TEXT, 0.5, Ui.bold)
+	_over.draw_line(Vector2(size.x - 26, 42), Vector2(size.x - 26, 62), Ui.TEXT, 2.0, true)
+	var step := 50.0 if reach < 160.0 else 100.0
+	var wide := step * size.y * 0.5 / reach
+	_over.draw_polyline(PackedVector2Array([Vector2(20, size.y - 28), Vector2(20, size.y - 20), Vector2(20 + wide, size.y - 20), Vector2(20 + wide, size.y - 28)]), Ui.TEXT, 2.0, true)
+	Ui.cast(_over, Vector2(20 + wide * 0.5, size.y - 30), Ui.metres(step), 15, Ui.TEXT, 0.5)
+
+
+func _draw_sectors(b: Dictionary) -> void:
+	for s: Dictionary in b.sectors:
+		var points := PackedVector2Array()
+		var middle := Vector2.ZERO
+		for p: Array in s.outline:
+			points.append(on_screen(Enu.flat(p)))
+			middle += points[-1]
+		middle /= points.size()
+		points.append(points[0])
+		var done: bool = s.seen > 0.995
+		_over.draw_polyline(points, Color(Ui.GOOD, 0.55) if done else Color(1, 1, 1, 0.42), 1.5, true)
+		if large:
+			Ui.cast(_over, middle, Words.pick(s.name), 17, Ui.TEXT, 0.5, Ui.bold)
+			if not done and s.seen > 0.005:
+				Ui.cast(_over, middle + Vector2(0, 20), "%d%%" % floori(s.seen * 100.0), 15, Ui.DIM, 0.5)
+		if done:
+			Glyph.draw(_over, "check", middle + Vector2(0, 18 if large else 0), 18, Ui.GOOD)
+
+
+func _draw_way(points: Array, from: Array, colour: Color, width: float) -> void:
+	var at := on_screen(Enu.flat(from))
+	for p: Array in points:
+		var to := on_screen(Enu.flat(p))
+		_over.draw_dashed_line(at, to, colour, width, 6.0, true, true)
+		at = to
+	if points:
+		_over.draw_circle(at, 3.5, colour, true, -1.0, true)
+
+
+## What the camera of the vehicle in hand covers.
+func _draw_view() -> void:
+	var m := desk.deck.machine()
+	if m.is_empty():
+		return
+	var way: Vector3 = -m.eye.basis.z
+	var flat := Vector2(way.x, -way.z)
+	if flat.length() < 0.05:
+		return
+	var at := on_screen(Vector2(m.eye.origin.x, -m.eye.origin.z))
+	var turn := Vector2(flat.x, -flat.y).angle()
+	var half: float = atan(tan(m.fov * 0.5) * 1.78)
+	var far := minf(size.y * 0.42, 60.0 * size.y * 0.5 / reach)
+	var fan := PackedVector2Array([at])
+	var tints := PackedColorArray([Color(Ui.OWN, 0.40)])
+	for i in 9:
+		fan.append(at + Vector2.from_angle(turn + lerpf(-half, half, i / 8.0)) * far)
+		tints.append(Color(Ui.OWN, 0.0))
+	_over.draw_polygon(fan, tints)
+
+
+func _draw_unit(u: Dictionary, mine: bool) -> void:
+	var at := on_screen(Enu.flat(u.at))
+	var turn := deg_to_rad(u.heading) - PI / 2
+	var long := 13.0 if mine else 10.0
+	var shape := PackedVector2Array()
+	for p: Vector2 in [Vector2(1.0, 0.0), Vector2(-0.75, 0.72), Vector2(-0.35, 0.0), Vector2(-0.75, -0.72)]:
+		shape.append(at + (p * long).rotated(turn))
+	var rim := shape.duplicate()
+	rim.append(shape[0])
+	_over.draw_colored_polygon(shape, Ui.DANGER if u.harm else (Ui.OWN if mine else Color(0.75, 0.86, 0.93)))
+	_over.draw_polyline(rim, Color(Ui.INK, 0.8), 2.0, true)
+	if large:
+		Ui.cast(_over, at + Vector2(0, 30), Words.pick(u.name), 15, Ui.OWN if mine else Ui.DIM, 0.5)
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		if event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]:
+			if event.pressed:
+				_press = event.position
+				_moved = false
+			else:
+				if not _moved and _press != Vector2.INF:
+					_choose(event.position)
+				_press = Vector2.INF
+			accept_event()
+		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			var before := in_world(event.position)
+			reach = clampf(reach * (0.85 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 0.85), 25.0, 420.0)
+			if large:
+				centre += before - in_world(event.position)
+			accept_event()
+	elif event is InputEventMouseMotion and _press != Vector2.INF and large:
+		if _moved or event.position.distance_to(_press) > 5.0:
+			_moved = true
+			centre -= event.relative * Vector2(1, -1) * (reach / (size.y * 0.5))
+
+
+func _choose(v: Vector2) -> void:
+	var b := board()
+	if b.is_empty():
+		return
+	for i in b.units.size():
+		if on_screen(Enu.flat(b.units[i].at)).distance_to(v) < 15.0 and i != desk.deck.unit:
+			picked_unit.emit(i)
+			return
+	for p: Dictionary in b.people:
+		if p.stage != "safe" and on_screen(Enu.flat(p.at)).distance_to(v) < 15.0:
+			picked_person.emit(p.id, get_global_transform() * v)
+			return
+	var p := in_world(v)
+	var place := Vector3(p.x, 0.0, -p.y)
+	place.y = maxf(desk.world.ground.height(place), desk.world.water.level(place))
+	pointed.emit(place, get_global_transform() * v)

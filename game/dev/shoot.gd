@@ -1,0 +1,168 @@
+class_name Shoot extends Node
+## Takes pictures for development: `godot --path game -- --shoot shots.json`.
+##
+## The file names a `scenario`, whether to `coach` it, the `language`, the `graphics` level, and `shots`. Each has `out` and one of
+## `eye` and `look`: a free camera, in metres east, north and above ground;
+## `unit` and `view` (`chase` or `eye`): what the player sees;
+## `page`: `title`, `pause`, `options`, `controls` or `debrief`, after `wait` seconds.
+## Optional: `time` to run ahead to, `frames` to wait, `fov`, `thermal`, `map` for the large one, `click` at a point, `hud` off;
+## `hear`: instead of a picture, `out` becomes a sound file of so many seconds, of one `bus` or of all;
+## `census`: also print what is near enough to be drawn, by its triangles.
+
+const HEAT := 0x80000
+
+var _desk: Desk
+var _hud: Control
+var _stage: Stage
+var _plan: Dictionary
+var _camera := Camera3D.new()
+
+
+static func wanted() -> bool:
+	return "--shoot" in OS.get_cmdline_user_args()
+
+
+func _init(desk: Desk, hud: Control, stage: Stage) -> void:
+	_desk = desk
+	_hud = hud
+	_stage = stage
+
+
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	_plan = JSON.parse_string(FileAccess.get_file_as_string(args[args.find("--shoot") + 1]))
+	_desk.settings.lend({ language = _plan.get("language", "ja"), graphics = _plan.get("graphics", "high"), fullscreen = false })
+	for view: Viewport in [get_viewport(), _desk.rig.picture]:
+		RenderingServer.viewport_set_measure_render_time(view.get_viewport_rid(), true)
+	get_window().mode = Window.MODE_WINDOWED
+	_camera.near = 0.05
+	_camera.far = 4000.0
+	add_child(_camera)
+	_desk.session.failed.connect(func(_why: String) -> void: get_tree().quit(1))
+	if _plan.shots[0].get("page", "") == "title":
+		_stage.title()
+		_run.call_deferred()
+	else:
+		_desk.session.opened.connect(func(_s: Dictionary) -> void: _run.call_deferred(), CONNECT_ONE_SHOT)
+		_stage.play(_plan.scenario, _plan.get("coach", false))
+
+
+func _run() -> void:
+	print("opened after %.1f s" % (Time.get_ticks_msec() / 1000.0))
+	var now := 0.0
+	for shot: Dictionary in _plan.shots:
+		if "page" in shot:
+			_open(shot.page)
+			await get_tree().create_timer(shot.get("wait", 2.0)).timeout
+		else:
+			_desk.session.speed = 0.0
+			if shot.get("time", now) > now:
+				_desk.session.skip(shot.time - now)
+				now = shot.time
+			_aim(shot)
+		for i in int(shot.get("frames", 12)):
+			await get_tree().process_frame
+		if "click" in shot:
+			_click(Vector2(shot.click[0], shot.click[1]))
+			for i in 6:
+				await get_tree().process_frame
+		if "hear" in shot:
+			await _record(shot)
+			now += shot.hear
+			continue
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(shot.out)
+		print("%s  %.1f + %.1f ms gpu, %d draws, %.2f M triangles, %d MB" % [
+			shot.out, _cost(get_viewport()), _cost(_desk.rig.picture), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+			Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1e6, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0])
+		if shot.get("census", false):
+			_count()
+	get_tree().quit()
+
+
+func _aim(shot: Dictionary) -> void:
+	for page: Screen in [_stage.pause, _stage.options, _stage.controls]:
+		page.hide()
+	var free: bool = "eye" in shot
+	_desk.rig.free = free
+	_hud.visible = not free and shot.get("hud", true)
+	if free:
+		_camera.fov = shot.get("fov", 60.0)
+		_camera.look_at_from_position(_point(shot.eye), _point(shot.look))
+		_camera.cull_mask = Rig.EVERYTHING | (HEAT if shot.get("thermal", false) else 0)
+		_camera.make_current()
+	else:
+		_desk.deck.unit = int(shot.unit)
+		_desk.deck.view = Deck.View.EYE if shot.get("view", "chase") == "eye" else Deck.View.CHASE
+		_desk.deck.map_open = shot.get("map", false)
+		_desk.rig.main.make_current()
+
+
+func _open(page: String) -> void:
+	match page:
+		"pause": _desk.pilot.asked_menu.emit()
+		"options": _stage.pause.asked_settings.emit()
+		"controls": _stage.pause.asked_controls.emit()
+
+
+func _click(at: Vector2) -> void:
+	for down: bool in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		e.position = get_viewport().get_screen_transform() * at
+		e.global_position = e.position
+		Input.parse_input_event(e)
+
+
+func _record(shot: Dictionary) -> void:
+	var tape := AudioEffectRecord.new()
+	var bus := AudioServer.get_bus_index(shot.get("bus", "Master"))
+	AudioServer.add_bus_effect(bus, tape)
+	if not "page" in shot:
+		_desk.session.speed = 1.0
+	await get_tree().create_timer(0.5).timeout
+	tape.set_recording_active(true)
+	await get_tree().create_timer(shot.hear).timeout
+	tape.set_recording_active(false)
+	tape.get_recording().save_to_wav(shot.out)
+	AudioServer.remove_bus_effect(bus, AudioServer.get_bus_effect_count(bus) - 1)
+	print("%s  %.0f s" % [shot.out, shot.hear])
+
+
+## Before anything out of the picture is left out, and with every mesh in full.
+func _count() -> void:
+	var eye := get_viewport().get_camera_3d().global_position
+	var sums := {}
+	for node: Node in _desk.world.find_children("*", "GeometryInstance3D", true, false):
+		var g := node as GeometryInstance3D
+		if not g.is_visible_in_tree():
+			continue
+		var box := g.global_transform * g.get_aabb()
+		var far := (eye.clamp(box.position, box.end) - eye).length()
+		if far < g.visibility_range_begin or (g.visibility_range_end > 0.0 and far > g.visibility_range_end):
+			continue
+		var mesh: Mesh = g.multimesh.mesh if g is MultiMeshInstance3D else g.mesh if g is MeshInstance3D else null
+		if not mesh:
+			continue
+		var faces := 0
+		for i in mesh.get_surface_count():
+			faces += (mesh.surface_get_array_index_len(i) if mesh is ArrayMesh else mesh.surface_get_arrays(i)[Mesh.ARRAY_INDEX].size()) / 3
+		var times: int = g.multimesh.instance_count if g is MultiMeshInstance3D else 1
+		var path := str(_desk.world.get_path_to(g)).get_slice("/", 0)
+		var title := "%s %s%s" % [path, mesh.resource_path.get_file() if mesh.resource_path else mesh.resource_name, "" if g.cast_shadow else " (no shadow)"]
+		var sum: Array = sums.get(title, [0, 0, 0])
+		sums[title] = [sum[0] + faces * times, sum[1] + 1, sum[2] + times]
+	var names := sums.keys()
+	names.sort_custom(func(a: String, b: String) -> bool: return sums[a][0] > sums[b][0])
+	for title: String in names.slice(0, 24):
+		print("  %8.0f k  %5d draws %6d pieces  %s" % [sums[title][0] / 1000.0, sums[title][1], sums[title][2], title])
+
+
+func _cost(view: Viewport) -> float:
+	return RenderingServer.viewport_get_measured_render_time_gpu(view.get_viewport_rid())
+
+
+func _point(p: Array) -> Vector3:
+	var flat := Vector3(p[0], 0.0, -p[1])
+	return flat + Vector3.UP * (_desk.world.ground.height(flat) + p[2])
