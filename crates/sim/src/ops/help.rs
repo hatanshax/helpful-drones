@@ -122,7 +122,9 @@ pub fn supply(s: &mut Sim) {
             continue;
         }
         let reach = |p: &Person| (p.at - at).truncate().length() < 2.6 && (p.at.z - at.z).abs() < 2.2;
-        let taker = (0..s.people.len()).filter(|i| s.people[*i].stage < Stage::Extracting && reach(&s.people[*i])).min_by(|a, b| (s.people[*a].at - at).length().total_cmp(&(s.people[*b].at - at).length()));
+        let taker = (0..s.people.len())
+            .filter(|i| s.people[*i].stage < Stage::Extracting && reach(&s.people[*i]))
+            .min_by(|a, b| (s.people[*a].at - at).length().total_cmp(&(s.people[*b].at - at).length()));
         let Some(i) = taker else { continue };
         let item = d.item;
         s.drops[k].taken = true;

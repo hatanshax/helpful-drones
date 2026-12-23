@@ -14,7 +14,10 @@ use std::f64::consts::TAU;
 #[serde(tag = "go", rename_all = "snake_case")]
 pub enum Leg {
     /// Climb to a height and stay for a while.
-    Hover { at: Vec3, seconds: f64 },
+    Hover {
+        at: Vec3,
+        seconds: f64,
+    },
     /// Straight to a point, nose along the track unless `heading` says otherwise.
     Line {
         to: Vec3,
@@ -22,16 +25,37 @@ pub enum Leg {
         heading: Option<f64>,
     },
     /// Around a centre, counter-clockwise when `radius` is positive.
-    Arc { centre: Vec2, radius: f64, turns: f64, height: f64 },
+    Arc {
+        centre: Vec2,
+        radius: f64,
+        turns: f64,
+        height: f64,
+    },
     /// Turn once on the spot, taking about `seconds`.
-    Spin { at: Vec3, seconds: f64 },
-    Land { at: Vec2, radius: f64 },
+    Spin {
+        at: Vec3,
+        seconds: f64,
+    },
+    Land {
+        at: Vec2,
+        radius: f64,
+    },
     /// Pass a gate, for ground vehicles and boats.
-    Gate { at: Vec2, radius: f64 },
+    Gate {
+        at: Vec2,
+        radius: f64,
+    },
     /// Stop inside a circle for a while.
-    Stay { at: Vec2, radius: f64, seconds: f64 },
+    Stay {
+        at: Vec2,
+        radius: f64,
+        seconds: f64,
+    },
     /// Bring a marker into the middle of the picture.
-    Read { at: Vec3, within: f64 },
+    Read {
+        at: Vec3,
+        within: f64,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -157,7 +181,12 @@ impl Trial {
                     Leg::Line { to, .. } => vec![from.unwrap_or(*to), *to],
                     Leg::Arc { centre, radius, turns, height } => {
                         let start = from.map_or(0.0, |f: Vec3| (f.y - centre.y).atan2(f.x - centre.x));
-                        (0..=64).map(|i| { let a = start + radius.signum() * TAU * turns * i as f64 / 64.0; (*centre + Vec2::new(a.cos(), a.sin()) * radius.abs()).extend(*height) }).collect()
+                        (0..=64)
+                            .map(|i| {
+                                let a = start + radius.signum() * TAU * turns * i as f64 / 64.0;
+                                (*centre + Vec2::new(a.cos(), a.sin()) * radius.abs()).extend(*height)
+                            })
+                            .collect()
                     }
                     Leg::Land { at: p, .. } => vec![from.unwrap_or(p.extend(3.0)), p.extend(0.0)],
                     Leg::Gate { at: p, .. } | Leg::Stay { at: p, .. } => vec![from.unwrap_or(p.extend(0.0)), p.extend(0.0)],

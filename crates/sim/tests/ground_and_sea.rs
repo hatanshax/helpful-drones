@@ -107,6 +107,49 @@ fn rights_itself_with_its_flippers() {
     }
 }
 
+/// Follows a route for a while with a position that is off by `error`; tells the steepest angle on the way.
+fn follow(w: &mut World, c: &mut Crawler, to: Vec2, error: Vec3, seconds: f64) -> f64 {
+    let mut helm = Helm::default();
+    helm.follow(vec![to + error.truncate()], 1.0);
+    let mut steepest = 0.0_f64;
+    for _ in 0..(seconds / DT) as usize {
+        let (f, vel) = (w.body(c.body).frame(), w.body(c.body).vel);
+        helm.crawler(c, w, &Nav { pos: f.p + error, vel, q: f.q, fix: Fix::Single, height: 0.0, touching: true }, DT);
+        c.think(w, DT);
+        w.step(DT, SUBSTEPS, |w, _| c.actuate(w));
+        steepest = steepest.max((f.q * Vec3::X).z);
+    }
+    steepest
+}
+
+#[test]
+fn steers_round_a_wall_though_its_position_is_off() {
+    let mut w = ground(Surface::Asphalt, 0.0);
+    let half = Vec3::new(0.06, 2.0, 0.55);
+    w.fix(Fixed { hull: Arc::new(Hull::cuboid(half)), pose: Pose::at(Vec3::new(-6.0, 0.6, half.z)), material: Surface::Concrete.material(), layer: layer::SCENERY, tag: 0 });
+    let mut c = Crawler::new(&mut w, Pose::at(Vec3::new(-10.0, 0.0, 0.10)));
+    let steepest = follow(&mut w, &mut c, Vec2::new(-1.0, 0.0), Vec3::new(1.6, -1.2, 2.0), 40.0);
+    println!("arrived at {:.2?}, nose never above {steepest:.2}", place(&w, &c));
+    assert!((place(&w, &c).truncate() - Vec2::new(-1.0, 0.0)).length() < 0.8 && steepest < 0.3);
+}
+
+#[test]
+fn takes_a_ramp_for_a_way_and_not_for_a_wall() {
+    let mut w = ground(Surface::Asphalt, 0.0);
+    // The ground has dropped by half a metre along a line.
+    let n = 401;
+    let heights = (0..n * n).map(|i| (((i % n) as f64 * 0.25 - 50.0 + 6.0) * 0.55).clamp(0.0, 0.55) as f32).collect();
+    w.terrain = Some(Terrain::new(Vec2::splat(-50.0), 0.25, n, n, heights, vec![Surface::Asphalt as u8; n * n]));
+    let mut c = Crawler::new(&mut w, Pose::at(Vec3::new(-10.0, 0.0, 0.10)));
+    let mut aside = 0.0_f64;
+    for _ in 0..20 {
+        follow(&mut w, &mut c, Vec2::new(-1.0, 0.0), Vec3::ZERO, 1.0);
+        aside = aside.max(place(&w, &c).y.abs());
+    }
+    println!("arrived at {:.2?}, {aside:.2} m aside on the way", place(&w, &c));
+    assert!(place(&w, &c).x > -1.8 && aside < 0.6);
+}
+
 #[test]
 fn mud_is_slow_and_costly() {
     let mut watts = Vec::new();
@@ -179,4 +222,30 @@ fn boat_speed_and_drift() {
     let v = w.body(b.body).vel;
     println!("adrift in 1.5 m/s: {:.2} m/s", v.y);
     assert!((v.y - 1.5).abs() < 0.15);
+}
+
+#[test]
+fn a_boat_works_itself_off_a_roof_just_awash() {
+    let (mut w, water) = pool(3.0, Vec2::ZERO);
+    let air = calm();
+    let half = Vec3::new(1.7, 0.75, 1.0);
+    w.fix(Fixed { hull: Arc::new(Hull::cuboid(half)), pose: Pose::at(Vec3::new(0.0, 0.3, -0.04 - half.z)), material: Surface::Metal.material(), layer: layer::SCENERY, tag: 0 });
+    let mut b = Boat::new(&mut w, Pose::new(Vec3::Z * 0.35, Quat::from_rotation_z(2.0)));
+    let mut helm = Helm::default();
+    helm.follow(vec![Vec2::new(18.0, 0.0)], 2.5);
+    let mut arrived = None;
+    for i in 0..(90.0 / DT) as usize {
+        let (f, vel, spin) = (w.body(b.body).frame(), w.body(b.body).vel, w.body(b.body).spin.z);
+        helm.boat(&mut b, &w, &Nav { pos: f.p, vel, q: f.q, fix: Fix::Rtk, height: 0.0, touching: true }, spin, Vec2::ZERO, DT);
+        if helm.stuck() {
+            // An operator who asks for a new way at once must not keep it from freeing itself.
+            helm.follow(vec![Vec2::new(18.0, 0.0)], 2.5);
+        }
+        sail(&mut w, &mut b, &water, &air, DT);
+        if (f.p.truncate() - Vec2::new(18.0, 0.0)).length() < 1.5 {
+            arrived.get_or_insert(i as f64 * DT);
+        }
+    }
+    println!("free and there after {arrived:?} s");
+    assert!(arrived.is_some());
 }

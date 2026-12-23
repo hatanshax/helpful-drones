@@ -73,7 +73,8 @@ fn shake(s: &mut Sim) {
 fn strike(s: &mut Sim, debris: &[Prop]) {
     let shaky = |p: Vec2, grow: f64| s.site.buildings.iter().any(|b| b.ruin.is_some() && b.covers(p, grow)) || debris.iter().any(|d| (d.at - p).length() < 2.5);
     let caught: Vec<usize> = (0..s.crews.len()).filter(|k| !matches!(s.crews[*k].work, Work::Hurt) && shaky(s.crews[*k].at.truncate(), 2.0)).collect();
-    let buried: Vec<usize> = (0..s.people.len()).filter(|i| s.people[*i].stage < Stage::Safe && s.people[*i].spec.building.is_some() && shaky(s.people[*i].at.truncate(), 0.0)).collect();
+    let buried: Vec<usize> =
+        (0..s.people.len()).filter(|i| s.people[*i].stage < Stage::Safe && s.people[*i].spec.building.is_some() && shaky(s.people[*i].at.truncate(), 0.0)).collect();
     for k in caught {
         if let Work::Freeing { person, .. } | Work::Carrying { person } = s.crews[k].work {
             s.people[person].crew = None;
@@ -92,7 +93,8 @@ fn strike(s: &mut Sim, debris: &[Prop]) {
     s.debris.extend(debris.iter().cloned());
     s.scenery += 1;
     // What was surveyed near damaged buildings no longer counts.
-    let spots: Vec<(Vec2, f64)> = s.site.buildings.iter().filter(|b| b.ruin.is_some()).map(|b| (b.spec.at, b.spec.size.length() * 0.5 + 3.0)).chain(debris.iter().map(|d| (d.at, 6.0))).collect();
+    let spots: Vec<(Vec2, f64)> =
+        s.site.buildings.iter().filter(|b| b.ruin.is_some()).map(|b| (b.spec.at, b.spec.size.length() * 0.5 + 3.0)).chain(debris.iter().map(|d| (d.at, 6.0))).collect();
     for (at, r) in spots {
         s.twin.forget(at, r);
     }

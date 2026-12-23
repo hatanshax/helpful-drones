@@ -20,45 +20,135 @@ pub enum Mark {
 #[serde(tag = "what", rename_all = "snake_case")]
 pub enum Fact {
     Started,
-    Checked { unit: String },
-    TookOff { unit: String, checked: bool },
-    Landed { unit: String, charge: f64 },
-    Harmed { unit: String, harm: Harm },
-    PropellerLost { unit: String },
-    LinkLost { unit: String },
-    LinkBack { unit: String },
-    Returning { unit: String, why: Why },
+    Checked {
+        unit: String,
+    },
+    TookOff {
+        unit: String,
+        checked: bool,
+    },
+    Landed {
+        unit: String,
+        charge: f64,
+    },
+    Harmed {
+        unit: String,
+        harm: Harm,
+    },
+    PropellerLost {
+        unit: String,
+    },
+    LinkLost {
+        unit: String,
+    },
+    LinkBack {
+        unit: String,
+    },
+    Returning {
+        unit: String,
+        why: Why,
+    },
     /// `error` is the distance to the nearest person, for a report of a person.
-    Marked { report: usize, mark: Mark, hit: bool, error: Option<f64> },
-    Progress { person: String, stage: Stage },
-    Spoke { person: String, line: Text },
-    Heard { unit: String },
-    Supplied { person: String, item: Item },
-    Triaged { person: String, tag: Tag, right: bool },
-    Sent { crew: String, report: usize },
-    NothingThere { crew: String, report: usize },
-    Freed { person: String },
-    HandedOver { person: String, vitality: f64 },
-    Faded { person: String },
-    ShakeWarning { seconds: f64 },
+    Marked {
+        report: usize,
+        mark: Mark,
+        hit: bool,
+        error: Option<f64>,
+    },
+    Progress {
+        person: String,
+        stage: Stage,
+    },
+    Spoke {
+        person: String,
+        line: Text,
+    },
+    Heard {
+        unit: String,
+    },
+    Supplied {
+        person: String,
+        item: Item,
+    },
+    Triaged {
+        person: String,
+        tag: Tag,
+        right: bool,
+    },
+    Sent {
+        crew: String,
+        report: usize,
+    },
+    NothingThere {
+        crew: String,
+        report: usize,
+    },
+    Freed {
+        person: String,
+    },
+    HandedOver {
+        person: String,
+        vitality: f64,
+    },
+    Faded {
+        person: String,
+    },
+    ShakeWarning {
+        seconds: f64,
+    },
     Shaken,
-    CrewHurt { crew: String },
-    HelicopterDue { seconds: f64 },
+    CrewHurt {
+        crew: String,
+    },
+    HelicopterDue {
+        seconds: f64,
+    },
     HelicopterGone,
-    Conflict { unit: String },
-    Downwash { unit: String, person: String },
-    JetNear { unit: String, person: String },
-    Bumped { unit: String, person: String },
-    Gas { unit: String },
-    GasIgnored { crew: String },
-    ValveShut { crew: String },
-    Searched { sector: usize },
-    Quiet { seconds: f64 },
+    Conflict {
+        unit: String,
+    },
+    Downwash {
+        unit: String,
+        person: String,
+    },
+    JetNear {
+        unit: String,
+        person: String,
+    },
+    Bumped {
+        unit: String,
+        person: String,
+    },
+    Gas {
+        unit: String,
+    },
+    GasIgnored {
+        crew: String,
+    },
+    ValveShut {
+        crew: String,
+    },
+    Searched {
+        sector: usize,
+    },
+    Quiet {
+        seconds: f64,
+    },
     FireOut,
-    Docked { fault: Fault, points: f64 },
-    Judged { verdict: Verdict, marks: f64 },
-    Note { text: Text },
-    Over { done: bool },
+    Docked {
+        fault: Fault,
+        points: f64,
+    },
+    Judged {
+        verdict: Verdict,
+        marks: f64,
+    },
+    Note {
+        text: Text,
+    },
+    Over {
+        done: bool,
+    },
 }
 
 #[derive(Clone, Debug, Serialize)]

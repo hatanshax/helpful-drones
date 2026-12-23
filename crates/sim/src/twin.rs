@@ -53,8 +53,9 @@ pub struct Twin {
     pub ny: usize,
     truth: Vec<Truth>,
     before: Vec<f32>,
-    /// The old map: cells a building covers, neighbours a fence cuts off (a bit each), and metres to the nearest fence.
-    built: Vec<bool>,
+    /// The old map: how high the building over a cell reached, if there was one, neighbours a fence cuts off (a bit each),
+    /// and metres to the nearest fence.
+    roof: Vec<Option<f32>>,
     fenced: Vec<u8>,
     berth: Vec<f32>,
     /// When each cell was last seen, or negative.
@@ -66,14 +67,32 @@ pub struct Twin {
 }
 
 impl Twin {
-    /// `built` tells where buildings stood before the disaster, `fences` lists stretches of wall and fence.
-    pub fn new(world: &World, before: &Terrain, built: impl Fn(Vec2) -> bool, fences: impl Iterator<Item = [Vec2; 2]>) -> Self {
+    /// `roof` tells where buildings stood before the disaster and up to what height, `fences` lists stretches of wall
+    /// and fence.
+    pub fn new(world: &World, before: &Terrain, roof: impl Fn(Vec2) -> Option<f64>, fences: impl Iterator<Item = [Vec2; 2]>) -> Self {
         let size = (before.nx - 1) as f64 * before.cell;
         let nx = (size / CELL) as usize;
         let ny = ((before.ny - 1) as f64 * before.cell / CELL) as usize;
-        let mut twin = Self { origin: before.origin, nx, ny, truth: vec![Truth::default(); nx * ny], before: Vec::new(), built: Vec::new(), fenced: vec![0; nx * ny], berth: vec![9.0; nx * ny], seen: vec![-1.0; nx * ny], searched: vec![0.0; nx * ny], version: 1 };
-        twin.before = (0..nx * ny).map(|i| { let c = twin.centre(i); before.height(c.x, c.y) as f32 }).collect();
-        twin.built = (0..nx * ny).map(|i| built(twin.centre(i))).collect();
+        let mut twin = Self {
+            origin: before.origin,
+            nx,
+            ny,
+            truth: vec![Truth::default(); nx * ny],
+            before: Vec::new(),
+            roof: Vec::new(),
+            fenced: vec![0; nx * ny],
+            berth: vec![9.0; nx * ny],
+            seen: vec![-1.0; nx * ny],
+            searched: vec![0.0; nx * ny],
+            version: 1,
+        };
+        twin.before = (0..nx * ny)
+            .map(|i| {
+                let c = twin.centre(i);
+                before.height(c.x, c.y) as f32
+            })
+            .collect();
+        twin.roof = (0..nx * ny).map(|i| roof(twin.centre(i)).map(|z| z as f32)).collect();
         fences.for_each(|f| twin.fence(f));
         twin.refresh(world, None);
         twin
@@ -92,10 +111,13 @@ impl Twin {
     fn fence(&mut self, [p, q]: [Vec2; 2]) {
         let side = |a: Vec2, b: Vec2, c: Vec2| (b - a).perp_dot(c - a);
         let steps = ((q - p).length() / CELL).ceil().max(1.0) as usize;
-        let mut near: Vec<usize> = (0..=steps).flat_map(|s| {
-            let m = p.lerp(q, s as f64 / steps as f64);
-            (0..25).map(move |k| m + Vec2::new((k % 5) as f64 - 2.0, (k / 5) as f64 - 2.0) * CELL)
-        }).filter_map(|m| self.index(m)).collect();
+        let mut near: Vec<usize> = (0..=steps)
+            .flat_map(|s| {
+                let m = p.lerp(q, s as f64 / steps as f64);
+                (0..25).map(move |k| m + Vec2::new((k % 5) as f64 - 2.0, (k / 5) as f64 - 2.0) * CELL)
+            })
+            .filter_map(|m| self.index(m))
+            .collect();
         near.sort_unstable();
         near.dedup();
         for i in near {
@@ -296,7 +318,13 @@ impl Twin {
             let level = self.index(p).map(|i| self.truth[i].floor);
             let stepped = matches!((last, level), (Some(a), Some(b)) if (a - b).abs() > 0.32);
             last = level;
-            let here = if foot == 0 { Way::Blocked } else if car < 2 || stepped { Way::Foot } else { Way::Open };
+            let here = if foot == 0 {
+                Way::Blocked
+            } else if car < 2 || stepped {
+                Way::Foot
+            } else {
+                Way::Open
+            };
             worst = match (worst, here) {
                 (Way::Blocked, _) | (_, Way::Blocked) => Way::Blocked,
                 (Way::Foot, _) | (_, Way::Foot) => Way::Foot,
@@ -323,7 +351,7 @@ impl Twin {
                     return None;
                 }
                 // Through what the old map calls a house or a fence only as a last resort: it may have fallen.
-                let shut = self.built[j] || self.fenced[i] & (1 << k) != 0;
+                let shut = self.roof[j].is_some() || self.fenced[i] & (1 << k) != 0;
                 let effort = if unseen { if shut { 14.0 } else { 1.6 } } else { self.truth[j].effort as f64 };
                 let climb = (self.truth[j].floor - self.truth[i].floor).abs() as f64;
                 Some(effort * (1.0 + climb * 1.5 + deep * 2.0 + risk * 4.0))
@@ -336,28 +364,47 @@ impl Twin {
         Err(self.search(start, to, reach, step(true)).and_then(|p| p.into_iter().find(|i| self.seen[*i] < 0.0)).map(|i| self.centre(i)))
     }
 
-    /// A way for a small tracked robot. Where nobody has looked yet it trusts the old map.
-    pub fn drive(&self, from: Vec2, to: Vec2, near: Option<f64>, water: Option<&Water>, danger: impl Fn(Vec2) -> f64) -> Option<Vec<Vec2>> {
+    /// A way for a small tracked robot. Where nobody has looked yet it trusts the old map. Ground reported as
+    /// `blocked` is only crossed when there is no other way at all, for then the report has locked the robot in.
+    pub fn drive(&self, from: Vec2, to: Vec2, near: Option<f64>, water: Option<&Water>, blocked: impl Fn(Vec2) -> bool) -> Option<Vec<Vec2>> {
         let step = |i: usize, j: usize, k: usize| {
             let c = self.centre(j);
-            if water.and_then(|w| w.at(c)).is_some_and(|h| h.depth > 0.25) || danger(c) >= 1.0 || self.berth[j] < 0.5 || self.cuts_corner(i, k) {
+            if water.and_then(|w| w.at(c)).is_some_and(|h| h.depth > 0.25) || self.berth[j] < 0.5 || self.cuts_corner(i, k) {
                 return None;
             }
+            // Room between the tracks and the nearest wall is worth a small detour.
+            let toll = (1.0 + 0.4 * (1.5 - self.berth[j] as f64).max(0.0)) * if blocked(c) { 40.0 } else { 1.0 };
             // Tracks take a kerb, not a heap of debris that a person would climb over.
             let rough = |j: usize| Some(self.truth[j].effort as f64).filter(|e| (1.0..2.2).contains(e)).map(|e| 1.0 + 2.5 * (e - 1.0));
             match (self.seen[j] >= 0.0, self.seen[i] >= 0.0) {
                 (true, true) => rough(j).filter(|_| self.truth[i].rolls & (1 << k) != 0),
                 (true, false) => rough(j).filter(|_| self.fenced[i] & (1 << k) == 0),
-                _ => (!self.built[j] && self.fenced[i] & (1 << k) == 0).then_some(1.15),
+                _ => (self.roof[j].is_none() && self.fenced[i] & (1 << k) == 0).then_some(1.15),
             }
+            .map(|effort| effort * toll)
         };
         self.lead(self.nearest_free(from)?, to, near, step)
+    }
+
+    /// Height below which something may stand along a straight line, with room to either side: whatever has been seen, or
+    /// stood there on the old map, and trees and wires anywhere.
+    pub fn skyline(&self, from: Vec2, to: Vec2) -> f64 {
+        const TREES: f64 = 12.0;
+        let steps = ((to - from).length() / CELL).ceil().max(1.0) as usize;
+        let beside = (to - from).normalize_or(Vec2::X).perp() * 2.0 * CELL;
+        let known = |p: Vec2| {
+            let i = self.index(p)?;
+            let floor = self.before[i];
+            let stands = if self.seen[i] >= 0.0 { self.truth[i].top } else { self.roof[i].unwrap_or(floor) };
+            Some((floor as f64 + TREES).max(stands as f64))
+        };
+        (0..=steps).flat_map(|k| [-1.0, 0.0, 1.0].map(|s| from.lerp(to, k as f64 / steps as f64) + beside * s)).filter_map(known).fold(f64::NEG_INFINITY, f64::max)
     }
 
     /// A way for a small boat: deep water between the walls, and out of the strongest current.
     pub fn sail(&self, from: Vec2, to: Vec2, near: Option<f64>, water: &Water) -> Option<Vec<Vec2>> {
         let open = |j: usize| {
-            let h = water.at(self.centre(j)).filter(|h| h.depth > 0.5 && !self.built[j])?;
+            let h = water.at(self.centre(j)).filter(|h| h.depth > 0.5 && self.roof[j].is_none())?;
             let t = self.truth[j];
             (self.seen[j] < 0.0 || t.top - t.floor < 0.3 || (t.top as f64) < h.level - 0.4).then_some(h)
         };
@@ -371,7 +418,9 @@ impl Twin {
             let headway = h.flow.dot(way) + left.max(0.0).sqrt();
             (left > 0.0 && headway > 0.5).then(|| (CRUISE / headway).max(1.0) + 0.12 * tight as f64 + 0.25 * (h.flow.length() / 1.3).powi(2))
         };
-        let start = (0..self.truth.len()).filter(|i| (self.centre(*i) - from).length() < 7.0 && open(*i).is_some()).min_by(|a, b| (self.centre(*a) - from).length().total_cmp(&(self.centre(*b) - from).length()))?;
+        let start = (0..self.truth.len())
+            .filter(|i| (self.centre(*i) - from).length() < 7.0 && open(*i).is_some())
+            .min_by(|a, b| (self.centre(*a) - from).length().total_cmp(&(self.centre(*b) - from).length()))?;
         let mut way = self.lead(start, to, near, step)?;
         if near.is_none() && way.last().is_none_or(|p| (*p - to).length() > 0.5) {
             // The last metres, to a roof edge or a car, are the coxswain's to judge.
@@ -381,7 +430,7 @@ impl Twin {
     }
 
     fn cuts_corner(&self, i: usize, k: usize) -> bool {
-        k % 2 == 1 && [k - 1, (k + 1) % 8].iter().any(|s| self.beside(i, *s).is_none_or(|n| self.built[n]))
+        k % 2 == 1 && [k - 1, (k + 1) % 8].iter().any(|s| self.beside(i, *s).is_none_or(|n| self.roof[n].is_some()))
     }
 
     /// As close to a place as a vehicle gets, along as few corners as possible.
@@ -466,7 +515,9 @@ impl Twin {
         if self.truth[at].effort > 0.0 {
             return Some(at);
         }
-        (0..self.truth.len()).filter(|i| self.truth[*i].effort > 0.0 && (self.centre(*i) - p).length() < 9.0).min_by(|a, b| (self.centre(*a) - p).length().total_cmp(&(self.centre(*b) - p).length()))
+        (0..self.truth.len())
+            .filter(|i| self.truth[*i].effort > 0.0 && (self.centre(*i) - p).length() < 9.0)
+            .min_by(|a, b| (self.centre(*a) - p).length().total_cmp(&(self.centre(*b) - p).length()))
     }
 
     /// Per cell for the map: seen (0 or 255), change (128 is none, 25 per metre), passability, water depth.

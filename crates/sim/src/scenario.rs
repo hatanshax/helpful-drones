@@ -19,6 +19,9 @@ pub struct Scenario {
     pub title: Text,
     #[serde(default)]
     pub brief: Vec<Text>,
+    /// How much it asks of the operator; lessons come before missions.
+    #[serde(default)]
+    pub level: u8,
     #[serde(default)]
     pub seed: u64,
     #[serde(default)]

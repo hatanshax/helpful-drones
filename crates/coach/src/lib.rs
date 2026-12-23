@@ -20,6 +20,8 @@ pub struct Coach {
     seen: Option<Board>,
     /// Per vehicle: the last step taken, about whom, and when.
     last: Vec<Option<(Step, Option<String>, f64)>>,
+    /// Per vehicle: what it is about right now, even when that takes no order.
+    pub advice: Vec<Option<Advice>>,
     next: f64,
     /// What it did and which orders were refused, with the reason, for whoever wants to learn from it.
     pub notes: Vec<(f64, String)>,
@@ -30,7 +32,7 @@ const AGAIN: f64 = 4.0;
 
 impl Default for Coach {
     fn default() -> Self {
-        Self { post: Post::new(0.0), guide: Guide::default(), seen: None, last: Vec::new(), next: 0.0, notes: Vec::new() }
+        Self { post: Post::new(0.0), guide: Guide::default(), seen: None, last: Vec::new(), advice: Vec::new(), next: 0.0, notes: Vec::new() }
     }
 }
 
@@ -44,8 +46,9 @@ impl Coach {
         self.last.resize(board.units.len(), None);
         let mut out = Vec::new();
         self.post.act(board, &mut out);
+        self.advice = (0..board.units.len()).map(|k| self.guide.next(board, k, true)).collect();
         for (k, last) in self.last.iter_mut().enumerate() {
-            let Some(a) = self.guide.next(board, k, true).filter(|a| !a.orders.is_empty()) else { continue };
+            let Some(a) = self.advice[k].clone().filter(|a| !a.orders.is_empty()) else { continue };
             if last.as_ref().is_some_and(|(step, person, t)| *step == a.step && *person == a.person && board.time - t < AGAIN) {
                 continue;
             }

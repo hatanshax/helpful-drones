@@ -16,6 +16,7 @@ use hd_sim::{Refusal, Scenario, Sim, layer};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
+use std::time::Duration;
 
 /// Pictures of the surroundings, made on the simulation thread when something changed.
 #[derive(Default)]
@@ -37,6 +38,8 @@ struct Seen {
     debris: usize,
 }
 
+/// Longest wait for an answer the player is waiting for, too.
+const PROMPT: Duration = Duration::from_millis(250);
 /// Seconds the player has to sort people before the command post does it.
 const PATIENCE: f64 = 25.0;
 
@@ -271,11 +274,23 @@ impl Simulation {
         self.free
     }
 
-    /// Runs ahead without drawing, together with whoever is at the controls.
+    /// What a line of sight meets first: `at`, and whether it is `water`. Empty if it meets nothing.
     #[func]
-    fn skip(&self, seconds: f64) {
-        if let Some(h) = &self.host {
-            let _ = h.skip(seconds).recv();
+    fn pick(&self, from: Vector3, to: Vector3) -> VarDictionary {
+        let Some(host) = &self.host else { return VarDictionary::new() };
+        let (a, way) = (place(from), place(to) - place(from));
+        let far = way.length().max(1e-6);
+        let answer = host.with(move |s| s.meets(a, way / far, far)).recv_timeout(PROMPT);
+        answer.ok().flatten().map_or_else(VarDictionary::new, |(at, water)| vdict! { "at" => point(at), "water" => water })
+    }
+
+    /// Runs ahead without drawing, together with whoever is at the controls. Without `wait` the board tells when it is there.
+    #[func]
+    fn skip(&self, seconds: f64, wait: bool) {
+        if let Some(done) = self.host.as_ref().map(|h| h.skip(seconds))
+            && wait
+        {
+            let _ = done.recv();
         }
     }
 }
@@ -339,7 +354,8 @@ fn batches(list: &[Batch]) -> VarArray {
         .map(|b| {
             let (lo, hi) = (point(b.lo), point(b.hi));
             let (min, max) = (Vector3::new(lo.x, lo.y, hi.z), Vector3::new(hi.x, hi.y, lo.z));
-            vdict! { "name" => b.name.as_str(), "count" => (b.data.len() / STRIDE) as i64, "data" => &PackedFloat32Array::from(&b.data[..]), "bounds" => Aabb::new(min, max - min) }.to_variant()
+            vdict! { "name" => b.name.as_str(), "count" => (b.data.len() / STRIDE) as i64, "data" => &PackedFloat32Array::from(&b.data[..]), "bounds" => Aabb::new(min, max - min) }
+                .to_variant()
         })
         .collect()
 }

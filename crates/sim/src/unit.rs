@@ -1,7 +1,8 @@
 //! One unmanned vehicle on the job: airframe, sensors, link, cargo and the failsafes tying them together.
 
 use crate::env::radio::{self, Band};
-use crate::env::{Air, Smoke, Water, sound};
+use crate::env::sound::{self, Cry, Noise};
+use crate::env::{Air, Smoke, Water};
 use crate::sense::camera::{Target, Watch};
 use crate::sense::{Eye, Gnss};
 use crate::site::Text;
@@ -152,6 +153,8 @@ pub struct Unit {
     overruled: bool,
     pub hearing: Option<Hearing>,
     pub noise: f64,
+    /// How far off it would feel a faint knock in the rubble right now, m.
+    pub earshot: f64,
     /// Inside the electronics bay, C.
     pub warmth: f64,
     pub harm: Option<Harm>,
@@ -185,8 +188,12 @@ impl Unit {
         };
         let frame = crate::site::parts::yawed(at + Vec3::Z * (stance + 0.01), yaw);
         let (craft, eye) = match model {
-            Model::Hexa => (Craft::Air(Box::new(Rotorcraft::new(world, Airframe::hexa(), frame))), Eye::new(Vec3::new(0.24, 0.0, -0.16), true, (deg(3.2), deg(55.0)), (deg(-90.0), deg(25.0)))),
-            Model::Quad => (Craft::Air(Box::new(Rotorcraft::new(world, Airframe::quad(), frame))), Eye::new(Vec3::new(0.20, 0.0, -0.13), true, (deg(2.4), deg(55.0)), (deg(-90.0), deg(30.0)))),
+            Model::Hexa => {
+                (Craft::Air(Box::new(Rotorcraft::new(world, Airframe::hexa(), frame))), Eye::new(Vec3::new(0.24, 0.0, -0.16), true, (deg(3.2), deg(55.0)), (deg(-90.0), deg(25.0))))
+            }
+            Model::Quad => {
+                (Craft::Air(Box::new(Rotorcraft::new(world, Airframe::quad(), frame))), Eye::new(Vec3::new(0.20, 0.0, -0.13), true, (deg(2.4), deg(55.0)), (deg(-90.0), deg(30.0))))
+            }
             Model::Crawler => (Craft::Ground(Box::new(Crawler::new(world, frame))), Eye::new(Vec3::new(0.16, 0.0, 0.24), false, (deg(12.0), deg(68.0)), (deg(-60.0), deg(70.0)))),
             Model::Boat => (Craft::Sea(Box::new(Boat::new(world, frame))), Eye::new(Vec3::new(0.10, 0.0, 0.95), true, (deg(6.0), deg(60.0)), (deg(-50.0), deg(30.0)))),
         };
@@ -220,6 +227,7 @@ impl Unit {
             overruled: false,
             hearing: None,
             noise: 0.0,
+            earshot: 0.0,
             warmth: 25.0,
             harm: None,
             knock: 0.0,
@@ -570,24 +578,25 @@ impl Unit {
         }
     }
 
-    /// The loudest human sound above the noise, if any stands out. `calls` holds who, where, how loud and whether it is
-    /// knocking, which a robot standing still also picks up through the ground.
-    pub fn hark(&mut self, world: &World, calls: &[(usize, Vec3, f64, bool)], noises: &[(BodyId, Vec3, f64)], ambient: f64) {
+    /// The loudest human sound above the noise, if any stands out. A robot standing still also feels knocking through
+    /// the ground.
+    pub fn hark(&mut self, world: &World, cries: &[Cry], noises: &[Noise], ambient: f64) {
         let at = self.frame(world).p + Vec3::Z * 0.25;
-        let me = self.body();
-        let others = noises.iter().filter(|n| n.0 != me).map(|n| sound::heard(world, n.1, n.2, at));
-        self.noise = sound::sum(others.chain([ambient, self.loudness().1]));
+        let me = Some(self.body());
+        let others = || noises.iter().filter(|n| n.from != me);
+        self.noise = sound::sum(others().map(|n| sound::heard(world, n.at, n.level, at)).chain([ambient, self.loudness().1]));
         // Machines nearby shake the ground as well, this one most of all.
         let still = matches!(self.craft, Craft::Ground(_)) && self.loudness().1 < 40.0;
-        let tremor = if still { sound::sum(noises.iter().filter(|n| n.0 != me).map(|n| sound::felt(n.1, n.2, at)).chain([34.0])) } else { f64::INFINITY };
-        self.hearing = calls
+        let tremor = if still { sound::sum(others().map(|n| sound::shaken(n, at)).chain([sound::REST])) } else { f64::INFINITY };
+        self.earshot = sound::earshot(tremor);
+        self.hearing = cries
             .iter()
-            .map(|(i, p, level, knock)| (*i, *p, (sound::heard(world, *p, *level, at) - self.noise).max(if *knock { sound::felt(*p, *level, at) - tremor } else { 0.0 })))
-            .filter(|c| c.2 > 0.0)
-            .max_by(|a, b| a.2.total_cmp(&b.2))
-            .map(|(i, p, margin)| {
-                let d = p - at;
-                Hearing { margin, bearing: d.y.atan2(d.x), person: Some(i) }
+            .map(|c| (c, (sound::heard(world, c.at, c.level, at) - self.noise).max(if c.knock { sound::felt(c.at, c.level, at) - tremor } else { 0.0 })))
+            .filter(|c| c.1 > 0.0)
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(c, margin)| {
+                let d = c.at - at;
+                Hearing { margin, bearing: d.y.atan2(d.x), person: Some(c.who) }
             });
     }
 

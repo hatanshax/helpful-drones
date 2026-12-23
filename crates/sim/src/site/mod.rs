@@ -44,6 +44,14 @@ impl Standing {
         let h = self.spec.size * 0.5;
         [Vec2::new(-h.x, -h.y), Vec2::new(h.x, -h.y), Vec2::new(h.x, h.y), Vec2::new(-h.x, h.y)].map(|c| self.frame.point(c.extend(0.0)).truncate())
     }
+    /// How high it reached before anything happened to it.
+    pub fn top(&self) -> f64 {
+        let rise = |p: &Part| {
+            let up = p.pose.q.inverse() * Vec3::Z;
+            p.pose.p.z + up.abs().dot(p.half)
+        };
+        self.frame.p.z + self.parts.iter().map(rise).fold(0.0, f64::max)
+    }
     pub fn covers(&self, p: Vec2, grow: f64) -> bool {
         let l = self.frame.inv_point(p.extend(self.frame.p.z));
         l.x.abs() < self.spec.size.x * 0.5 + grow && l.y.abs() < self.spec.size.y * 0.5 + grow

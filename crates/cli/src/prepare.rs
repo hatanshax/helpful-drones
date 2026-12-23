@@ -1,9 +1,9 @@
 //! Works out the slow parts of a scenario and stores them in the site bundle.
 
 use hd_sim::Scenario;
+use hd_sim::physics::World;
 use hd_sim::sim::{Prepared, blaze, flood, write_state};
 use hd_sim::site::{Fault, Site, collapse};
-use hd_sim::physics::World;
 use rayon::prelude::*;
 use std::path::Path;
 use std::time::Instant;

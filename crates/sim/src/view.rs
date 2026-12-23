@@ -3,8 +3,8 @@
 //! Positions are as measured by the vehicles. The same structure feeds the game, the network API and Python.
 
 use crate::exam::{Fault, Verdict};
-use crate::log::{Entry, Mark, Score, score};
-use crate::log::Fate;
+use crate::log::{Entry, Fate, Mark, Score, score};
+use crate::ops::LISTEN;
 use crate::people::{Stage, Tag, Work};
 use crate::scenario::Posture;
 use crate::sense::camera::Sighting;
@@ -15,9 +15,6 @@ use crate::vehicle::{Course, Fix, Mode};
 use hd_physics::{Vec2, Vec3, wrap};
 use serde::Serialize;
 use std::f64::consts::FRAC_PI_2;
-
-/// Seconds of silence beside a ruin after which nobody can be said to have been overheard.
-const LISTEN: f64 = 10.0;
 
 /// Compass bearing in degrees of an ENU angle.
 pub fn compass(yaw: f64) -> f64 {
@@ -79,6 +76,8 @@ pub struct UnitView {
     pub sightings: Vec<Sighting>,
     pub noise: f64,
     pub hearing: Option<Hearing>,
+    /// How far off a robot standing still would feel a faint knock in the rubble right now, m.
+    pub earshot: f64,
     pub gas: f64,
     pub warmth: f64,
     pub harm: Option<Harm>,
@@ -114,6 +113,8 @@ pub struct ReportView {
     pub at: Vec3,
     pub time: f64,
     pub person: Option<String>,
+    /// It is a gas leak: detectors or noses say so.
+    pub gas: bool,
     /// The crew dealing with it.
     pub crew: Option<String>,
 }
@@ -243,21 +244,40 @@ impl Board {
             base: s.scenario.base,
             landings: s.scenario.landings.clone(),
             units: (0..s.units.len()).map(|k| unit(s, k)).collect(),
-            reports: s.reports.iter().filter(|r| !r.gone).map(|r| ReportView { id: r.id, mark: r.mark, at: r.at, time: r.time, person: r.person.map(|i| s.people[i].spec.id.clone()), crew: handling(s, r.id) }).collect(),
+            reports: s
+                .reports
+                .iter()
+                .filter(|r| !r.gone)
+                .map(|r| ReportView { id: r.id, mark: r.mark, at: r.at, time: r.time, person: r.person.map(|i| s.people[i].spec.id.clone()), gas: r.gas, crew: handling(s, r.id) })
+                .collect(),
             people: (0..s.people.len()).filter(|i| s.people[*i].stage >= Stage::Located).map(|i| person(s, i)).collect(),
             crews: s
                 .crews
                 .iter()
-                .map(|c| CrewView { id: c.id.clone(), name: c.name.clone(), at: c.at.truncate(), masked: c.masked, free: c.free(), work: c.work, path: c.path.iter().copied().collect() })
+                .map(|c| CrewView {
+                    id: c.id.clone(),
+                    name: c.name.clone(),
+                    at: c.at.truncate(),
+                    masked: c.masked,
+                    free: c.free(),
+                    work: c.work,
+                    path: c.path.iter().copied().collect(),
+                })
                 .collect(),
-            sectors: s.scenario.sectors.iter().zip(s.ops.coverage.iter().zip(&s.ops.gaps)).map(|(k, (seen, gap))| SectorView { name: k.name.clone(), outline: k.outline.clone(), seen: *seen, gap: *gap }).collect(),
+            sectors: s
+                .scenario
+                .sectors
+                .iter()
+                .zip(s.ops.coverage.iter().zip(&s.ops.gaps))
+                .map(|(k, (seen, gap))| SectorView { name: k.name.clone(), outline: k.outline.clone(), seen: *seen, gap: *gap })
+                .collect(),
             ruins: s
                 .site
                 .buildings
                 .iter()
                 .zip(&s.ops.listened)
                 .filter(|(b, _)| b.ruin.is_some() && s.twin.known(b.spec.at))
-                .map(|(b, t)| RuinView { id: b.spec.id.clone(), at: b.spec.at, listened: *t > LISTEN })
+                .map(|(b, t)| RuinView { id: b.spec.id.clone(), at: b.spec.at, listened: *t >= LISTEN })
                 .collect(),
             calls: s
                 .ops
@@ -348,6 +368,7 @@ fn unit(s: &Sim, k: usize) -> UnitView {
         sightings: u.watch.sightings.clone(),
         noise: u.noise,
         hearing: u.hearing,
+        earshot: u.earshot,
         gas: u.gas,
         warmth: u.warmth,
         harm: u.harm,

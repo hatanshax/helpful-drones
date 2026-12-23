@@ -5,6 +5,7 @@
     { "ja": "道路は沈み、有人のボートは流れと漂流物で近づけない。空から探し、無人艇で迎えに行く。", "en": "Roads are gone and crewed boats cannot get past the current and debris. Search from the air, then send the boat." },
     { "ja": "水の中の人は低体温で長くはもたない。浮き輪を先に。", "en": "People in the water have little time. Get a lifebuoy to them first." }
   ],
+  "level": 11,
   "seed": 21,
   "weather": { "wind": 6.0, "gust": 10.5, "from": 160, "rain": 12, "celsius": 13, "visibility": 3600, "hour": 6.6, "sky": "overcast" },
   "flood": { "discharge": 1700, "tide": 0.9, "lead": 1000, "breach": { "from": [-94, -46], "to": [-68, -2], "sill": 3.1, "start": 240, "duration": 120 } },

@@ -35,7 +35,9 @@ fn scatter(s: &Sim, b: &Standing) -> Vec<Piece> {
             let r = &mut rng;
             let (skin, half, tint) = match (r.unit() * 100.0) as u32 {
                 0..34 => (b.spec.skin, Vec3::new(r.range(0.05, 0.14), r.range(0.04, 0.12), 0.010), grey(r, 0.8, 1.15)),
-                34..60 => (if r.chance(0.6) { Skin::Timber } else { Skin::Planks }, Vec3::new(r.range(0.15, 0.95), r.range(0.012, 0.045), r.range(0.008, 0.025)), grey(r, 0.7, 1.2)),
+                34..60 => {
+                    (if r.chance(0.6) { Skin::Timber } else { Skin::Planks }, Vec3::new(r.range(0.15, 0.95), r.range(0.012, 0.045), r.range(0.008, 0.025)), grey(r, 0.7, 1.2))
+                }
                 60..74 => (if r.chance(0.5) { Skin::Board } else { Skin::Plywood }, Vec3::new(r.range(0.10, 0.42), r.range(0.08, 0.30), 0.006), grey(r, 0.75, 1.0)),
                 74..95 => (b.spec.wall, Vec3::new(r.range(0.03, 0.13), r.range(0.03, 0.10), r.range(0.015, 0.05)), grey(r, 0.75, 1.0)),
                 95..98 => (Skin::Fabric, Vec3::new(r.range(0.10, 0.35), r.range(0.08, 0.3), 0.02), PLAIN),

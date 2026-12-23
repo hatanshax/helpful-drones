@@ -32,6 +32,8 @@ pub struct Report {
     pub time: f64,
     /// Whom it turned out to be about.
     pub person: Option<usize>,
+    /// A detector or a nose has found gas around it.
+    pub gas: bool,
     pub gone: bool,
 }
 
@@ -169,6 +171,28 @@ impl Sim {
         Self::build(sites, Scenario::read(sites, name)?)
     }
 
+    /// Where a line of sight ends: on something solid, or before that on water (true).
+    pub fn meets(&self, from: Vec3, way: Vec3, far: f64) -> Option<(Vec3, bool)> {
+        let hit = self.world.ray(from, way, far, layer::SOLID, None).map(|h| h.distance);
+        let far = hit.unwrap_or(far);
+        let below = |d: f64| {
+            let p = from + way * d;
+            self.water.as_ref().and_then(|w| w.at(p.truncate())).is_some_and(|h| h.depth > 0.05 && h.level > p.z)
+        };
+        // Water is level enough to be found by strides, then by halves.
+        let stride = 2.0;
+        let wet = (1..=(far / stride) as usize + 1).map(|i| (i as f64 * stride).min(far)).find(|d| below(*d));
+        if let Some(d) = wet.filter(|_| !below(0.0)) {
+            let (mut above, mut under) = ((d - stride).max(0.0), d);
+            for _ in 0..12 {
+                let mid = (above + under) * 0.5;
+                if below(mid) { under = mid } else { above = mid }
+            }
+            return Some((from + way * under, true));
+        }
+        hit.map(|d| (from + way * d, false))
+    }
+
     pub fn build(sites: &Path, scenario: Scenario) -> Result<Self, Fault> {
         let root = sites.join(&scenario.site);
         let site = Site::load(&root, scenario.ground.as_deref(), &scenario.falls, Some(&Prepared::ruins(&root, &scenario.id)))?;
@@ -205,7 +229,12 @@ impl Sim {
         }
         let mut people = scenario.people.iter().map(|p| place(p, &site, &world, water.as_ref())).collect::<Result<Vec<_>, _>>()?;
         let crews = scenario.crews.iter().map(|c| Crew::new(c, ground(c.at))).collect();
-        let mut twin = Twin::new(&world, &site.before, |p| site.buildings.iter().any(|b| b.covers(p, 0.4)), site.spec.fences.iter().flat_map(|f| f.points.windows(2).map(|w| [w[0], w[1]])));
+        let mut twin = Twin::new(
+            &world,
+            &site.before,
+            |p| site.buildings.iter().find(|b| b.covers(p, 0.4)).map(|b| b.top()),
+            site.spec.fences.iter().flat_map(|f| f.points.windows(2).map(|w| [w[0], w[1]])),
+        );
         for p in &mut people {
             p.solid = shape(p).map(|f| world.fix(f));
         }
@@ -551,7 +580,11 @@ pub fn blaze(site: &Site, world: &World, b: &Blaze, ambient: f64, saved: Option<
                 let f = &world.fixed()[k];
                 let size = f.hull.bound.max - f.hull.bound.min;
                 let slim = size.max_element() < 0.3 || (size.min_element() < 0.3 && size.x + size.y + size.z - size.max_element() < 0.6);
-                f.layer & layer::SOLID != 0 && !slim && size.z > 0.05 && f.pose.p.z + size.z * 0.5 > house.frame.p.z + 0.2 && hd_physics::contact::hulls(&probe, &pose, &f.hull, &f.pose, 0.0).is_some()
+                f.layer & layer::SOLID != 0
+                    && !slim
+                    && size.z > 0.05
+                    && f.pose.p.z + size.z * 0.5 > house.frame.p.z + 0.2
+                    && hd_physics::contact::hulls(&probe, &pose, &f.hull, &f.pose, 0.0).is_some()
             })
         })
         .collect();

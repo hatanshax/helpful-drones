@@ -204,12 +204,22 @@ impl Person {
 pub enum Work {
     Standby,
     /// Walking to a report.
-    Going { report: usize },
+    Going {
+        report: usize,
+    },
     /// Freeing a person; seconds left.
-    Freeing { person: usize, left: f64 },
+    Freeing {
+        person: usize,
+        left: f64,
+    },
     /// Shutting off escaping gas.
-    Closing { leak: usize, left: f64 },
-    Carrying { person: usize },
+    Closing {
+        leak: usize,
+        left: f64,
+    },
+    Carrying {
+        person: usize,
+    },
     Returning,
     Hurt,
 }
@@ -225,13 +235,26 @@ pub struct Crew {
     pub path: VecDeque<Vec2>,
     pub walking: bool,
     pub hurry: bool,
-    /// The way in, kept for the way out.
-    pub trail: Vec<Vec2>,
+    /// Its place at the command post, and the way from there to where it is.
+    pub post: Vec2,
+    trail: Vec<Vec2>,
 }
 
 impl Crew {
     pub fn new(spec: &CrewSpec, at: Vec3) -> Self {
-        Self { id: spec.id.clone(), name: spec.name.clone(), masked: spec.masked, at, yaw: 0.0, work: Work::Standby, path: VecDeque::new(), walking: false, hurry: false, trail: Vec::new() }
+        Self {
+            id: spec.id.clone(),
+            name: spec.name.clone(),
+            masked: spec.masked,
+            at,
+            yaw: 0.0,
+            work: Work::Standby,
+            path: VecDeque::new(),
+            walking: false,
+            hurry: false,
+            post: at.truncate(),
+            trail: Vec::new(),
+        }
     }
 
     pub fn free(&self) -> bool {
@@ -248,19 +271,24 @@ impl Crew {
     }
 
     pub fn send(&mut self, path: Vec<Vec2>, work: Work) {
-        self.trail.clone_from(&path);
+        // Sent on halfway home, what is left of that way still leads there.
+        self.trail = std::iter::once(self.post).chain(self.path.iter().rev().copied()).chain(path.iter().copied()).collect();
         self.path = path.into();
         self.work = work;
         self.hurry = false;
     }
 
-    pub fn turn_back(&mut self, work: Work) {
+    /// Back to its place, by a way found for it or else the way it came.
+    pub fn turn_back(&mut self, work: Work, way: Option<Vec<Vec2>>) {
         let at = self.at.truncate();
-        let mut back = self.trail.clone();
-        let near = (0..back.len()).min_by(|a, b| (back[*a] - at).length().total_cmp(&(back[*b] - at).length())).unwrap_or(0);
-        back.truncate(near + 1);
-        back.reverse();
-        self.path = back.into();
+        self.path = match way {
+            Some(way) => way.into(),
+            None => {
+                let near = (0..self.trail.len()).min_by(|a, b| (self.trail[*a] - at).length().total_cmp(&(self.trail[*b] - at).length())).unwrap_or(0);
+                self.trail.iter().take(near + 1).rev().copied().collect()
+            }
+        };
+        self.path.push_back(self.post);
         self.work = work;
     }
 
@@ -285,5 +313,27 @@ impl Crew {
             self.path.pop_front();
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_crew_sent_on_halfway_still_finds_its_way_home() {
+        let post = Vec2::new(3.0, 1.0);
+        let spec = CrewSpec { id: "alpha".into(), name: Text::default(), at: post, masked: false };
+        let mut crew = Crew::new(&spec, post.extend(0.0));
+        let walk = |crew: &mut Crew, seconds: f64| (0..(seconds * 10.0) as usize).any(|_| crew.walk(1.0, |_| 0.0, 0.1));
+        crew.send(vec![Vec2::new(10.0, 1.0), Vec2::new(10.0, 20.0)], Work::Going { report: 0 });
+        assert!(walk(&mut crew, 60.0));
+        crew.turn_back(Work::Returning, None);
+        assert!(!walk(&mut crew, 9.0));
+        crew.send(vec![Vec2::new(18.0, 11.0)], Work::Going { report: 1 });
+        assert!(walk(&mut crew, 60.0));
+        crew.turn_back(Work::Returning, None);
+        assert!(walk(&mut crew, 60.0));
+        assert!((crew.at.truncate() - post).length() < 1e-6, "{}", crew.at);
     }
 }

@@ -1,6 +1,7 @@
 //! `hd`: the headless side of Helpful Drones.
 
 mod prepare;
+mod sweep;
 
 use hd_sim::Sim;
 use hd_sim::site::Fault;
@@ -15,8 +16,10 @@ const HELP: &str = "hd <command> [--sites DIR]
   pace SITE/SCENARIO        measure how long a simulated second takes
   board SITE/SCENARIO [S]   print the operator's board after S seconds as JSON
   truth SITE/SCENARIO [S]   list where everyone really is, for scenario authors
-  demo SITE/SCENARIO        let the coach play the mission and print what happened
-  trace SITE/SCENARIO UNIT S  as demo, but print where one vehicle is every five seconds up to S";
+  near SITE/SCENARIO X Y    list what stands within three metres of a place
+  demo SITE/SCENARIO [SEED] let the coach play the mission and print what happened
+  sweep SITE/SCENARIO N     let the coach play it N times, each time in other gusts, and compare
+  trace SITE/SCENARIO UNIT S [SEED]  as demo, but print where one vehicle is every five seconds up to S";
 
 fn main() -> Result<(), Fault> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -44,8 +47,12 @@ fn main() -> Result<(), Fault> {
         ["board", name, seconds] => board(&sites, name, seconds.parse()?),
         ["truth", name] => truth(&sites, name, 0.0),
         ["truth", name, seconds] => truth(&sites, name, seconds.parse()?),
-        ["demo", name] => demo(&sites, name),
-        ["trace", name, unit, seconds] => trace(&sites, name, unit, seconds.parse()?),
+        ["near", name, x, y] => near(&sites, name, hd_sim::physics::Vec2::new(x.parse()?, y.parse()?)),
+        ["demo", name] => demo(&sites, name, None),
+        ["demo", name, seed] => demo(&sites, name, Some(seed.parse()?)),
+        ["sweep", name, runs] => sweep::sweep(&sites, name, runs.parse()?),
+        ["trace", name, unit, seconds] => trace(&sites, name, unit, seconds.parse()?, None),
+        ["trace", name, unit, seconds, seed] => trace(&sites, name, unit, seconds.parse()?, Some(seed.parse()?)),
         _ => {
             println!("{HELP}");
             Ok(())
@@ -81,7 +88,9 @@ fn truth(sites: &std::path::Path, name: &str, seconds: f64) -> Result<(), Fault>
     sim.run(seconds);
     let row = |who: &str, p: hd_sim::physics::Vec3| {
         let ground = sim.site.now.height(p.x, p.y);
-        let water = sim.water.as_ref().and_then(|w| w.at(p.truncate())).map_or("dry".into(), |h| format!("{:.2} m deep to {:.2}, {:.2} m/s towards {:.0}", h.depth, h.level, h.flow.length(), hd_sim::view::compass(h.flow.y.atan2(h.flow.x))));
+        let water = sim.water.as_ref().and_then(|w| w.at(p.truncate())).map_or("dry".into(), |h| {
+            format!("{:.2} m deep to {:.2}, {:.2} m/s towards {:.0}", h.depth, h.level, h.flow.length(), hd_sim::view::compass(h.flow.y.atan2(h.flow.x)))
+        });
         println!("{who:10} ({:7.1}, {:7.1}, {:5.2})  {:5.2} above ground  {water}", p.x, p.y, p.z, p.z - ground);
     };
     sim.people.iter().for_each(|p| row(&p.spec.id, p.at));
@@ -90,27 +99,87 @@ fn truth(sites: &std::path::Path, name: &str, seconds: f64) -> Result<(), Fault>
     Ok(())
 }
 
-fn trace(sites: &std::path::Path, name: &str, unit: &str, seconds: f64) -> Result<(), Fault> {
+fn near(sites: &std::path::Path, name: &str, at: hd_sim::physics::Vec2) -> Result<(), Fault> {
+    let sim = Sim::open(sites, name)?;
+    let ground = sim.site.now.height(at.x, at.y);
+    let around = hd_sim::physics::Aabb { min: (at - 3.0).extend(ground - 1.0), max: (at + 3.0).extend(ground + 12.0) };
+    println!("ground at {ground:.2}, {:.2} before", sim.site.before.height(at.x, at.y));
+    let row = |kind: &str, b: hd_sim::physics::Aabb, surface: u8, layer: u32| {
+        let what = format!("{:?}", hd_sim::Surface::of(surface));
+        println!(
+            "{kind} {what:8} x {:7.2} to {:7.2}, y {:7.2} to {:7.2}, {:5.2} to {:5.2} above ground, layer {layer}",
+            b.min.x,
+            b.max.x,
+            b.min.y,
+            b.max.y,
+            b.min.z - ground,
+            b.max.z - ground
+        );
+    };
+    for i in sim.world.fixed_near(&around) {
+        let f = &sim.world.fixed()[i];
+        row("fixed", f.hull.aabb(&f.pose), f.material.surface, f.layer);
+    }
+    for b in &sim.world.bodies {
+        for c in &b.colliders {
+            let bounds = c.hull.aabb(&b.pose.then(&c.local));
+            if bounds.overlaps(&around) {
+                row("loose", bounds, c.material.surface, b.layer);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The scenario, in other gusts when a seed is given.
+fn open(sites: &std::path::Path, name: &str, seed: Option<u64>) -> Result<Sim, Fault> {
+    let mut scenario = hd_sim::Scenario::read(sites, name)?;
+    scenario.seed = seed.unwrap_or(scenario.seed);
+    Sim::build(sites, scenario)
+}
+
+fn trace(sites: &std::path::Path, name: &str, unit: &str, seconds: f64, seed: Option<u64>) -> Result<(), Fault> {
     let mut coach = hd_coach::Coach::default();
-    let mut sim = Sim::open(sites, name)?;
+    let mut sim = open(sites, name, seed)?;
     let k = sim.unit(unit).ok_or_else(|| format!("no unit {unit}"))?;
     while sim.time < seconds && !sim.over {
         let until = (sim.time + 5.0).min(seconds);
         coach.play(&mut sim, until);
         let b = Board::of(&sim);
         let u = &b.units[k];
-        let goal = u.route.first().map_or("-".into(), |p| format!("({:.0}, {:.0}, {:.0})", p.x, p.y, p.z));
+        let goal = u.route.first().map_or("-".into(), |p| format!("({:.1}, {:.1}, {:.1})", p.x, p.y, p.z));
+        let real = sim.units[k].frame(&sim.world);
+        let now = coach.advice[k].as_ref().map_or("-".into(), |a| format!("{:?} {}", a.step, a.person.as_ref().or(a.place.as_ref()).map_or("", String::as_str)));
         println!(
-            "{:6.1}  ({:6.1}, {:6.1}, {:5.1}) facing {:3.0}, {:4.1} m/s, height {:4.1}, {:?}{:?} to {goal}, battery {:.0} %, link {:.2} {:.2}, noise {:.0} dB, hears {:?}, {:?}",
-            b.time, u.at.x, u.at.y, u.at.z, u.heading, u.speed, u.height, u.mode, u.course, u.charge * 100.0, u.video, u.control, u.noise, u.hearing.map(|h| h.margin.round()), u.harm
+            "{:6.1}  {now:16} ({:6.1}, {:6.1}, {:5.1}) really ({:6.1}, {:6.1}, {:5.1}) nose {:4.2} up {:4.2} facing {:3.0}, {:4.1} m/s, height {:4.1}, {:?}{:?} to {goal}, battery {:.0} %, link {:.2} {:.2}, noise {:.0} dB, hears {:?}, {:?}",
+            b.time,
+            u.at.x,
+            u.at.y,
+            u.at.z,
+            real.p.x,
+            real.p.y,
+            real.p.z,
+            (real.q * hd_sim::physics::Vec3::X).z,
+            (real.q * hd_sim::physics::Vec3::Z).z,
+            u.heading,
+            u.speed,
+            u.height,
+            u.mode,
+            u.course,
+            u.charge * 100.0,
+            u.video,
+            u.control,
+            u.noise,
+            u.hearing.map(|h| h.margin.round()),
+            u.harm
         );
     }
     Ok(())
 }
 
-fn demo(sites: &std::path::Path, name: &str) -> Result<(), Fault> {
+fn demo(sites: &std::path::Path, name: &str, seed: Option<u64>) -> Result<(), Fault> {
     let mut coach = hd_coach::Coach::default();
-    let mut sim = Sim::open(sites, name)?;
+    let mut sim = open(sites, name, seed)?;
     let clock = Instant::now();
     coach.play(&mut sim, 3600.0);
     let mut notes = coach.notes.iter().peekable();

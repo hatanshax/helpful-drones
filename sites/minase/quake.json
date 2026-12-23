@@ -1,10 +1,11 @@
 {
   "title": { "ja": "地震：瓦礫の下の声", "en": "Earthquake: voices under the rubble" },
   "brief": [
-    { "ja": "午前7時、直下型地震。橋の取り付け部が沈下し、山際の道は土砂でふさがれた。", "en": "7 a.m., a shallow earthquake. The bridge approach has settled and a landslide blocks the hillfoot road." },
+    { "ja": "今朝、直下型地震が町を襲った。橋の取り付け部が沈下し、山際の道は土砂でふさがれた。", "en": "A shallow earthquake struck this morning. The bridge approach has settled and a landslide blocks the hillfoot road." },
     { "ja": "救助隊は、上空と地上から安全を確かめた道しか歩けない。", "en": "Crews may only walk where you have shown the ground to be safe." },
-    { "ja": "中町で複数の家屋が倒壊。余震の警報が出たら、隊を必ず退避させること。", "en": "Several houses are down in Nakamachi. When an aftershock is announced, pull the crews out." }
+    { "ja": "中町で家屋が何軒も倒壊。余震の警報が出たら、必ず隊を退避させる。", "en": "Several houses are down in Nakamachi. When an aftershock is announced, pull the crews out." }
   ],
+  "level": 10,
   "seed": 7,
   "weather": { "wind": 2.6, "gust": 5.2, "from": 320, "rain": 0, "celsius": 4, "visibility": 12000, "hour": 9.2, "sky": "morning" },
   "ground": "quake",
@@ -26,6 +27,7 @@
   "leaks": [{ "at": [40.0, -31.5], "radius": 8 }],
   "base": [78, 20],
   "limit": 1500,
+  "corrected": true,
   "units": [
     { "id": "tobi", "name": { "ja": "トビ", "en": "Tobi" }, "model": "hexa", "at": [70, 15], "yaw": 180, "cargo": ["medicine", "relief"] },
     { "id": "mogura", "name": { "ja": "モグラ", "en": "Mogura" }, "model": "crawler", "at": [66, 21], "yaw": 180, "cargo": ["relief"] }

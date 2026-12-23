@@ -142,7 +142,12 @@ impl Layout {
                 }
             }
             for h in &far.houses {
-                let b = Standing { frame: Pose::new(h.building.at.extend(h.z), Quat::from_rotation_z(h.building.yaw.to_radians())), parts: site::build(&h.building), spec: h.building.clone(), ruin: None };
+                let b = Standing {
+                    frame: Pose::new(h.building.at.extend(h.z), Quat::from_rotation_z(h.building.yaw.to_radians())),
+                    parts: site::build(&h.building),
+                    spec: h.building.clone(),
+                    ruin: None,
+                };
                 for p in detail::building(&b) {
                     sorter.piece(&p, h.z, rng.unit() as f32);
                 }
@@ -396,7 +401,15 @@ fn wires(s: &Sim) -> Strip {
         let (a, b) = (foot(*i), foot(*j));
         let across = (b - a).truncate().perp().normalize_or_zero().extend(0.0);
         // Three high-voltage conductors, two low-voltage, a bundle of telephone cables.
-        for (x, z, r, sag) in [(-0.75, WIRE + 0.32, 0.007, SAG), (0.0, WIRE + 0.36, 0.007, SAG), (0.75, WIRE + 0.32, 0.007, SAG * 1.05), (0.28, WIRE - 1.35, 0.011, SAG), (0.28, WIRE - 1.65, 0.011, SAG), (-0.24, 5.9, 0.022, SAG * 0.8), (-0.24, 5.62, 0.014, SAG * 0.95)] {
+        for (x, z, r, sag) in [
+            (-0.75, WIRE + 0.32, 0.007, SAG),
+            (0.0, WIRE + 0.36, 0.007, SAG),
+            (0.75, WIRE + 0.32, 0.007, SAG * 1.05),
+            (0.28, WIRE - 1.35, 0.011, SAG),
+            (0.28, WIRE - 1.65, 0.011, SAG),
+            (-0.24, 5.9, 0.022, SAG * 0.8),
+            (-0.24, 5.62, 0.014, SAG * 0.95),
+        ] {
             let shift = across * x + Vec3::Z * z;
             let at = |t: f64| (a + shift).lerp(b + shift, t) - Vec3::Z * sag * 4.0 * t * (1.0 - t);
             let slope = |t: f64| (b - a - Vec3::Z * sag * 4.0 * (1.0 - 2.0 * t)).normalize();

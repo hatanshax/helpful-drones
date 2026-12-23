@@ -6,6 +6,7 @@ mod help;
 mod watch;
 
 pub use help::{CLIMB, seat_of};
+pub use watch::LISTEN;
 
 use crate::exam::{Trial, Verdict};
 use crate::log::Fact;
@@ -22,7 +23,7 @@ pub struct State {
     pub gaps: Vec<Option<hd_physics::Vec2>>,
     /// Places people have called about.
     pub calls: Vec<(f64, hd_physics::Vec2)>,
-    /// Seconds a robot has listened, in silence, beside each building.
+    /// Seconds without a break in which a robot would have heard somebody knock in each ruin.
     pub listened: Vec<f64>,
     /// Twin cells of each sector.
     sectors: Vec<Vec<usize>>,

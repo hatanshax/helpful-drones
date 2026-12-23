@@ -33,16 +33,24 @@ pub enum Order {
         hands: Hands,
     },
     /// The pre-use check: battery, propellers, position fix, home point.
-    Check { unit: String },
+    Check {
+        unit: String,
+    },
     TakeOff {
         unit: String,
         #[serde(default = "ten")]
         height: f64,
     },
-    Mode { unit: String, mode: Mode },
-    Go { unit: String, route: Vec<Stop> },
+    Mode {
+        unit: String,
+        mode: Mode,
+    },
+    Go {
+        unit: String,
+        route: Vec<Stop>,
+    },
     /// Finds its own way to a place on the shared map: round buildings and what is known to block it on the ground,
-    /// between the walls and out of the strongest current on the water, straight there in the air.
+    /// between the walls and out of the strongest current on the water, over everything known to stand there in the air.
     Reach {
         unit: String,
         x: f64,
@@ -55,9 +63,14 @@ pub enum Order {
         #[serde(default)]
         near: Option<f64>,
     },
-    Hold { unit: String },
+    Hold {
+        unit: String,
+    },
     /// Height above home at which it returns.
-    Transit { unit: String, height: f64 },
+    Transit {
+        unit: String,
+        height: f64,
+    },
     /// Radians relative to the nose; field of view in radians.
     Look {
         unit: String,
@@ -72,11 +85,26 @@ pub enum Order {
         #[serde(default)]
         at: Option<Vec3>,
     },
-    Thermal { unit: String, on: bool },
-    Lamp { unit: String, on: bool },
-    Relay { unit: String, on: bool },
-    Guard { unit: String, on: bool },
-    Speaker { unit: String, on: bool },
+    Thermal {
+        unit: String,
+        on: bool,
+    },
+    Lamp {
+        unit: String,
+        on: bool,
+    },
+    Relay {
+        unit: String,
+        on: bool,
+    },
+    Guard {
+        unit: String,
+        on: bool,
+    },
+    Speaker {
+        unit: String,
+        on: bool,
+    },
     /// Radians; leave both out for automatic.
     Flippers {
         unit: String,
@@ -85,7 +113,10 @@ pub enum Order {
         #[serde(default)]
         rear: Option<f64>,
     },
-    Mast { unit: String, up: f64 },
+    Mast {
+        unit: String,
+        up: f64,
+    },
     Hose {
         unit: String,
         on: bool,
@@ -94,7 +125,10 @@ pub enum Order {
         #[serde(default)]
         pitch: f64,
     },
-    Release { unit: String, item: Item },
+    Release {
+        unit: String,
+        item: Item,
+    },
     /// At the command post: fresh batteries and cargo.
     Service {
         unit: String,
@@ -109,17 +143,30 @@ pub enum Order {
         at: Vec2,
     },
     /// Report a place on the map.
-    Pin { mark: Mark, at: Vec3 },
-    Unmark { report: usize },
-    Triage { report: usize, tag: Tag },
-    Send { crew: String, report: usize },
+    Pin {
+        mark: Mark,
+        at: Vec3,
+    },
+    Unmark {
+        report: usize,
+    },
+    Triage {
+        report: usize,
+        tag: Tag,
+    },
+    Send {
+        crew: String,
+        report: usize,
+    },
     /// Everyone out, or one crew.
     Withdraw {
         #[serde(default)]
         crew: Option<String>,
     },
     /// Crews down tools so that faint sounds can be heard.
-    Quiet { seconds: f64 },
+    Quiet {
+        seconds: f64,
+    },
     /// Close the operation.
     Finish,
 }
@@ -131,7 +178,9 @@ fn ten() -> f64 {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "why", rename_all = "snake_case")]
 pub enum Refusal {
-    NoSuch { name: String },
+    NoSuch {
+        name: String,
+    },
     /// This vehicle has no such ability.
     NotFitted,
     NoLink,
@@ -142,7 +191,9 @@ pub enum Refusal {
     NotFlying,
     /// Being serviced.
     Busy,
-    TooHeavy { limit: f64 },
+    TooHeavy {
+        limit: f64,
+    },
     /// Nobody has talked to or looked closely at this person yet.
     Unassessed,
     NothingInView,
@@ -151,8 +202,13 @@ pub enum Refusal {
     NotCarried,
     CrewBusy,
     /// No proven way there; `look` is the ground to survey next.
-    NoRoute { look: Option<Vec2> },
+    NoRoute {
+        look: Option<Vec2>,
+    },
     AirspaceClosed,
-    TooWindy { gust: f64, limit: f64 },
+    TooWindy {
+        gust: f64,
+        limit: f64,
+    },
     Finished,
 }

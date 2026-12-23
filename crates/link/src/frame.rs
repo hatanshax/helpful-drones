@@ -134,7 +134,13 @@ impl Frame {
                         Work::Hurt => Act::Down,
                         Work::Carrying { .. } if c.walking => Act::Carry,
                         Work::Freeing { .. } | Work::Closing { .. } => Act::Kneel,
-                        _ if c.walking => if c.hurry { Act::Run } else { Act::Walk },
+                        _ if c.walking => {
+                            if c.hurry {
+                                Act::Run
+                            } else {
+                                Act::Walk
+                            }
+                        }
                         _ => Act::Stand,
                     },
                 })

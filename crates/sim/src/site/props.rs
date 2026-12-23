@@ -24,7 +24,8 @@ fn solid(half: [f64; 3], at: [f64; 3], surface: Surface) -> Solid {
 
 fn shapes(kind: &str) -> Vec<Solid> {
     use Surface::*;
-    let car = |l: f64, w: f64, h: f64| vec![solid([l * 0.5, w * 0.5, h * 0.24], [0.0, 0.0, h * 0.36], Metal), solid([l * 0.30, w * 0.44, h * 0.21], [-0.05 * l, 0.0, h * 0.79], Metal)];
+    let car =
+        |l: f64, w: f64, h: f64| vec![solid([l * 0.5, w * 0.5, h * 0.24], [0.0, 0.0, h * 0.36], Metal), solid([l * 0.30, w * 0.44, h * 0.21], [-0.05 * l, 0.0, h * 0.79], Metal)];
     match kind {
         "kei_car" => car(3.4, 1.48, 1.62),
         "van" => car(4.2, 1.7, 1.95),
@@ -46,13 +47,16 @@ fn shapes(kind: &str) -> Vec<Solid> {
     }
 }
 
-
-
-
 pub fn install(prop: &Prop, ground: &Terrain, world: &mut World) {
     let base = Pose::new(prop.at.extend(ground.height(prop.at.x, prop.at.y) + prop.lift), Quat::from_rotation_z(prop.yaw.to_radians()));
     for s in shapes(&prop.kind) {
-        world.fix(Fixed { hull: Arc::new(Hull::cuboid(s.half * prop.scale)), pose: base.then(&Pose::at(s.at * prop.scale)), material: s.surface.material(), layer: s.layer, tag: 0 });
+        world.fix(Fixed {
+            hull: Arc::new(Hull::cuboid(s.half * prop.scale)),
+            pose: base.then(&Pose::at(s.at * prop.scale)),
+            material: s.surface.material(),
+            layer: s.layer,
+            tag: 0,
+        });
     }
 }
 
@@ -69,7 +73,13 @@ fn tree(species: &str, t: &[f64; 4], ground: &Terrain, world: &mut World, shapes
     let (_, trunk, _, crown) = tree_size(species);
     let z = ground.height(t[0], t[1]);
     world.fix(Fixed { hull: shapes[0].clone(), pose: Pose::at(Vec3::new(t[0], t[1], z + trunk * 0.5)), material: Surface::Wood.material(), layer: layer::SCENERY, tag: 0 });
-    world.fix(Fixed { hull: shapes[1].clone(), pose: Pose::at(Vec3::new(t[0], t[1], z + trunk + crown * 0.5 - 0.6)), material: Surface::Foliage.material(), layer: layer::FOLIAGE, tag: 0 });
+    world.fix(Fixed {
+        hull: shapes[1].clone(),
+        pose: Pose::at(Vec3::new(t[0], t[1], z + trunk + crown * 0.5 - 0.6)),
+        material: Surface::Foliage.material(),
+        layer: layer::FOLIAGE,
+        tag: 0,
+    });
 }
 
 fn pole(p: &Pole, ground: &Terrain, world: &mut World, hull: &Arc<Hull>) {
@@ -84,7 +94,13 @@ fn wire(a: Vec3, b: Vec3, world: &mut World) {
         let (p, q) = (at(i as f64 / 4.0), at((i + 1) as f64 / 4.0));
         let d = q - p;
         let turn = Quat::from_rotation_z(d.y.atan2(d.x)) * Quat::from_rotation_y(-(d.z / d.length()).asin());
-        world.fix(Fixed { hull: Arc::new(Hull::cuboid(Vec3::new(d.length() * 0.5, 0.03, 0.35))), pose: Pose::new((p + q) * 0.5, turn), material: Surface::Metal.material(), layer: layer::WIRE, tag: 0 });
+        world.fix(Fixed {
+            hull: Arc::new(Hull::cuboid(Vec3::new(d.length() * 0.5, 0.03, 0.35))),
+            pose: Pose::new((p + q) * 0.5, turn),
+            material: Surface::Metal.material(),
+            layer: layer::WIRE,
+            tag: 0,
+        });
     }
 }
 

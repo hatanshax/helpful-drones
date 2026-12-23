@@ -60,7 +60,11 @@ impl Waypoint {
 #[serde(rename_all = "snake_case")]
 pub enum Fix {
     None,
+    /// On its own: metres.
     Single,
+    /// Corrected, but with too little sky to settle: decimetres.
+    Float,
+    /// Corrected and settled: centimetres.
     Rtk,
 }
 

@@ -22,7 +22,13 @@ const VALVE: f64 = 20.0;
 /// How dangerous a place is known to be, from 0 to 1 (no entry).
 fn danger(s: &Sim, p: Vec2, masked: bool) -> f64 {
     let marked = s.reports.iter().filter(|r| !r.gone && r.mark == Mark::Hazard).map(|r| (r.at.truncate() - p).length()).fold(f64::INFINITY, f64::min);
-    let hazard: f64 = if marked < 5.0 { 1.0 } else if marked < 8.0 { 0.5 } else { 0.0 };
+    let hazard: f64 = if marked < 5.0 {
+        1.0
+    } else if marked < 8.0 {
+        0.5
+    } else {
+        0.0
+    };
     let heat = s.smoke.as_ref().map_or(0.0, |m| {
         let gas = m.at(p.extend(s.site.now.height(p.x, p.y) + 1.2));
         let flux = s.fires.flux(p.extend(s.site.now.height(p.x, p.y) + 1.0));
@@ -40,7 +46,9 @@ pub fn way(s: &Sim, from: Vec2, to: Vec2, reach: f64, masked: bool) -> Result<Ve
 
 /// Finds out for one person after another whether a crew could get there by now, or which ground to survey first.
 pub fn scout(s: &mut Sim, turn: usize) {
-    let needy: Vec<usize> = (0..s.people.len()).filter(|i| matches!(s.people[*i].stage, Stage::Located | Stage::Contacted | Stage::Supported) && s.people[*i].crew.is_none() && s.people[*i].aboard.is_none()).collect();
+    let needy: Vec<usize> = (0..s.people.len())
+        .filter(|i| matches!(s.people[*i].stage, Stage::Located | Stage::Contacted | Stage::Supported) && s.people[*i].crew.is_none() && s.people[*i].aboard.is_none())
+        .collect();
     let Some(i) = needy.get(turn % needy.len().max(1)).copied() else { return };
     let p = &s.people[i];
     let to = s.reports.iter().find(|r| !r.gone && r.person == Some(i)).map_or(p.at, |r| r.at).truncate();
@@ -77,8 +85,15 @@ pub fn withdraw(s: &mut Sim, k: usize) {
     }
     if matches!(s.crews[k].work, Work::Going { .. } | Work::Freeing { .. } | Work::Closing { .. }) {
         s.crews[k].hurry = true;
-        s.crews[k].turn_back(Work::Returning);
+        back(s, k, Work::Returning);
     }
+}
+
+/// Home by the shortest way known to be safe.
+fn back(s: &mut Sim, k: usize, work: Work) {
+    let c = &s.crews[k];
+    let way = way(s, c.at.truncate(), c.post, 3.0, c.masked).ok();
+    s.crews[k].turn_back(work, way);
 }
 
 pub fn step(s: &mut Sim, dt: f64) {
@@ -105,7 +120,7 @@ pub fn step(s: &mut Sim, dt: f64) {
                     }
                     let crew = s.crews[k].id.clone();
                     s.log.add(s.time, Some(at), Fact::ValveShut { crew });
-                    s.crews[k].turn_back(Work::Returning);
+                    back(s, k, Work::Returning);
                 }
             }
             Work::Freeing { person, .. } => free(s, k, person, dt),
@@ -137,7 +152,7 @@ fn march(s: &mut Sim, k: usize, pace: f64, dt: f64) -> bool {
     there
 }
 
-/// Walking into gas nobody has warned about.
+/// Walking into gas nobody has warned about: out again, and everybody else is told.
 fn smell(s: &mut Sim, k: usize) {
     let at = s.crews[k].at.truncate();
     let inside = s.leaks.iter().any(|l| (l.at - at).length() < l.radius * 0.8);
@@ -145,8 +160,10 @@ fn smell(s: &mut Sim, k: usize) {
     if inside && !known {
         let crew = s.crews[k].id.clone();
         s.log.add(s.time, Some(at), Fact::GasIgnored { crew });
+        let report = s.report(Mark::Hazard, s.crews[k].at, None);
+        s.reports[report].gas = true;
         s.crews[k].hurry = true;
-        s.crews[k].turn_back(Work::Returning);
+        back(s, k, Work::Returning);
     }
 }
 
@@ -160,7 +177,7 @@ fn arrive(s: &mut Sim, k: usize, report: usize) {
         } else {
             s.log.add(s.time, Some(at), Fact::NothingThere { crew, report });
             s.reports[report].gone = true;
-            s.crews[k].turn_back(Work::Returning);
+            back(s, k, Work::Returning);
         }
         return;
     }
@@ -171,7 +188,7 @@ fn arrive(s: &mut Sim, k: usize, report: usize) {
         .min_by(|a, b| a.1.total_cmp(&b.1));
     let Some((i, _)) = near else {
         s.log.add(s.time, Some(at), Fact::NothingThere { crew, report });
-        s.crews[k].turn_back(Work::Returning);
+        back(s, k, Work::Returning);
         return;
     };
     // Not knowing who lies there, how, and under what costs time.
@@ -203,5 +220,5 @@ fn free(s: &mut Sim, k: usize, i: usize, dt: f64) {
     if s.people[i].advance(Stage::Extracting, s.time) {
         s.log.add(s.time, Some(at), Fact::Progress { person, stage: Stage::Extracting });
     }
-    s.crews[k].turn_back(Work::Carrying { person: i });
+    back(s, k, Work::Carrying { person: i });
 }

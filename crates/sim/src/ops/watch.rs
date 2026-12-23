@@ -1,18 +1,20 @@
 //! What reaches the operator from the vehicles: link, picture, sound, gas, and changes worth a line in the log.
 
-use crate::log::Fact;
+use crate::env::sound::{self, Cry, Noise};
+use crate::log::{Fact, Mark};
 use crate::people::Stage;
 use crate::sense::camera::Target;
 use crate::sim::Sim;
 use crate::unit::{Craft, Harm, Model, Why};
-use hd_physics::{BodyId, Vec3};
+use hd_physics::Vec3;
 
-/// A machine without a body of its own.
-const NOBODY: BodyId = BodyId(u32::MAX);
-/// Quiet enough to hear somebody knock, dB.
-const STILL: f64 = 42.0;
+/// Seconds of silence beside a ruin after which nobody can be said to have been overheard: people knock in bursts and
+/// rest in between.
+pub const LISTEN: f64 = 10.0;
 /// Share of the lower explosive limit at which a detector sounds, %.
 pub const ALARM: f64 = 10.0;
+/// How far around a detector a marked hazard is taken to be the leak it smells, m.
+const WHIFF: f64 = 16.0;
 
 #[derive(Clone, Default)]
 pub struct Before {
@@ -58,25 +60,30 @@ pub fn sight(s: &mut Sim, dt: f64) {
 
 pub fn sound(s: &mut Sim) {
     let time = s.time;
-    let calls: Vec<(usize, Vec3, f64, bool)> = s.people.iter().enumerate().filter_map(|(i, p)| p.calling(time).map(|l| (i, p.at + Vec3::Z * 0.4, l, p.spec.call == Some(crate::scenario::Call::Knock)))).collect();
-    let mut noises: Vec<(BodyId, Vec3, f64)> = s.units.iter().map(|u| (u.body(), u.frame(&s.world).p, u.loudness().0)).collect();
+    let cries: Vec<Cry> = s
+        .people
+        .iter()
+        .enumerate()
+        .filter_map(|(who, p)| Some(Cry { who, at: p.at + Vec3::Z * 0.4, level: p.calling(time)?, knock: p.spec.call == Some(crate::scenario::Call::Knock) }))
+        .collect();
+    let mut noises: Vec<Noise> = s.units.iter().map(|u| Noise { from: Some(u.body()), at: u.frame(&s.world).p, level: u.loudness().0, aloft: u.airborne() }).collect();
     let quiet = time < s.quiet_until;
-    noises.extend(s.crews.iter().filter_map(|c| c.loudness(quiet).map(|l| (NOBODY, c.at + Vec3::Z, l))));
-    noises.extend(s.visitor.as_ref().and_then(|v| v.at(time)).map(|p| (NOBODY, p, 118.0)));
+    noises.extend(s.crews.iter().filter_map(|c| Some(Noise { from: None, at: c.at + Vec3::Z, level: c.loudness(quiet)?, aloft: false })));
+    noises.extend(s.visitor.as_ref().and_then(|v| v.at(time)).map(|at| Noise { from: None, at, level: 118.0, aloft: true }));
     let w = &s.scenario.weather;
-    let ambient = crate::env::sound::ambient(w.rain, w.wind);
+    let ambient = sound::ambient(w.rain, w.wind);
     let mut found = Vec::new();
     for (k, u) in s.units.iter_mut().enumerate() {
-        u.hark(&s.world, &calls, &noises, ambient);
-        if u.model == Model::Crawler && u.noise < STILL && u.harm.is_none() {
-            let at = u.nav.pos.truncate();
-            for (t, _) in s.ops.listened.iter_mut().zip(&s.site.buildings).filter(|(_, b)| b.ruin.is_some() && b.covers(at, 12.0)) {
-                *t += 0.1;
+        u.hark(&s.world, &cries, &noises, ambient);
+        if u.model == Model::Crawler && u.harm.is_none() {
+            let at = u.frame(&s.world).p.truncate();
+            for (t, b) in s.ops.listened.iter_mut().zip(&s.site.buildings).filter(|(t, b)| b.ruin.is_some() && **t < LISTEN) {
+                *t = if (b.spec.at - at).length() < u.earshot { *t + 0.1 } else { 0.0 };
             }
         }
         if u.link.video > 0.1
             && u.harm.is_none()
-            && let Some(h) = u.hearing.filter(|h| h.margin > 3.0)
+            && let Some(h) = u.hearing.filter(|h| h.margin > sound::CLEAR)
             && let Some(i) = h.person
         {
             found.push((k, i));
@@ -95,13 +102,15 @@ pub fn sound(s: &mut Sim) {
 pub fn gas(s: &mut Sim) {
     let mut alarms = Vec::new();
     for (k, u) in s.units.iter_mut().enumerate() {
-        let at = u.nav.pos.truncate();
+        let at = u.frame(&s.world).p.truncate();
         u.gas = s.leaks.iter().map(|l| 120.0 * (-2.5 * ((l.at - at).length() / l.radius).powi(2)).exp()).fold(0.0, f64::max) * (-u.around.height / 0.8).exp();
         if u.gas > ALARM {
             alarms.push(k);
         }
     }
     for k in alarms {
+        let at = s.units[k].nav.pos.truncate();
+        s.reports.iter_mut().filter(|r| r.mark == Mark::Hazard && (r.at.truncate() - at).length() < WHIFF).for_each(|r| r.gas = true);
         if s.ops.fresh("gas", k, 0, s.time, 60.0) {
             let unit = s.units[k].id.clone();
             s.note(Some(k), Fact::Gas { unit });

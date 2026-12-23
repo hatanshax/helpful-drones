@@ -1,5 +1,6 @@
 //! Carrying out orders: checks what a real vehicle or crew would refuse, then hands over.
 
+use crate::layer;
 use crate::log::{Fact, Mark};
 use crate::ops::crews;
 use crate::order::{Order, Refusal, Stop};
@@ -7,12 +8,13 @@ use crate::people::Stage;
 use crate::sim::{Report, Sim};
 use crate::unit::{Craft, Item, Model};
 use crate::vehicle::{Course, Fix, Mode, Nav, Waypoint};
-use crate::layer;
 use hd_physics::{Vec2, Vec3};
 use std::f64::consts::FRAC_PI_2;
 
 /// Seconds a battery change takes.
 const SERVICE: f64 = 30.0;
+/// Room an aircraft leaves above whatever may stand on its way, m.
+const CLEARANCE: f64 = 5.0;
 /// Charge below which no flight starts.
 const RESERVE: f64 = 0.20;
 
@@ -58,8 +60,13 @@ impl Sim {
             Order::Reach { unit, x, y, z, speed, near } => {
                 let k = self.ready(&unit)?;
                 let to = Vec2::new(x, y);
-                let way = self.way(k, to, near)?;
-                let route: Vec<Stop> = way.into_iter().map(|p| Stop { x: p.x, y: p.y, z, speed, heading: None, pause: 0.0 }).collect();
+                let route: Vec<Stop> = match &self.units[k].craft {
+                    Craft::Air(_) => self.hop(k, to, z, near),
+                    _ => self.way(k, to, near)?.into_iter().map(|p| (p, None)).collect(),
+                }
+                .into_iter()
+                .map(|(p, z)| Stop { x: p.x, y: p.y, z, speed, heading: None, pause: 0.0 })
+                .collect();
                 self.go(k, &route)
             }
             Order::Transit { unit, height } => {
@@ -332,12 +339,34 @@ impl Sim {
         }
     }
 
-    /// How this vehicle gets to a place, as far as the shared map tells.
+    /// Through the air: up first until nothing that may stand in between is in the way, then across, then to the height
+    /// asked for. Heights are above the point it took off from.
+    fn hop(&self, k: usize, to: Vec2, z: Option<f64>, near: Option<f64>) -> Vec<(Vec2, Option<f64>)> {
+        let u = &self.units[k];
+        let at = u.nav.pos;
+        let base = if u.airborne() { u.home.z } else { at.z };
+        let here = at.truncate();
+        let to = to - (to - here).clamp_length_max(near.unwrap_or(0.0));
+        let high = (at.z - base).max(self.twin.skyline(here, to) + CLEARANCE - base);
+        let mut out = Vec::new();
+        if (to - here).length() > 5.0 {
+            if high > at.z - base + 1.0 {
+                out.push((here, Some(high)));
+            }
+            out.push((to, Some(high)));
+        }
+        if out.is_empty() || z.is_some_and(|z| z < high) {
+            out.push((to, Some(z.unwrap_or(at.z - base))));
+        }
+        out
+    }
+
+    /// How a vehicle on the ground or the water gets to a place, as far as the shared map tells.
     fn way(&self, k: usize, to: Vec2, near: Option<f64>) -> Result<Vec<Vec2>, Refusal> {
         let from = self.units[k].nav.pos.truncate();
-        let marked = |p: Vec2| self.reports.iter().any(|r| !r.gone && r.mark == Mark::Blocked && (r.at.truncate() - p).length() < 3.0) as u8 as f64;
+        let marked = |p: Vec2| self.reports.iter().any(|r| !r.gone && r.mark == Mark::Blocked && (r.at.truncate() - p).length() < 3.0);
         let way = match &self.units[k].craft {
-            Craft::Air(_) => return Ok(vec![to]),
+            Craft::Air(_) => None,
             Craft::Ground(_) => self.twin.drive(from, to, near, self.water.as_ref(), marked),
             Craft::Sea(_) => self.water.as_ref().and_then(|w| self.twin.sail(from, to, near, w)),
         };
@@ -376,15 +405,13 @@ impl Sim {
         let u = &self.units[k];
         let pose = u.eye.pose(&u.frame(&self.world));
         let margin = 0.06;
-        let boxed = u
-            .watch
-            .sightings
-            .iter()
-            .filter(|s| at.x > s.frame[0] - margin && at.x < s.frame[2] + margin && at.y > s.frame[1] - margin && at.y < s.frame[3] + margin)
-            .min_by(|a, b| {
-                let off = |s: &crate::sense::camera::Sighting| (Vec2::new(s.frame[0] + s.frame[2], s.frame[1] + s.frame[3]) * 0.5 - at).length();
-                off(a).total_cmp(&off(b))
-            });
+        let boxed =
+            u.watch.sightings.iter().filter(|s| at.x > s.frame[0] - margin && at.x < s.frame[2] + margin && at.y > s.frame[1] - margin && at.y < s.frame[3] + margin).min_by(
+                |a, b| {
+                    let off = |s: &crate::sense::camera::Sighting| (Vec2::new(s.frame[0] + s.frame[2], s.frame[1] + s.frame[3]) * 0.5 - at).length();
+                    off(a).total_cmp(&off(b))
+                },
+            );
         let place = match boxed.filter(|_| mark == Mark::Person) {
             Some(s) => (s.at, s.person),
             None => {
@@ -401,9 +428,11 @@ impl Sim {
 
     /// Adds an entry to the shared map, merging it with one already there.
     pub fn report(&mut self, mark: Mark, at: Vec3, person: Option<usize>) -> usize {
-        let same = self.reports.iter().position(|r| !r.gone && r.mark == mark && if person.is_some() && mark == Mark::Person { r.person == person } else { r.person == person && (r.at - at).length() < 3.0 });
+        let same = self.reports.iter().position(|r| {
+            !r.gone && r.mark == mark && if person.is_some() && mark == Mark::Person { r.person == person } else { r.person == person && (r.at - at).length() < 3.0 }
+        });
         let id = same.unwrap_or_else(|| {
-            self.reports.push(Report { id: self.reports.len(), mark, at, time: self.time, person, gone: false });
+            self.reports.push(Report { id: self.reports.len(), mark, at, time: self.time, person, gas: false, gone: false });
             self.reports.len() - 1
         });
         self.reports[id].at = at;

@@ -4,7 +4,7 @@ use super::boat::Boat;
 use super::coxswain::{Aim, Coxswain, Motion, OUTLOOK};
 use super::crawler::Crawler;
 use super::pilot::Nav;
-use hd_physics::{BodyId, Vec2, Vec3, World, wrap};
+use hd_physics::{BodyId, Pose, Vec2, Vec3, World, wrap};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
@@ -30,6 +30,8 @@ pub struct Helm {
     /// Lets the robot choose its own flipper angles.
     pub auto_flip: bool,
     hitch: Hitch,
+    /// On which side a robot is passing something: 1 left, -1 right, 0 while nothing is in the way.
+    side: i32,
     /// The boat's eye for current and obstacles.
     pub cox: Coxswain,
     crumbs: Vec<Vec2>,
@@ -51,20 +53,30 @@ struct Hitch {
     back: f64,
     count: u32,
     first: Vec2,
+    /// A boat's attempts to work itself free since it last got on.
+    tries: usize,
 }
+
+/// Jets with which a boat works itself free: astern, ahead, and twisting to either side.
+const FREEING: [[f64; 2]; 4] = [[-0.8, -0.8], [0.9, 0.9], [-0.7, 0.9], [0.9, -0.7]];
 
 impl Hitch {
     /// For a boat: gets no nearer to where it is going, however it turns.
     fn stall(&mut self, left: f64, dt: f64) {
+        if left < self.mark.1 - 0.5 {
+            self.tries = 0;
+        }
         if left < self.mark.1 - 0.5 || self.mark.1 == 0.0 {
             (self.mark.1, self.since) = (left, 0.0);
         }
         self.since += dt;
         self.back = (self.back - dt).max(0.0);
         // Close by it is feeling its way along a wall, or has come as near as it gets.
-        if self.since > if left > 3.5 { 9.0 } else { 30.0 } {
+        let patience = if left > 3.5 { 9.0 } else { 30.0 };
+        if self.since > if self.tries > 0 { 5.0 } else { patience } {
             // Reported until it gets a new order; meanwhile it frees itself.
             (self.count, self.back, self.mark.1, self.since) = (3, 2.5, 0.0, 0.0);
+            self.tries += 1;
         }
     }
 
@@ -94,7 +106,22 @@ impl Hitch {
 
 impl Default for Helm {
     fn default() -> Self {
-        Self { course: Course::Manual, route: VecDeque::new(), x: 0.0, r: 0.0, speed: 0.8, auto_flip: true, hitch: Hitch::default(), cox: Coxswain::default(), crumbs: Vec::new(), anchor: None, from: None, push: 0.0, over: 0.0 }
+        Self {
+            course: Course::Manual,
+            route: VecDeque::new(),
+            x: 0.0,
+            r: 0.0,
+            speed: 0.8,
+            auto_flip: true,
+            hitch: Hitch::default(),
+            side: 0,
+            cox: Coxswain::default(),
+            crumbs: Vec::new(),
+            anchor: None,
+            from: None,
+            push: 0.0,
+            over: 0.0,
+        }
     }
 }
 
@@ -105,7 +132,8 @@ impl Helm {
     pub fn set(&mut self, course: Course) {
         self.course = course;
         (self.anchor, self.from) = (None, None);
-        self.hitch = Hitch::default();
+        // A new order does not cut short what frees it from the last.
+        self.hitch = Hitch { back: self.hitch.back, tries: self.hitch.tries, ..Hitch::default() };
         if course != Course::Route {
             self.route.clear();
         }
@@ -154,6 +182,8 @@ impl Helm {
 
     pub fn crawler(&mut self, c: &mut Crawler, world: &World, nav: &Nav, dt: f64) {
         let at = nav.pos.truncate();
+        // Its rangefinders sit on the robot itself, wherever it believes to be.
+        let real = world.body(c.body).frame();
         if self.course != Course::Retrace {
             self.remember(at);
         }
@@ -165,7 +195,7 @@ impl Helm {
                 Some(goal) => {
                     let to = goal - at;
                     let ahead = to.y.atan2(to.x);
-                    let ahead = if self.course == Course::Route { around(world, c.body, nav, ahead, to.length().min(1.7)) } else { ahead };
+                    let ahead = self.around(world, c.body, &real, ahead, to.length().min(1.7));
                     let mut off = wrap(ahead - nav.yaw());
                     // Backing out is safer than turning inside a crawlway.
                     let back = self.course == Course::Retrace && off.abs() > 1.9;
@@ -182,19 +212,48 @@ impl Helm {
         self.hitch.watch(at, nav.yaw(), driven && (x.abs() > 0.1 || r.abs() > 0.2), dt);
         if driven && self.hitch.back > 0.0 {
             (x, r) = (-0.5, 0.0);
+            if self.hitch.back == Hitch::BACK {
+                // Just begun: next time it tries the other side.
+                self.side = -self.side;
+            }
         }
         if self.auto_flip {
-            let (lift, pace) = posture(world, c.body, nav, x);
+            let (lift, pace) = posture(world, c.body, &real, x);
             c.lift = lift;
             x = x.clamp(-pace, pace);
-            // About to go over backwards: let it down again.
-            let nose = nav.q * Vec3::X;
-            if nose.z.abs() > 0.82 {
-                x = -0.35 * nose.z.signum();
+            // About to go over backwards, or climbing something that has no top: let it down again.
+            let nose = (nav.q * Vec3::X).z;
+            if nose.abs() > 0.82 || nose > 0.25 && x > 0.0 && walled(world, c.body, &real) {
+                x = -0.35 * nose.signum();
             }
         }
         (c.drive, c.turn) = (x, r);
         self.righting(c, world, nav, dt);
+    }
+
+    /// The heading closest to the wanted one along which nothing stands that is too high to climb over. A ramp is a way.
+    /// Along a wall it keeps to the side it has chosen until the direct way is free.
+    fn around(&mut self, world: &World, body: BodyId, real: &Pose, want: f64, reach: f64) -> f64 {
+        const STEP: f64 = 0.21;
+        let up = real.q * Vec3::Z;
+        let free = |yaw: f64| {
+            let flat = Vec3::new(yaw.cos(), yaw.sin(), 0.0);
+            let way = (flat - up * flat.dot(up)).normalize_or(flat);
+            let aside = up.cross(way);
+            let ray = |s: f64| world.ray(real.p + aside * s + up * 0.22, way, reach, crate::layer::SOLID, Some(body));
+            [-0.36, 0.0, 0.36].iter().map(|s| ray(*s).filter(|h| h.normal.z < RAMP).map_or(reach, |h| h.distance)).fold(f64::INFINITY, f64::min)
+        };
+        if free(want) >= reach {
+            self.side = 0;
+            return want;
+        }
+        let worth = |turn: i32| free(want + turn as f64 * STEP) - 0.10 * turn.abs() as f64 - if turn * self.side < 0 { 0.6 } else { 0.0 };
+        // Of two equal ways it takes the left one.
+        let turn = (-11..=11).map(|t| (t, worth(t))).max_by(|a, b| a.1.total_cmp(&b.1).then((-a.0.abs()).cmp(&-b.0.abs())).then(a.0.cmp(&b.0))).map_or(0, |t| t.0);
+        if turn != 0 {
+            self.side = turn.signum();
+        }
+        want + turn as f64 * STEP
     }
 
     /// On its back, it pushes itself over with its flippers.
@@ -260,7 +319,7 @@ impl Helm {
                     });
                     self.hitch.stall(left, dt);
                     if self.hitch.back > 0.0 {
-                        b.throttle = [-0.8, -0.8];
+                        b.throttle = FREEING[self.hitch.tries.saturating_sub(1) % FREEING.len()];
                         return;
                     }
                 }
@@ -291,30 +350,20 @@ fn heading(nav: &Nav) -> Vec2 {
     Vec2::new(nav.yaw().cos(), nav.yaw().sin())
 }
 
-/// The heading closest to the wanted one along which nothing stands that is too high to climb over.
-fn around(world: &World, body: BodyId, nav: &Nav, want: f64, reach: f64) -> f64 {
-    let up = nav.q * Vec3::Z;
-    let free = |yaw: f64| {
-        let flat = Vec3::new(yaw.cos(), yaw.sin(), 0.0);
-        let way = (flat - up * flat.dot(up)).normalize_or(flat);
-        let side = up.cross(way);
-        [-0.36, 0.0, 0.36].iter().map(|s| world.ray(nav.pos + side * *s + up * 0.22, way, reach, crate::layer::SOLID, Some(body)).map_or(reach, |h| h.distance)).fold(f64::INFINITY, f64::min)
-    };
-    let mut best = (f64::NEG_INFINITY, want);
-    for k in 0..15 {
-        let turn = (k + 1) / 2 * if k % 2 == 1 { 1 } else { -1 };
-        let yaw = want + turn as f64 * 0.21;
-        let score = free(yaw) - 0.10 * (turn as f64).abs();
-        if score > best.0 + 1e-6 {
-            best = (score, yaw);
-        }
-    }
-    best.1
+/// Upward part of the normal of the steepest ground that tracks hold on to.
+const RAMP: f64 = 0.8;
+
+/// Whether what stands right before it goes on upwards: a wall and not a step or stairs.
+fn walled(world: &World, body: BodyId, real: &Pose) -> bool {
+    let way = (real.q * Vec3::X).truncate().normalize_or(Vec2::X).extend(0.0);
+    let hit = |z: f64| world.ray(real.p + Vec3::Z * z, way, 0.95, crate::layer::SOLID, Some(body)).map(|h| h.distance);
+    matches!((hit(0.32), hit(0.55)), (Some(low), Some(high)) if (high - low).abs() < 0.15)
 }
 
 /// Flipper angles for what lies ahead, and the most speed for it: folded to travel, raised to mount a step, flat to bridge.
-fn posture(world: &World, body: BodyId, nav: &Nav, drive: f64) -> ([f64; 2], f64) {
-    let nose = nav.q * Vec3::X;
+fn posture(world: &World, body: BodyId, real: &Pose, drive: f64) -> ([f64; 2], f64) {
+    const FOLDED: [f64; 2] = [1.25, 1.25];
+    let nose = real.q * Vec3::X;
     let climb = nose.z.asin();
     if climb > 0.20 {
         return if climb > 0.45 { ([-0.15, -0.05], 0.35) } else { ([0.15, -0.10], 0.6) };
@@ -322,11 +371,13 @@ fn posture(world: &World, body: BodyId, nav: &Nav, drive: f64) -> ([f64; 2], f64
     if climb < -0.25 {
         return ([0.30, 0.0], 0.5);
     }
-    let way = nose.truncate().normalize_or(Vec2::X).extend(0.0) * if drive < -0.05 { -1.0 } else { 1.0 };
-    let step = [0.04, 0.16].iter().any(|z| world.ray(nav.pos + Vec3::Z * z, way, 0.95, crate::layer::SOLID, Some(body)).is_some_and(|h| h.normal.z < 0.6));
-    match (step, drive < -0.05) {
-        (true, false) => ([0.65, 0.0], 0.45),
+    let back = drive < -0.05;
+    let way = nose.truncate().normalize_or(Vec2::X).extend(0.0) * if back { -1.0 } else { 1.0 };
+    let step = [0.04, 0.16].iter().any(|z| world.ray(real.p + Vec3::Z * z, way, 0.95, crate::layer::SOLID, Some(body)).is_some_and(|h| h.normal.z < 0.6));
+    match (step, back) {
         (true, true) => ([0.0, 0.65], 0.45),
-        _ => ([1.25, 1.25], f64::INFINITY),
+        (true, false) if walled(world, body, real) => (FOLDED, 0.3),
+        (true, false) => ([0.65, 0.0], 0.45),
+        _ => (FOLDED, f64::INFINITY),
     }
 }

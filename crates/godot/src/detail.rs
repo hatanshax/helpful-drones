@@ -111,7 +111,13 @@ pub fn building(b: &Standing) -> Vec<Piece> {
             Shape::Door if b.spec.kind == Kind::House => door(p.half, trim, &mut rng.clone()).into_iter().for_each(&mut add),
             _ => {
                 let tint = match p.role {
-                    _ if p.shape == Shape::Window => if b.spec.kind == Kind::House { sash } else { SILVER },
+                    _ if p.shape == Shape::Window => {
+                        if b.spec.kind == Kind::House {
+                            sash
+                        } else {
+                            SILVER
+                        }
+                    }
                     Role::Wall if p.skin == b.spec.wall => wall,
                     Role::Roof if p.skin == b.spec.skin => roof,
                     _ => PLAIN,
