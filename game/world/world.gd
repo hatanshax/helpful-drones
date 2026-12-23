@@ -56,8 +56,8 @@ func build(scenery: Dictionary) -> void:
 	rain.build(weather.rain, sky)
 	ground.build(scenery)
 	turf.build(ground)
-	open_water = OpenWater.new(scenery, sky)
-	water.build(scenery, ground.heights, open_water)
+	open_water = OpenWater.new(scenery, sky, ground)
+	water.build(scenery, open_water)
 	far.build(scenery.site, open_water)
 	var waters: Variant = scenery.site.waters
 	if waters != null:

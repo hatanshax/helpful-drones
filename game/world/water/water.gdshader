@@ -8,7 +8,6 @@ render_mode cull_disabled, depth_draw_always, shadows_disabled, ambient_light_di
 
 uniform sampler2D state : filter_nearest, repeat_disable; // depth, level, flow east, flow north
 uniform sampler2D stream : filter_linear, repeat_disable; // the same, eased between the cells
-uniform sampler2D bed : filter_linear, repeat_disable; // the ground the water stands on
 uniform sampler2D foam : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D screen : hint_screen_texture, repeat_disable, filter_linear_mipmap;
 uniform sampler2D depths : hint_depth_texture, repeat_disable, filter_nearest;
@@ -16,7 +15,6 @@ uniform sampler2D depths : hint_depth_texture, repeat_disable, filter_nearest;
 uniform vec2 origin;
 uniform float cell;
 uniform vec2 count;
-uniform vec4 ground_grid; // origin and size in metres of the bed map
 uniform float rain;
 // What hulls and rotors do to the water: height and foam, in a window with this corner and one over its width.
 uniform sampler2D wake : filter_linear, repeat_disable;

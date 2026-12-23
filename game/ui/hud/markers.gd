@@ -21,6 +21,10 @@ func _draw() -> void:
 		_mark(_ground(p), "landing", Ui.TEXT, u, "", "")
 	for c: Dictionary in b.calls:
 		_mark(_ground(c.at) + Vector3.UP * 3.0, "call", Ui.AMBER, u, "", "")
+	for c: Dictionary in b.clues:
+		# In the picture it has its brackets.
+		if b.time - c.time > 1.0:
+			_mark(Enu.point(c.at) + Vector3.UP, "clue", Ui.AMBER, u, "", "")
 	for r: Dictionary in b.reports:
 		if r.mark != "person":
 			_mark(Enu.point(r.at) + Vector3.UP * 0.8, icon(r), Ui.AMBER, u, "report", r.id)

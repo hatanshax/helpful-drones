@@ -13,7 +13,7 @@ var _data := PackedByteArray()
 var _material := ShaderMaterial.new()
 
 
-func build(scenery: Dictionary, bed: Texture2D, open: OpenWater) -> void:
+func build(scenery: Dictionary, open: OpenWater) -> void:
 	if not "water" in scenery:
 		return
 	_grid = scenery.water
@@ -21,13 +21,10 @@ func build(scenery: Dictionary, bed: Texture2D, open: OpenWater) -> void:
 	m.shader = SHADER
 	# It shows what lies beneath as it was before any smoke was drawn, so the smoke has to come later.
 	m.render_priority = -3
-	m.set_shader_parameter("bed", bed)
 	m.set_shader_parameter("foam", load("res://assets/surfaces/foam.png"))
 	m.set_shader_parameter("origin", _grid.origin)
 	m.set_shader_parameter("cell", _grid.cell)
 	m.set_shader_parameter("count", Vector2(_grid.nx, _grid.ny))
-	var g: Dictionary = scenery.ground
-	m.set_shader_parameter("ground_grid", Vector4(g.origin.x - g.cell * 0.5, g.origin.y - g.cell * 0.5, g.nx * g.cell, g.ny * g.cell))
 	m.set_shader_parameter("rain", clampf(scenery.scenario.weather.rain / 14.0, 0.0, 1.0))
 	open.dress(m)
 	_pieces()

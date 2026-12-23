@@ -38,6 +38,8 @@ func _draw_pins(b: Dictionary, u: Dictionary) -> void:
 	_pin(u, u.home, "home", Ui.TEXT)
 	for c: Dictionary in b.calls:
 		_pin(u, c.at, "call", Ui.AMBER)
+	for c: Dictionary in b.clues:
+		_pin(u, c.at, "clue", Ui.AMBER)
 	for p: Dictionary in b.people:
 		if p.stage != "safe":
 			_pin(u, p.at, "person", Ui.TAGS.get(p.tag, Ui.TEXT))

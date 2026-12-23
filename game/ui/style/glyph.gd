@@ -14,6 +14,7 @@ const SHAPES := {
 	house = '<path d="M3.500 11 12 4l8.500 7"/><path d="M6 9.500V20h12V9.500"/>',
 	ruin = '<path d="M3 20h18"/><path d="M4.500 20 8 12.500l3.500 2L15 8l4.500 12"/><path d="M9.500 17.500 13 20"/>',
 	call = '<path d="M4 5h16v11h-8l-4.500 4V16H4Z"/><path d="M10.200 8.900c.2-1.200 1-1.700 1.900-1.700 1.100 0 1.900.7 1.900 1.700 0 1.400-1.900 1.500-1.900 2.700"/><circle cx="12.100" cy="13.600" r=".5" fill="#fff"/>',
+	clue = '<path d="M8 9.200a4 4 0 1 1 5.900 3.500c-1.300.7-1.900 1.500-1.900 3"/><circle cx="12" cy="19.300" r=".9" fill="#fff"/>',
 	landing = '<path d="M3 18c1.500 0 1.500 1.200 3 1.200S7.500 18 9 18s1.500 1.200 3 1.200S13.500 18 15 18s1.500 1.200 3 1.200S19.500 18 21 18"/><path d="M12 14V4"/><path d="m8.500 10.500 3.500 3.500 3.500-3.500"/>',
 	# Dangers.
 	hazard = '<path d="M12 3.500 21.500 20h-19Z"/><path d="M12 9.500v5"/><circle cx="12" cy="17.200" r=".7" fill="#fff"/>',
@@ -73,6 +74,8 @@ const SHAPES := {
 	clock = '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/>',
 	lock = '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
 }
+## Nobody can be sure of these yet: their pins are only a rim.
+const UNSURE := ["clue"]
 const SCALE := 5.0
 
 static var _pictures := {}
@@ -103,5 +106,10 @@ static func cast(on: CanvasItem, name: String, middle: Vector2, size: float, col
 ## A pin on the map or in the world: a disc with an icon.
 static func pin(on: CanvasItem, name: String, middle: Vector2, size: float, colour: Color, dark := false) -> void:
 	on.draw_circle(middle, size * 0.5 + 1.5, Color(Ui.INK, 0.65 * colour.a), true, -1.0, true)
+	if name in UNSURE:
+		on.draw_circle(middle, size * 0.5 - 0.5, colour, false, maxf(size * 0.1, 1.5), true)
+		draw(on, name, middle, size * 0.72, colour)
+		return
 	on.draw_circle(middle, size * 0.5, colour, true, -1.0, true)
 	draw(on, name, middle, size * 0.68, Color(Ui.INK, colour.a) if not dark else Color(Ui.TEXT, colour.a))
+

@@ -21,6 +21,8 @@ var _twin: ImageTexture
 var _press := Vector2.INF
 var _moved := false
 var _scenery := {}
+## What marks and names cover already.
+var _taken: Array[Rect2] = []
 
 
 func _init(desk_: Desk, large_ := false) -> void:
@@ -92,6 +94,7 @@ func _draw_over() -> void:
 	var b := board()
 	if b.is_empty() or _scenery.is_empty():
 		return
+	_taken.clear()
 	var ruins: Array = b.ruins.map(func(r: Dictionary) -> String: return r.id)
 	var near := Rect2(Vector2.ZERO, size).grow(30.0)
 	for h: Dictionary in _scenery.buildings:
@@ -115,29 +118,35 @@ func _draw_over() -> void:
 			_over.draw_circle(on_screen(Enu.flat(u.at)), u.earshot * size.y * 0.5 / reach, Color(Ui.AMBER, 0.75), false, 1.5, true)
 	for r: Dictionary in b.ruins:
 		if not r.listened:
-			Glyph.pin(_over, "ear", on_screen(Enu.flat(r.at)), 18 if large else 15, Ui.AMBER)
-	Glyph.pin(_over, "home", on_screen(Enu.flat(b.base)), 20, Ui.TEXT)
+			_pin("ear", r.at, 18, Ui.AMBER)
+	_pin("home", b.base, 20, Ui.TEXT)
 	for p: Array in b.landings:
-		Glyph.pin(_over, "landing", on_screen(Enu.flat(p)), 18, Ui.TEXT)
+		_pin("landing", p, 18, Ui.TEXT)
 	for c: Dictionary in b.calls:
-		Glyph.pin(_over, "call", on_screen(Enu.flat(c.at)), 20, Ui.AMBER)
+		_pin("call", c.at, 20, Ui.AMBER)
+	for c: Dictionary in b.clues:
+		_pin("clue", c.at, 18, Ui.AMBER)
 	for r: Dictionary in b.reports:
 		if r.person == null:
-			Glyph.pin(_over, icon(r), on_screen(Enu.flat(r.at)), 20, Ui.DIM if r.mark == "person" else Ui.AMBER)
-	for p: Dictionary in desk.roster.people():
-		if p.stage != "safe":
-			var at := on_screen(Enu.flat(p.at))
-			Glyph.pin(_over, "person", at, 22, Ui.TAGS.get(p.tag, Ui.TEXT))
-			if large:
-				Ui.cast(_over, at + Vector2(16, 6), Words.who(p), 16)
+			_pin(icon(r), r.at, 20, Ui.DIM if r.mark == "person" else Ui.AMBER)
+	var waiting := desk.roster.people().filter(func(p: Dictionary) -> bool: return p.stage != "safe")
+	for p: Dictionary in waiting:
+		_pin("person", p.at, 22, Ui.TAGS.get(p.tag, Ui.TEXT))
 	for c: Dictionary in b.crews:
-		Glyph.pin(_over, "crew", on_screen(Enu.flat(c.at)), 20, Ui.GOOD if c.work.is != "hurt" else Ui.DANGER)
+		_pin("crew", c.at, 20, Ui.GOOD if c.work.is != "hurt" else Ui.DANGER)
 	if b.visitor:
-		Glyph.pin(_over, "helicopter", on_screen(Enu.flat(b.visitor)), 24, Ui.DANGER)
+		_pin("helicopter", b.visitor, 24, Ui.DANGER)
 	for i in b.units.size():
 		_draw_unit(b.units[i], i == desk.deck.unit)
 	if not large:
 		return
+	# Whom it is about first; what finds no room is left out.
+	for p: Dictionary in waiting:
+		_name(Words.who(p), p.at, 16, Ui.TEXT, true)
+	for i in b.units.size():
+		_name(Words.pick(b.units[i].name), b.units[i].at, 15, Ui.OWN if i == desk.deck.unit else Ui.DIM, i == desk.deck.unit)
+	for s: Dictionary in b.sectors:
+		_name_sector(s)
 	Ui.cast(_over, Vector2(size.x - 26, 34), "N", 20, Ui.TEXT, 0.5, Ui.bold)
 	_over.draw_line(Vector2(size.x - 26, 42), Vector2(size.x - 26, 62), Ui.TEXT, 2.0, true)
 	var step := 50.0 if reach < 160.0 else 100.0
@@ -148,21 +157,72 @@ func _draw_over() -> void:
 
 func _draw_sectors(b: Dictionary) -> void:
 	for s: Dictionary in b.sectors:
-		var points := PackedVector2Array()
-		var middle := Vector2.ZERO
-		for p: Array in s.outline:
-			points.append(on_screen(Enu.flat(p)))
-			middle += points[-1]
-		middle /= points.size()
+		var points := _outline(s)
+		var done := _done(s)
+		if done and not large:
+			Glyph.draw(_over, "check", _bounds(points).get_center(), 18, Ui.GOOD)
 		points.append(points[0])
-		var done: bool = s.seen > 0.995
 		_over.draw_polyline(points, Color(Ui.GOOD, 0.55) if done else Color(1, 1, 1, 0.42), 1.5, true)
-		if large:
-			Ui.cast(_over, middle, Words.pick(s.name), 17, Ui.TEXT, 0.5, Ui.bold)
-			if not done and s.seen > 0.005:
-				Ui.cast(_over, middle + Vector2(0, 20), "%d%%" % floori(s.seen * 100.0), 15, Ui.DIM, 0.5)
-		if done:
-			Glyph.draw(_over, "check", middle + Vector2(0, 18 if large else 0), 18, Ui.GOOD)
+
+
+func _outline(s: Dictionary) -> PackedVector2Array:
+	return PackedVector2Array(s.outline.map(func(p: Array) -> Vector2: return on_screen(Enu.flat(p))))
+
+
+func _bounds(points: PackedVector2Array) -> Rect2:
+	var box := Rect2(points[0], Vector2.ZERO)
+	for p in points:
+		box = box.expand(p)
+	return box
+
+
+func _done(s: Dictionary) -> bool:
+	return s.seen > 0.995
+
+
+## The name of an area and how much of it has been searched, in it or at its edge.
+func _name_sector(s: Dictionary) -> void:
+	var name := Words.pick(s.name)
+	var share := "%d%%" % floori(s.seen * 100.0) if s.seen > 0.005 and not _done(s) else ""
+	var wide := Ui.wide(name, 17, Ui.bold)
+	var all := wide + (24.0 if _done(s) else Ui.wide(share, 15) + 8.0 if share else 0.0)
+	var box := _bounds(_outline(s))
+	var middle := box.get_center()
+	for y: float in [middle.y + 6.0, box.position.y + 20.0, box.end.y - 8.0, middle.y - 26.0, middle.y + 38.0, box.position.y - 8.0, box.end.y + 20.0]:
+		var at := Vector2(middle.x - all * 0.5, y)
+		if _claim(Rect2(at - Vector2(0, 17), Vector2(all, 21))):
+			Ui.cast(_over, at, name, 17, Ui.TEXT, 0.0, Ui.bold)
+			if share:
+				Ui.cast(_over, at + Vector2(wide + 8.0, 0), share, 15, Ui.DIM)
+			elif _done(s):
+				Glyph.cast(_over, "check", at + Vector2(wide + 14.0, -6), 18, Ui.GOOD)
+			return
+
+
+func _pin(glyph: String, place: Array, wide: float, colour: Color) -> void:
+	var at := on_screen(Enu.flat(place))
+	Glyph.pin(_over, glyph, at, wide, colour)
+	_taken.append(Rect2(at, Vector2.ZERO).grow(wide * 0.5))
+
+
+## A name beside its mark, on whichever side there is room.
+func _name(text: String, place: Array, high: int, colour: Color, always := false) -> void:
+	var at := on_screen(Enu.flat(place))
+	var wide := Ui.wide(text, high)
+	var sides := [Vector2(16, 6), Vector2(-16 - wide, 6), Vector2(-wide * 0.5, 30), Vector2(-wide * 0.5, -18)]
+	for i in sides.size() + int(always):
+		var to: Vector2 = at + sides[i % sides.size()]
+		if i == sides.size() or _claim(Rect2(to - Vector2(0, high), Vector2(wide, high * 1.25))):
+			Ui.cast(_over, to, text, high, colour)
+			return
+
+
+## Whether nothing is there yet; from now on something is.
+func _claim(box: Rect2) -> bool:
+	if not Rect2(Vector2.ZERO, size).encloses(box) or _taken.any(func(t: Rect2) -> bool: return t.intersects(box)):
+		return false
+	_taken.append(box)
+	return true
 
 
 ## The house on fire: which sides have been looked at, and where it burns.
@@ -215,8 +275,7 @@ func _draw_unit(u: Dictionary, mine: bool) -> void:
 	rim.append(shape[0])
 	_over.draw_colored_polygon(shape, Ui.DANGER if u.harm else (Ui.OWN if mine else Color(0.75, 0.86, 0.93)))
 	_over.draw_polyline(rim, Color(Ui.INK, 0.8), 2.0, true)
-	if large:
-		Ui.cast(_over, at + Vector2(0, 30), Words.pick(u.name), 15, Ui.OWN if mine else Ui.DIM, 0.5)
+	_taken.append(Rect2(at, Vector2.ZERO).grow(long * 0.8))
 
 
 func _gui_input(event: InputEvent) -> void:

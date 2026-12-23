@@ -19,7 +19,7 @@ func build(site: Dictionary, water: OpenWater) -> void:
 	for r in rings.size() + 1:
 		var half: float = rings[maxi(r - 1, 0)]
 		for i in around:
-			var p := _corner(i, site.far.side) * (half - (2.0 if r == 0 else 0.0)) + centre
+			var p := corner(i, site.far.side) * (half - (2.0 if r == 0 else 0.0)) + centre
 			at.append(Vector3(p.x, heights[maxi(r - 1, 0) * around + i] - (0.6 if r == 0 else 0.0), -p.y))
 	for r in rings.size():
 		for i in around:
@@ -54,7 +54,8 @@ static func middle(site: Dictionary) -> Vector2:
 	return Vector2(g.origin[0] + (g.nx - 1) * g.cell * 0.5, g.origin[1] + (g.ny - 1) * g.cell * 0.5)
 
 
-static func _corner(i: int, side: int) -> Vector2:
+## The i-th point along a square ring, as seen from its middle, one being half a side.
+static func corner(i: int, side: int) -> Vector2:
 	var t := float(i % side) / side * 2.0 - 1.0
 	match i / side:
 		0: return Vector2(t, -1)

@@ -14,10 +14,15 @@ uniform vec4 haze; // colour of the distance, and extinction per metre
 uniform vec4 waves[8]; // kx, kz, omega, amplitude
 uniform float phases[8];
 uniform float clock;
-// Heights of the land around: along each of its square rings, and ring after ring outwards.
+// The ground of the site, where woods stand on it, and its corner and size in metres.
+uniform sampler2D bed : filter_linear, repeat_disable;
+uniform sampler2D thicket : filter_linear, repeat_disable;
+uniform vec4 ground_grid;
+// Heights of the land around, woods included: along each of its square rings, and ring after ring outwards.
 uniform sampler2D around : filter_linear, repeat_enable;
 uniform vec4 hills = vec4(0.0, 0.0, 1e6, 1.0); // middle to the east and north, half the innermost side, how many
 uniform vec2 widen = vec2(5.0, 1.13); // first distance between two rings, and how it grows
+uniform float treetops = 10.0; // m above the ground
 
 vec3 sky_at(vec3 d, float blur) {
 	d.y = abs(d.y);
@@ -33,6 +38,8 @@ vec2 heave(vec2 p) {
 }
 
 float land_height(vec2 p) {
+	vec2 here = (vec2(p.x, -p.y) - ground_grid.xy) / ground_grid.zw;
+	if (all(lessThan(abs(here - 0.5), vec2(0.5)))) return textureLod(bed, here, 0.0).r + treetops * textureLod(thicket, here, 0.0).r;
 	vec2 q = vec2(p.x - hills.x, -p.y - hills.y);
 	float far = max(abs(q.x), abs(q.y));
 	if (far < hills.z) return -1e3;
@@ -45,12 +52,12 @@ float land_height(vec2 p) {
 // The hills that a mirrored ray meets, and how much of it.
 vec4 land_at(vec3 from, vec3 way) {
 	float met = 0.0, far = 1.0, t = 24.0;
-	for (int i = 0; i < 10; i++) {
+	for (int i = 0; i < 12; i++) {
 		vec3 p = from + way * t;
 		float over = smoothstep(-0.015, 0.02, (land_height(p.xz) - p.y) / t);
 		if (over > met) far = t;
 		met = max(met, over);
-		t *= 1.6;
+		t *= 1.46;
 	}
 	vec3 woods = vec3(0.036, 0.047, 0.022) * daylight;
 	return vec4(mix(haze.rgb, woods, exp(-haze.a * far)), met);
