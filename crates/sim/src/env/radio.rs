@@ -26,7 +26,7 @@ pub fn received(world: &World, band: &Band, a: Vec3, b: Vec3) -> f64 {
     // Lower frequencies penetrate better, roughly with the square root of frequency.
     let ease = (band.megahertz / 2400.0).sqrt();
     let mut solid = 0.0;
-    world.through(a, b, crate::layer::SCENERY | crate::layer::DEBRIS | crate::layer::FOLIAGE, |s, thick| solid += (Surface::of(s).radio_loss() * thick).min(40.0) * ease);
+    world.through(a, b, crate::layer::SOLID | crate::layer::FOLIAGE, |s, thick| solid += (Surface::of(s).radio_loss() * thick).min(40.0) * ease);
     // Above a certain loss the path over or around the obstacle wins.
     let bent = 22.0 + 10.0 * (d / 50.0).ln_1p() * ease;
     band.power - free - solid.min(bent.max(26.0) * (0.55 + 0.45 * ease))

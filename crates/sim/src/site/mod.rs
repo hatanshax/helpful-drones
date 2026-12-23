@@ -66,6 +66,8 @@ pub struct Site {
     pub before: Terrain,
     /// As it is now.
     pub now: Terrain,
+    /// Level of the sea.
+    pub sea: f64,
     pub buildings: Vec<Standing>,
 }
 
@@ -126,7 +128,8 @@ impl Site {
             })
         };
         spec.props.retain(|p| !(props::is_light(&p.kind) && buried(p.at)));
-        Ok(Self { spec, root: root.into(), before, now, buildings })
+        let sea = spec.river.as_ref().map_or(f64::NEG_INFINITY, |r| r.tide);
+        Ok(Self { spec, root: root.into(), before, now, sea, buildings })
     }
 
     /// Puts the ground, buildings and fences into the physics world. Tags carry the building's index.
@@ -141,7 +144,11 @@ impl Site {
                 {
                     continue;
                 }
-                let layer = if b.ruin.is_some() { layer::DEBRIS } else { layer::SCENERY };
+                let layer = match (&b.ruin, p.skin) {
+                    (Some(_), _) => layer::DEBRIS,
+                    (None, Skin::Glass) => layer::GLASS,
+                    _ => layer::SCENERY,
+                };
                 world.fix(Fixed { hull: hulls.get(p), pose: b.pose_now(i), material: p.skin.surface().material(), layer, tag: k as u64 + 1 });
             }
         }
@@ -150,7 +157,7 @@ impl Site {
                 world.fix(Fixed { hull: hulls.get(&piece), pose: piece.pose, material: piece.skin.surface().material(), layer: layer::SCENERY, tag: 0 });
             }
         }
-        props::install_all(&self.spec, &self.now, world);
+        props::install_all(&self.spec, &self.now, self.sea, world);
         world.prepare();
     }
 }

@@ -302,7 +302,7 @@ struct About {
     before: Terrain,
     water: Option<(hd_sim::physics::Vec2, f64, [usize; 2])>,
     waves: Vec<f32>,
-    smoke: Option<(hd_sim::physics::Vec3, f64, [usize; 3])>,
+    smoke: Option<(hd_sim::physics::Vec3, f64, [usize; 3], Vec<u8>)>,
     twin: (hd_sim::physics::Vec2, f64, [usize; 2]),
 }
 
@@ -315,13 +315,13 @@ fn about(s: &Sim) -> About {
             "buildings": s.site.buildings.iter().map(|b| serde_json::json!({
                 "id": b.spec.id, "outline": b.outline(), "ruined": b.ruin.is_some(), "kind": b.spec.kind, "name": b.spec.name, "at": b.frame.p, "yaw": b.spec.yaw, "size": b.spec.size, "floors": b.spec.floors,
             })).collect::<Vec<_>>(),
-            "units": s.units.iter().map(|u| serde_json::json!({ "id": u.id, "model": u.model, "name": text(&u.name), "nozzle": u.nozzle, "mount": u.eye.mount })).collect::<Vec<_>>(),
+            "units": s.units.iter().map(|u| serde_json::json!({ "id": u.id, "model": u.model, "name": text(&u.name), "nozzle": u.nozzle.is_some(), "mount": u.eye.mount })).collect::<Vec<_>>(),
         }),
         now: s.site.now.clone(),
         before: s.site.before.clone(),
         water: s.water.as_ref().map(|w| (w.origin, w.cell, [w.nx, w.ny])),
         waves: s.water.as_ref().map_or(Vec::new(), |w| w.ripples.iter().flat_map(|r| [r.k.x as f32, -r.k.y as f32, r.omega as f32, r.amp as f32, r.phase as f32]).collect()),
-        smoke: s.smoke.as_ref().map(|k| (k.origin, k.cell, k.n)),
+        smoke: s.smoke.as_ref().map(|k| (k.origin, k.cell, k.n, k.daylight())),
         twin: (s.twin.origin, hd_sim::twin::CELL, [s.twin.nx, s.twin.ny]),
     }
 }
@@ -340,8 +340,8 @@ impl About {
         if let Some((o, cell, n)) = self.water {
             d.set("water", &vdict! { "origin" => flat(o), "cell" => cell, "nx" => n[0] as i64, "ny" => n[1] as i64, "waves" => &PackedFloat32Array::from(&self.waves[..]) });
         }
-        if let Some((o, cell, n)) = self.smoke {
-            d.set("smoke", &vdict! { "origin" => point(o), "cell" => cell, "nx" => n[0] as i64, "ny" => n[1] as i64, "nz" => n[2] as i64 });
+        if let Some((o, cell, n, daylight)) = &self.smoke {
+            d.set("smoke", &vdict! { "origin" => point(*o), "cell" => *cell, "nx" => n[0] as i64, "ny" => n[1] as i64, "nz" => n[2] as i64, "daylight" => &PackedByteArray::from(&daylight[..]) });
         }
         let (o, cell, n) = self.twin;
         d.set("twin", &vdict! { "origin" => flat(o), "cell" => cell, "nx" => n[0] as i64, "ny" => n[1] as i64 });
@@ -372,7 +372,7 @@ fn picture(s: &mut Sim, seen: Seen) -> Pictures {
     let mut out = Pictures { seen, ..Default::default() };
     // Calm rivers look the same all day; floods are drawn anew ten times a second.
     if let Some(w) = s.water.as_ref().filter(|w| seen.water < 0.0 || (!w.steady && (s.time - seen.water).abs() > 0.095)) {
-        out.water = Some(w.frame().flat_map(|c| c.map(|v| f16::from_f32(v).to_le_bytes())).flatten().collect());
+        out.water = Some(w.frame().into_iter().flat_map(|c| c.map(|v| f16::from_f32(v).to_le_bytes())).flatten().collect());
         out.seen.water = s.time;
     }
     if let Some(k) = s.smoke.as_ref().filter(|_| seen.smoke < 0.0 || (s.time - seen.smoke).abs() > 0.095) {
@@ -399,7 +399,8 @@ fn frame(f: &Frame) -> VarDictionary {
             Act::Stand => "stand", Act::Walk => "walk", Act::Run => "run", Act::Kneel => "kneel", Act::Carry => "carry", Act::Down => "down",
         }, "on" => &c.on.map_or(Variant::nil(), |p| point(p).to_variant()) }.to_variant()).collect::<VarArray>(),
         "parcels" => &f.parcels.iter().map(|p| vdict! { "item" => &to_variant(&serde_json::to_value(p.item).unwrap_or_default()), "pose" => solid(&p.pose), "taken" => p.taken }.to_variant()).collect::<VarArray>(),
-        "flames" => &f.flames.iter().map(|p| vdict! { "at" => point(p.at), "radius" => p.radius, "power" => p.power }.to_variant()).collect::<VarArray>(),
+        "flames" => &f.flames.iter().map(|p| vdict! { "id" => p.id as i64, "at" => point(p.at), "radius" => p.radius, "power" => p.power, "charred" => p.charred }.to_variant()).collect::<VarArray>(),
+        "vent" => &f.vent.map_or(Variant::nil(), |v| vdict! { "at" => point(v.at), "spread" => Vector2::new(v.spread.x as f32, v.spread.y as f32), "soot" => v.soot, "heat" => v.heat }.to_variant()),
         "visitor" => &f.visitor.map_or(Variant::nil(), |p| point(p).to_variant()),
         "hook" => &f.hook.map_or(Variant::nil(), |p| point(p).to_variant()),
         "stream" => &f.stream.iter().map(|p| point(*p)).collect::<PackedVector3Array>(),
@@ -425,6 +426,8 @@ fn machine(m: &Machine) -> VarDictionary {
         "push" => m.push,
         "hook" => &m.hook.map_or(Variant::nil(), |p| point(p).to_variant()),
         "laden" => m.laden,
+        "nozzle" => Vector2::new(m.nozzle[0] as f32, m.nozzle[1] as f32),
+        "hose" => &m.hose.iter().map(|p| point(*p)).collect::<PackedVector3Array>(),
     }
 }
 

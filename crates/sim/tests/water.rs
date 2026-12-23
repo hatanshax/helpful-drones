@@ -18,7 +18,7 @@ fn still_water_stays_still_over_rough_ground() {
     w.fill(0.8, 0..n * n);
     let before = w.volume();
     run(&mut w, 60.0);
-    let fastest = w.frame().map(|c| c[2].hypot(c[3])).fold(0.0, f32::max);
+    let fastest = w.frame().iter().map(|c| c[2].hypot(c[3])).fold(0.0, f32::max);
     assert!(fastest < 2e-3, "spurious current {fastest} m/s");
     assert!((w.volume() / before - 1.0).abs() < 1e-4);
 }
@@ -34,7 +34,7 @@ fn dam_break_matches_ritter() {
     let (g, h0, t, dam) = (9.80665_f64, 2.0_f64, w.time, nx as f64 * dx / 2.0);
     let c = (g * h0).sqrt();
     let (mut worst, mut sum) = (0.0_f64, 0.0);
-    for (i, cell) in w.frame().enumerate().take(nx) {
+    for (i, cell) in w.frame().iter().enumerate().take(nx) {
         let s = ((i as f64 + 0.5) * dx - dam) / t;
         let exact = if s < -c {
             h0

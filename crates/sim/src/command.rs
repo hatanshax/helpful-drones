@@ -18,6 +18,9 @@ const SERVICE: f64 = 30.0;
 const CLEARANCE: f64 = 5.0;
 /// Charge below which no flight starts.
 const RESERVE: f64 = 0.20;
+/// Radiant heat, kW/m2, and air, C, that a robot is kept out of.
+const SEAR: f64 = 5.0;
+const SCALD: f64 = 130.0;
 
 type Outcome = Result<(), Refusal>;
 
@@ -76,17 +79,19 @@ impl Sim {
                 c.pilot.transit = height.clamp(15.0, 150.0);
                 Ok(())
             }
-            Order::Look { unit, yaw, pitch, fov } => {
+            Order::Look { unit, yaw, pitch, fov, pan } => {
                 let k = self.ready(&unit)?;
                 let eye = &mut self.units[k].eye;
                 let fov = fov.unwrap_or(eye.want.2);
                 eye.aim(yaw, pitch, fov);
+                eye.pan = pan;
                 self.units[k].gaze = None;
                 Ok(())
             }
             Order::Track { unit, at } => {
                 let k = self.ready(&unit)?;
                 self.units[k].gaze = at;
+                self.units[k].eye.pan = 0.0;
                 Ok(())
             }
             Order::Thermal { unit, on } => {
@@ -134,12 +139,11 @@ impl Sim {
                 self.units[k].mast_goal = up.clamp(0.0, 1.0);
                 Ok(())
             }
-            Order::Hose { unit, on, yaw, pitch } => {
+            Order::Hose { unit, on, at } => {
                 let k = self.ready(&unit)?;
-                if !self.units[k].nozzle {
-                    return Err(Refusal::NotFitted);
-                }
-                self.units[k].hose = on.then(|| (yaw.clamp(-1.2, 1.2), pitch.clamp(-0.3, 1.0)));
+                let n = self.units[k].nozzle.as_mut().ok_or(Refusal::NotFitted)?;
+                (n.open, n.on) = (on, at);
+                self.units[k].helm.face = None;
                 Ok(())
             }
             Order::Release { unit, item } => {
@@ -362,13 +366,18 @@ impl Sim {
         out
     }
 
+    /// Whether a robot had better not go there: reported as blocked, or so near a fire that it would not last.
+    pub(crate) fn blocked(&self, p: Vec2) -> bool {
+        let hot = |p: Vec3| self.fires.flux(p) > SEAR || self.smoke.as_ref().is_some_and(|m| m.at(p).celsius > SCALD);
+        self.reports.iter().any(|r| !r.gone && r.mark == Mark::Blocked && (r.at.truncate() - p).length() < 3.0) || self.fires.power() > 0.0 && hot(p.extend(self.footing(p) + 0.4))
+    }
+
     /// How a vehicle on the ground or the water gets to a place, as far as the shared map tells.
     fn way(&self, k: usize, to: Vec2, near: Option<f64>) -> Result<Vec<Vec2>, Refusal> {
         let from = self.units[k].nav.pos.truncate();
-        let marked = |p: Vec2| self.reports.iter().any(|r| !r.gone && r.mark == Mark::Blocked && (r.at.truncate() - p).length() < 3.0);
         let way = match &self.units[k].craft {
             Craft::Air(_) => None,
-            Craft::Ground(_) => self.twin.drive(from, to, near, self.water.as_ref(), marked),
+            Craft::Ground(_) => self.twin.drive(from, to, near, self.water.as_ref(), |p| self.blocked(p)),
             Craft::Sea(_) => self.water.as_ref().and_then(|w| match near {
                 // Close enough to see it all, the boat picks its place itself, and goes round a wall that lies between.
                 Some(r) if r < 4.0 && (to - from).length() < 12.0 => match berth(&self.world, w, to, r, from) {

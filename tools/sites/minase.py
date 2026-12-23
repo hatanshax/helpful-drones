@@ -29,6 +29,7 @@ west = np.maximum(-(x + 222 + 9 * np.sin(y / 70 + 1)), 0)
 rough = land.noise(90, 5)
 hills = 0.36 * east**1.08 * (1 + 0.4 * rough) + 0.42 * west**1.08 * (1 + 0.35 * rough)
 land.z = plain + 0.10 * land.noise(35, 3) + hills
+natural = land.z.copy()
 
 river = curve([(-168, 340), (-150, 230), (-122, 120), (-116, 30), (-124, -60), (-140, -160), (-152, -260), (-156, -340)])
 d, i = land.near(river)
@@ -54,6 +55,7 @@ land.z = np.where(quay, 1.65, land.z)
 land.kind[quay] = SURFACE["concrete"]
 basin = (x > 14) & (x < 198) & (y <= -251)
 land.z = np.where(basin, np.minimum(land.z, -4.0), land.z)
+land.kind[basin & (y > -254)] = SURFACE["concrete"]
 
 yard_level = 6.6
 land.pad((64, 208), (92, 92), 0, yard_level, margin=0, skirt=6, surface="soil")
@@ -314,6 +316,50 @@ places = [
     dict(name=dict(ja="浜町", en="Hamacho"), at=(0, -165, 3)),
 ]
 
+# --- The headland east of the harbour -------------------------------------------------------------------------
+# Shaped last, so that nothing else moves. The coast road leaves through a gallery into a tunnel, harbour and road have
+# cut slopes with benches above them, and beyond the quay the hill falls to the sea as a cliff.
+PORTAL, SHED, LEVEL = 190.0, 162.0, 4.9
+
+
+def benches(d):
+    """How high ground may stand this far behind the foot of a cut: lifts of 7 m at 60 degrees with a bench on each."""
+    n, r = np.divmod(np.maximum(d, 0), 6.4)
+    return 7.0 * (n + np.minimum(r / 4.2, 1))
+
+
+course = np.interp(np.minimum(x, PORTAL), coast[:, 0], coast[:, 1])
+gallery = dict(ends=[(px, float(np.interp(px, coast[:, 0], coast[:, 1]))) for px in (SHED, PORTAL)], width=9.0, level=LEVEL)
+past = np.maximum(x - PORTAL, 0)
+off_road = np.hypot(past, y - course) - 5.6
+off_quay = np.hypot(np.maximum(x - 198, 0), np.maximum(y + 219, 0))
+above = LEVEL + np.where((x > SHED) & (off_road > 0), 6.6, 0) + benches(off_road)
+above = np.where((y < course) & (x < PORTAL + 1), LEVEL, above)
+cut = np.minimum(above, 1.65 + benches(off_quay))
+sea_cliff = 0.6 + 2.4 * np.maximum(y - (shore - 6), 0) * (1 + 0.5 * rough)
+old_road, _ = land.near(np.vstack([coast, dyke]))
+base = np.where((old_road < 13) & (x > PORTAL - 4), natural, land.z)
+head = (x > 138) & (y > -300) & (y < -150) & ~quay & ~basin
+shaped = np.where(head, np.minimum(base, np.where(x > 198, np.minimum(cut, sea_cliff), cut)), land.z)
+bared = head & (shaped < base - 0.4)
+land.kind[head & (old_road < 13) & (x > PORTAL)] = SURFACE["grass"]
+land.kind[bared & ((cut < sea_cliff) | (x < 198)) & ((off_road > -0.6) | (x > PORTAL))] = SURFACE["concrete"]
+land.z = shaped
+gy, gx = np.gradient(land.z)
+bare = ndimage.binary_dilation(bared, iterations=2) | (np.hypot(gx, gy) > 1.1) | (head & (x < PORTAL + 4) & (off_road < 6))
+for name in trees:
+    trees[name] = [t for t in trees[name] if not (t[0] > 150 and t[1] < -150 and bare[int(round(t[1] + 320)), int(round(t[0] + 320))])]
+grown = cKDTree([t[:2] for t in trees["cedar"] + trees["oak"]])
+wild = np.random.default_rng(31)
+for px, py in scatter(wild, land, 160, 3.0, lambda a, b: old_road[int(round(b + 320)), int(round(a + 320))] < 13 and not bare[int(round(b + 320)), int(round(a + 320))] and grown.query((a, b))[0] > 2.9,
+                      ((PORTAL + 6, 318), (-222, -180))):
+    trees["cedar" if stand[int(round(py + 320)), int(round(px + 320))] > -0.12 else "oak"].append([px, py, float(wild.uniform(0.7, 1.15)), float(wild.uniform(0, 360))])
+for r in roads:
+    pts = r["points"]
+    if pts[0][1] < -200 and pts[-1][0] > 200:
+        stop = PORTAL if r["class"] == "highway" else 156.0
+        r["points"] = [q for q in pts if q[0] < stop - 1] + [(stop, float(np.interp(stop, [q[0] for q in pts], [q[1] for q in pts])))]
+
 # --- Beyond the edge -----------------------------------------------------------------------------------------
 noise = far.Noise(23)
 upstream = curve([(-168, 330), (-206, 520), (-150, 780), (-40, 1050), (-80, 1400), (60, 1800), (90, 2400), (260, 3900)], 8.0)
@@ -388,7 +434,7 @@ site = dict(
     id="minase", name=dict(ja="水無瀬町", en="Minase"), credit="Fictional town, authored for this project.",
     geo=dict(lat=37.2, lon=136.6, alt=0.0), grid=dict(origin=(-320.0, -320.0), cell=1.0, nx=land.n, ny=land.n),
     river=dict(inflow=[(-178, 304), (-148, 318)], course=(0.16, -0.99), shore=-262.0, tide=0.0),
-    roads=roads, buildings=buildings, fences=fences, poles=poles, wires=wires, bridges=[bridge], props=props, places=places, trees=trees, far=round_)
+    roads=roads, buildings=buildings, fences=fences, poles=poles, wires=wires, bridges=[bridge], galleries=[gallery], props=props, places=places, trees=trees, far=round_)
 write(OUT, "site.json", site)
 save(OUT, None, land)
 

@@ -19,8 +19,9 @@ const HIT: f64 = 0.45;
 pub struct Fuel {
     pub at: Vec3,
     pub radius: f64,
-    /// Remaining energy, MJ.
+    /// Remaining energy and what there was, MJ.
     pub energy: f64,
+    full: f64,
     /// Peak heat release, kW.
     pub peak: f64,
     /// Growth coefficient of a t-squared fire, kW/s2.
@@ -34,10 +35,39 @@ pub struct Fuel {
     pub wet: f64,
 }
 
+/// Energy set free by the time most of the surface is black, MJ.
+const CHAR: f64 = 12.0;
+
+/// Growth of the fire in one stack of goods, kW/s2: a little faster than what fire engineers call medium.
+const GROWTH: f64 = 0.015;
+
 impl Fuel {
     pub fn new(at: Vec3, volume: f64) -> Self {
-        Self { at, radius: volume.cbrt() * 0.6, energy: volume * 900.0, peak: 900.0 * volume.powf(0.7), growth: 0.030, power: 0.0, burning: None, dose: 0.0, wet: 0.0 }
+        Self {
+            at,
+            radius: volume.cbrt() * 0.6,
+            energy: volume * 900.0,
+            full: volume * 900.0,
+            peak: 900.0 * volume.powf(0.7),
+            growth: GROWTH,
+            power: 0.0,
+            burning: None,
+            dose: 0.0,
+            wet: 0.0,
+        }
     }
+}
+
+impl Fuel {
+    /// How far its surface has turned to char, 0 to 1.
+    pub fn charred(&self) -> f64 {
+        1.0 - ((self.energy - self.full) / CHAR).exp()
+    }
+}
+
+/// Height of the flames over burning goods, m (Heskestad, for a fire about a metre wide).
+pub fn flame(power: f64) -> f64 {
+    (0.235 * power.max(0.0).powf(0.4) - 1.02).max(0.0)
 }
 
 #[derive(Clone, Debug, Default)]
@@ -58,6 +88,12 @@ impl Fires {
         self.fuels.iter().map(|f| f.power).sum()
     }
 
+    /// Heat that flames bring to goods above them, on the next shelf: far more than those beside them get, kW/m2.
+    fn lick(&self, at: Vec3) -> f64 {
+        let over = |f: &&Fuel| f.power > 0.0 && at.z > f.at.z + 0.3 && at.z < f.at.z + 0.6 + flame(f.power) && (at - f.at).truncate().length() < f.radius + 0.4;
+        self.fuels.iter().filter(over).map(|f| 35.0 * (f.power / 300.0).min(1.0)).sum()
+    }
+
     /// Radiant heat arriving at a point, kW/m2.
     pub fn flux(&self, at: Vec3) -> f64 {
         self.fuels.iter().filter(|f| f.power > 0.0).map(|f| RADIANT * f.power / (12.57 * (f.at - at).length_squared().max(f.radius * f.radius))).sum()
@@ -75,7 +111,7 @@ impl Fires {
     }
 
     pub fn step(&mut self, dt: f64) {
-        let flux: Vec<f64> = self.fuels.iter().map(|f| if f.burning.is_some() { 0.0 } else { self.flux(f.at) }).collect();
+        let flux: Vec<f64> = self.fuels.iter().map(|f| if f.burning.is_some() { 0.0 } else { self.flux(f.at) + self.lick(f.at) }).collect();
         for (f, q) in self.fuels.iter_mut().zip(flux) {
             // Whatever water is there boils off first.
             let boil = |heat: f64, wet: &mut f64| {

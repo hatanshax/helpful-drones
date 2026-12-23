@@ -51,6 +51,7 @@ fn shapes(kind: &str) -> Vec<Solid> {
         "bin" => vec![solid([0.22, 0.24, 0.3], [0.0, 0.0, 0.3], Plastic)],
         "plant_pots" => vec![solid([0.3, 0.6, 0.16], [0.0, 0.0, 0.16], Concrete)],
         "post_box" => vec![solid([0.23, 0.23, 0.66], [0.0, 0.0, 0.66], Metal)],
+        "fishing_boat" => vec![solid([3.4, 0.92, 0.60], [0.1, 0.0, 0.62], Plastic)],
         "road_cone" => vec![solid([0.12, 0.12, 0.35], [0.0, 0.0, 0.35], Plastic)],
         "road_mirror" | "sign_shelter" => vec![solid([0.05, 0.05, 1.3], [0.0, 0.0, 1.3], Metal), solid([0.05, 0.38, 0.45], [0.05, 0.0, 2.3], Metal)],
         "guard_rail" => vec![solid([2.0, 0.08, 0.2], [0.0, 0.0, 0.7], Metal), solid([2.0, 0.05, 0.35], [0.0, 0.05, 0.35], Metal)],
@@ -66,8 +67,16 @@ pub fn is_light(kind: &str) -> bool {
     matches!(kind, "aircon" | "gas_bottles" | "bicycle" | "bin" | "plant_pots" | "shrub" | "shrub_round")
 }
 
-pub fn install(prop: &Prop, ground: &Terrain, world: &mut World) {
-    let base = Pose::new(prop.at.extend(ground.height(prop.at.x, prop.at.y) + prop.lift), Quat::from_rotation_z(prop.yaw.to_radians()));
+/// Where an object is: standing on the ground or, if it is a boat, afloat where that is higher.
+pub fn place(prop: &Prop, ground: &Terrain, sea: f64) -> Pose {
+    const DRAUGHT: f64 = 0.26;
+    let low = ground.height(prop.at.x, prop.at.y);
+    let z = if prop.kind == "fishing_boat" { low.max(sea - DRAUGHT) } else { low };
+    Pose::new(prop.at.extend(z + prop.lift), Quat::from_rotation_z(prop.yaw.to_radians()))
+}
+
+pub fn install(prop: &Prop, ground: &Terrain, sea: f64, world: &mut World) {
+    let base = place(prop, ground, sea);
     for s in shapes(&prop.kind) {
         world.fix(Fixed {
             hull: Arc::new(Hull::cuboid(s.half * prop.scale)),
@@ -144,9 +153,9 @@ fn bridge(b: &Bridge, ground: &Terrain, world: &mut World) {
 }
 
 /// Everything on the site that is not a building or a fence.
-pub fn install_all(spec: &Spec, ground: &Terrain, world: &mut World) {
+pub fn install_all(spec: &Spec, ground: &Terrain, sea: f64, world: &mut World) {
     for p in &spec.props {
-        install(p, ground, world);
+        install(p, ground, sea, world);
     }
     for (species, list) in &spec.trees {
         let (r, trunk, wide, crown) = tree_size(species);
@@ -165,5 +174,8 @@ pub fn install_all(spec: &Spec, ground: &Terrain, world: &mut World) {
     }
     for b in &spec.bridges {
         bridge(b, ground, world);
+    }
+    for (pose, half) in spec.galleries.iter().flat_map(|g| g.blocks()) {
+        world.fix(Fixed { hull: Arc::new(Hull::cuboid(half)), pose, material: Surface::Concrete.material(), layer: layer::SCENERY, tag: 0 });
     }
 }

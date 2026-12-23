@@ -8,6 +8,7 @@ use crate::sense::Eye;
 use hd_physics::{Hull, Pose, Terrain, Vec2, Vec3, World};
 use rayon::prelude::*;
 use serde::Serialize;
+use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::f64::consts::FRAC_PI_4;
@@ -16,12 +17,24 @@ use std::sync::Arc;
 pub const CELL: f64 = 2.0;
 /// Coarsest picture, in metres per pixel, from which the ground can be judged.
 const DETAIL: f64 = 0.055;
+/// A step that is no trouble to anybody: a kerb, or the floor of a hall, m.
+const KERB: f64 = 0.15;
+/// Contrast below which it judges nothing any more.
+const DIM: f64 = 0.15;
 /// Speed a boat keeps in reserve of its best when a way is planned for it, m/s.
 const CRUISE: f64 = 0.85 * crate::vehicle::Boat::SPEED;
 /// Seconds between two looks.
 const LOOK: f64 = 0.2;
 /// Deepest water a rescuer may wade, m.
 const WADE: f64 = 0.45;
+/// Headroom of what counts as seen from indoors: higher up are only the roof and what hangs from it, m.
+const HEADROOM: f64 = 2.2;
+/// How far around itself a robot searches from one place indoors, m.
+const GLANCE: f64 = 8.0;
+/// Height of the middle of somebody lying on the floor, m.
+const LYING: f64 = 0.25;
+/// Room a tracked robot needs to either side of its middle, m.
+const BESIDE: f64 = 0.36;
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Truth {
@@ -59,6 +72,9 @@ pub struct Twin {
     roof: Vec<Option<f32>>,
     fenced: Vec<u8>,
     berth: Vec<f32>,
+    /// Outlines of buildings that can be driven into, and the cells under their roofs.
+    halls: Vec<[Vec2; 4]>,
+    indoors: Vec<bool>,
     /// When each cell was last seen, or negative.
     seen: Vec<f32>,
     /// Chance that somebody sitting there would have been noticed by now.
@@ -68,9 +84,9 @@ pub struct Twin {
 }
 
 impl Twin {
-    /// `roof` tells where buildings stood before the disaster and up to what height, `fences` lists stretches of wall
-    /// and fence.
-    pub fn new(world: &World, before: &Terrain, roof: impl Fn(Vec2) -> Option<f64>, fences: impl Iterator<Item = [Vec2; 2]>) -> Self {
+    /// `roof` tells where buildings stood before the disaster and up to what height, `halls` which of them can be entered,
+    /// `fences` lists stretches of wall and fence.
+    pub fn new(world: &World, before: &Terrain, roof: impl Fn(Vec2) -> Option<f64>, halls: Vec<[Vec2; 4]>, fences: impl Iterator<Item = [Vec2; 2]>) -> Self {
         let size = (before.nx - 1) as f64 * before.cell;
         let nx = (size / CELL) as usize;
         let ny = ((before.ny - 1) as f64 * before.cell / CELL) as usize;
@@ -83,6 +99,8 @@ impl Twin {
             roof: Vec::new(),
             fenced: vec![0; nx * ny],
             berth: vec![9.0; nx * ny],
+            halls,
+            indoors: Vec::new(),
             seen: vec![-1.0; nx * ny],
             searched: vec![0.0; nx * ny],
             version: 1,
@@ -94,6 +112,7 @@ impl Twin {
             })
             .collect();
         twin.roof = (0..nx * ny).map(|i| roof(twin.centre(i)).map(|z| z as f32)).collect();
+        twin.indoors = (0..nx * ny).map(|i| twin.enclosed(twin.centre(i))).collect();
         fences.for_each(|f| twin.fence(f));
         twin.refresh(world, None);
         twin
@@ -106,6 +125,11 @@ impl Twin {
     pub fn index(&self, p: Vec2) -> Option<usize> {
         let g = (p - self.origin) / CELL;
         (g.x >= 0.0 && g.y >= 0.0 && g.x < self.nx as f64 && g.y < self.ny as f64).then(|| g.y as usize * self.nx + g.x as usize)
+    }
+
+    /// Whether a place lies under the roof of a building that can be entered.
+    pub fn enclosed(&self, p: Vec2) -> bool {
+        self.halls.iter().any(|h| inside(h, p))
     }
 
     /// Cuts the links between cells on either side of a fence.
@@ -146,6 +170,12 @@ impl Twin {
         let body = Arc::new(Hull::cuboid(Vec3::new(0.22, 0.22, 0.62)));
         let me = &*self;
         let wanted = |i: usize| near.is_none_or(|(p, r)| (me.centre(i) - p).length() < r);
+        // How high somebody climbs to stand at a spot, on low debris if need be.
+        let climb_at = |p: Vec2| {
+            let g = ground.height(p.x, p.y);
+            let foot = world.ray(p.extend(g + 2.0), -Vec3::Z, 2.5, layer::SOLID, None).map_or(g, |h| h.point.z);
+            (foot - g < 0.75 && !world.blocked(&body, &Pose::at(p.extend(foot + 0.95)), layer::SOLID)).then_some((foot - g - KERB).max(0.0))
+        };
         let fresh: Vec<Truth> = (0..me.truth.len())
             .into_par_iter()
             .map(|i| {
@@ -155,19 +185,12 @@ impl Twin {
                 let c = me.centre(i);
                 let floor = ground.height(c.x, c.y);
                 let top = world.ray(Vec3::new(c.x, c.y, floor + 40.0), -Vec3::Z, 45.0, layer::SOLID, None).map_or(floor, |h| h.point.z);
-                // Try to stand at five spots of the cell, on low debris if need be.
-                let (mut good, mut climb) = (0, 0.0_f64);
-                for (dx, dy) in [(0.0, 0.0), (0.55, 0.55), (-0.55, 0.55), (0.55, -0.55), (-0.55, -0.55)] {
-                    let (x, y) = (c.x + dx, c.y + dy);
-                    let g = ground.height(x, y);
-                    let foot = world.ray(Vec3::new(x, y, g + 2.0), -Vec3::Z, 2.5, layer::SOLID, None).map_or(g, |h| h.point.z);
-                    if foot - g < 0.75 && !world.blocked(&body, &Pose::at(Vec3::new(x, y, foot + 0.95)), layer::SOLID) {
-                        good += 1;
-                        climb += (foot - g).max(0.0);
-                    }
-                }
+                // Try to stand at five spots of the cell.
+                let spots = [(0.0, 0.0), (0.55, 0.55), (-0.55, 0.55), (0.55, -0.55), (-0.55, -0.55)];
+                let climbs: Vec<f64> = spots.iter().filter_map(|(x, y)| climb_at(c + Vec2::new(*x, *y))).collect();
+                let good = climbs.len();
                 // Squeezing past something takes longer than an open lane.
-                let effort = if good >= 3 { 1.0 + 3.0 * climb / good as f64 + 0.5 * (5 - good) as f64 } else { 0.0 };
+                let effort = if good >= 3 { 1.0 + 3.0 * climbs.iter().sum::<f64>() / good as f64 + 0.5 * (5 - good) as f64 } else { 0.0 };
                 Truth { floor: floor as f32, top: top as f32, effort: effort as f32, links: 0, rolls: 0 }
             })
             .collect();
@@ -187,10 +210,19 @@ impl Twin {
                         continue;
                     }
                     // Thin walls and fences hide between samples; look across. People climb over the lowest, tracks do not.
-                    let clear = |z: f64| world.clear(me.centre(i).extend(a.floor as f64 + z), me.centre(j).extend(b.floor as f64 + z), layer::SOLID, None);
-                    if clear(0.95) {
+                    // A little beyond both ends: a wall may stand right on the middle of a cell.
+                    let clear = |z: f64, aside: f64| {
+                        let (p, q) = (me.centre(i).extend(a.floor as f64 + z), me.centre(j).extend(b.floor as f64 + z));
+                        let (more, aside) = ((q - p) * 0.02, (q - p).truncate().normalize().perp().extend(0.0) * aside);
+                        world.clear(p + aside - more, q + aside + more, layer::SOLID, None)
+                    };
+                    // Between racks and goods the tracks need their width.
+                    let wide = || !(me.indoors[i] && me.indoors[j]) || clear(0.40, BESIDE) && clear(0.40, -BESIDE);
+                    // Between the boards of a rack there is a view, but no way through.
+                    let racked = me.indoors[i] && climb_at(me.centre(i).lerp(me.centre(j), 0.5)).is_none();
+                    if clear(0.95, 0.0) && !racked {
                         bits |= 1 << k;
-                        rolls |= ((step < 0.6 && clear(0.40)) as u8) << k;
+                        rolls |= ((step < 0.6 && clear(0.40, 0.0) && wide()) as u8) << k;
                     }
                 }
                 (bits, rolls)
@@ -202,10 +234,11 @@ impl Twin {
         self.version += 1;
     }
 
-    /// Marks what a camera picture covers well enough to judge.
-    pub fn observe(&mut self, world: &World, eye: &Eye, pose: &Pose, me: hd_physics::BodyId, time: f64, haze: f64) -> usize {
+    /// Marks what a camera picture covers well enough to judge. `clear` tells how much of the contrast between two points
+    /// the air between them leaves.
+    pub fn observe(&mut self, world: &World, eye: &Eye, pose: &Pose, me: hd_physics::BodyId, time: f64, clear: impl Fn(Vec3, Vec3) -> f64) -> usize {
         let per_metre = 2.0 * (eye.fov * 0.5).tan() / crate::sense::camera::LINES;
-        let reach = (DETAIL / per_metre).min(haze);
+        let reach = DETAIL / per_metre;
         let (w, h) = (26, 15);
         let mut hits = Vec::new();
         for j in 0..h {
@@ -215,23 +248,33 @@ impl Twin {
                 if let Some(hit) = world.ray(pose.p, way, reach, layer::SOLID, Some(me))
                     && way.dot(hit.normal).abs() > 0.12
                 {
-                    hits.push((hit.point.truncate(), hit.distance));
+                    let left = clear(pose.p, hit.point);
+                    if left > DIM {
+                        // A wall shows only the side it is looked at from.
+                        hits.push((hit.point, hit.distance, left, self.enclosed((hit.point - way * 0.3).truncate())));
+                    }
                 }
             }
         }
         let mut fresh = 0;
         let mut looks: Vec<(usize, f64)> = Vec::with_capacity(hits.len() * 5);
-        for (p, far) in hits {
-            let found = crate::sense::camera::notice(1.0 / (far * per_metre), eye.thermal, false);
+        for (p, far, left, indoors) in hits {
+            let found = crate::sense::camera::notice(1.0 / (far * per_metre), eye.thermal, false) * left;
             // A ray speaks for the pixels around it.
             for d in [Vec2::ZERO, Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y] {
-                if let Some(i) = self.index(p + d * CELL * 0.7) {
+                if let Some(i) = self.index(p.truncate() + d * CELL * 0.7)
+                    && self.indoors[i] == indoors
+                    && (!indoors || p.z < self.truth[i].floor as f64 + HEADROOM)
+                {
                     fresh += (self.seen[i] < 0.0) as usize;
                     self.seen[i] = time as f32;
                     looks.push((i, found));
                 }
             }
         }
+        // Indoors people lie behind what stands there: only floor that shows counts, whatever else the picture is full of.
+        looks.retain(|(i, _)| !self.indoors[*i] || self.truth[*i].effort == 0.0);
+        looks.extend(self.floors(world, eye, pose, me, time, &clear));
         // Every look adds to the chance of having found somebody, once per cell however many rays fell on it.
         looks.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
         looks.dedup_by_key(|l| l.0);
@@ -245,9 +288,40 @@ impl Twin {
         fresh
     }
 
+    /// Cells with free floor under a roof, and how surely somebody lying there would be noticed: at another spot of the
+    /// cell with every look.
+    fn floors(&self, world: &World, eye: &Eye, pose: &Pose, me: hd_physics::BodyId, time: f64, clear: &impl Fn(Vec3, Vec3) -> f64) -> Vec<(usize, f64)> {
+        let per_metre = 2.0 * (eye.fov * 0.5).tan() / crate::sense::camera::LINES;
+        let walls = if eye.thermal { layer::SOLID } else { layer::OPAQUE };
+        let look = (time / LOOK).round();
+        let spot = Vec2::new((look * 0.7549).fract() - 0.5, (look * 0.5698).fract() - 0.5) * CELL * 0.9;
+        let (here, wide) = (pose.p.truncate(), (GLANCE / CELL).ceil() as i64 + 1);
+        let around = (-wide..=wide).flat_map(|y| (-wide..=wide).map(move |x| Vec2::new(x as f64, y as f64) * CELL)).filter_map(|d| self.index(here + d));
+        around
+            .filter(|i| self.indoors[*i] && self.truth[*i].effort > 0.0)
+            .filter_map(|i| {
+                let (at, floor) = (self.centre(i) + spot, self.truth[i].floor as f64);
+                let foot = world.ray(at.extend(floor + 1.4), -Vec3::Z, 1.5, layer::SOLID, Some(me)).map_or(floor, |h| h.point.z);
+                let p = at.extend(foot + LYING);
+                eye.project(pose, p).filter(|q| foot < floor + 0.75 && q.x.abs() < 16.0 / 9.0 && q.y.abs() < 1.0)?;
+                if world.clear(pose.p, p, walls, Some(me)) {
+                    return Some((i, crate::sense::camera::notice(1.0 / ((p - pose.p).length() * per_metre), eye.thermal, false) * clear(pose.p, p)));
+                }
+                // What ought to show from here but never does is given up in the end.
+                self.index(here).filter(|h| self.shows(*h, i, true)).map(|_| (i, 0.45))
+            })
+            .collect()
+    }
+
+    /// Somebody is still missing where everything has been looked at: that look was not good enough.
+    pub fn doubt(&mut self, cells: &[usize]) {
+        cells.iter().for_each(|i| self.searched[*i] *= 0.3);
+        self.version += 1;
+    }
+
     pub fn reveal(&mut self, near: Vec2, radius: f64, time: f64) {
         for i in 0..self.seen.len() {
-            if (self.centre(i) - near).length() < radius {
+            if (self.centre(i) - near).length() < radius && !self.indoors[i] {
                 self.seen[i] = time as f32;
                 self.searched[i] = 1.0;
             }
@@ -338,6 +412,7 @@ impl Twin {
     /// Shortest safe walk over known ground. On failure, the best place to look next.
     pub fn route(&self, from: Vec2, to: Vec2, reach: f64, water: Option<&Water>, danger: impl Fn(Vec2) -> f64) -> Result<Vec<Vec2>, Option<Vec2>> {
         let (Some(start), Some(_)) = (self.nearest_free(from), self.index(to)) else { return Err(None) };
+        let danger = self.once(danger);
         let step = |blind: bool| {
             let danger = &danger;
             move |i: usize, j: usize, k: usize| {
@@ -347,7 +422,7 @@ impl Twin {
                 }
                 let c = self.centre(j);
                 let deep = water.and_then(|w| w.at(c)).map_or(0.0, |h| if h.depth * h.flow.length() > 0.5 { 9.0 } else { h.depth });
-                let risk = danger(c);
+                let risk = danger(j);
                 if deep > WADE || risk >= 1.0 {
                     return None;
                 }
@@ -358,33 +433,116 @@ impl Twin {
                 Some(effort * (1.0 + climb * 1.5 + deep * 2.0 + risk * 4.0))
             }
         };
-        if let Some(path) = self.search(start, to, reach, step(false)) {
+        let there = |i: usize| (self.centre(i) - to).length() <= reach;
+        if let Some(path) = self.search(start, to, reach, there, step(false)) {
             return Ok(path.into_iter().map(|i| self.centre(i)).collect());
         }
         // Which unseen ground stands in the way?
-        Err(self.search(start, to, reach, step(true)).and_then(|p| p.into_iter().find(|i| self.seen[*i] < 0.0)).map(|i| self.centre(i)))
+        Err(self.search(start, to, reach, there, step(true)).and_then(|p| p.into_iter().find(|i| self.seen[*i] < 0.0)).map(|i| self.centre(i)))
     }
 
     /// A way for a small tracked robot. Where nobody has looked yet it trusts the old map. Ground reported as
     /// `blocked` is only crossed when there is no other way at all, for then the report has locked the robot in.
     pub fn drive(&self, from: Vec2, to: Vec2, near: Option<f64>, water: Option<&Water>, blocked: impl Fn(Vec2) -> bool) -> Option<Vec<Vec2>> {
-        let step = |i: usize, j: usize, k: usize| {
-            let c = self.centre(j);
-            if water.and_then(|w| w.at(c)).is_some_and(|h| h.depth > 0.25) || self.berth[j] < 0.5 || self.cuts_corner(i, k) {
+        self.lead(self.nearest_free(from)?, to, near, self.rolling(water, blocked))
+    }
+
+    /// A question about places, asked only once per cell: a search comes to every cell from up to eight sides.
+    fn once<'a, T: Copy + 'a>(&'a self, ask: impl Fn(Vec2) -> T + 'a) -> impl Fn(usize) -> T + 'a {
+        let known = RefCell::new(vec![None; self.truth.len()]);
+        move |i: usize| *known.borrow_mut()[i].get_or_insert_with(|| ask(self.centre(i)))
+    }
+
+    /// What it costs a tracked robot to go from one cell to its neighbour.
+    fn rolling<'a>(&'a self, water: Option<&'a Water>, blocked: impl Fn(Vec2) -> bool + 'a) -> impl Fn(usize, usize, usize) -> Option<f64> + 'a {
+        let blocked = self.once(blocked);
+        move |i: usize, j: usize, k: usize| {
+            if self.berth[j] < 0.5 || self.cuts_corner(i, k) || water.and_then(|w| w.at(self.centre(j))).is_some_and(|h| h.depth > 0.25) {
                 return None;
             }
             // Room between the tracks and the nearest wall is worth a small detour.
-            let toll = (1.0 + 0.4 * (1.5 - self.berth[j] as f64).max(0.0)) * if blocked(c) { 40.0 } else { 1.0 };
+            let toll = (1.0 + 0.4 * (1.5 - self.berth[j] as f64).max(0.0)) * if blocked(j) { 40.0 } else { 1.0 };
             // Tracks take a kerb, not a heap of debris that a person would climb over.
             let rough = |j: usize| Some(self.truth[j].effort as f64).filter(|e| (1.0..2.2).contains(e)).map(|e| 1.0 + 2.5 * (e - 1.0));
             match (self.seen[j] >= 0.0, self.seen[i] >= 0.0) {
                 (true, true) => rough(j).filter(|_| self.truth[i].rolls & (1 << k) != 0),
+                // A little way into the dark through a doorway that shows from outside, and out again.
+                (false, true) if self.indoors[j] => (self.truth[i].rolls & (1 << k) != 0).then_some(1.5),
+                (true, false) if self.indoors[i] => rough(j).filter(|_| self.truth[j].rolls & (1 << opposite(k)) != 0),
                 (true, false) => rough(j).filter(|_| self.fenced[i] & (1 << k) == 0),
                 _ => (self.roof[j].is_none() && self.fenced[i] & (1 << k) == 0).then_some(1.15),
             }
             .map(|effort| effort * toll)
+        }
+    }
+
+    /// The place for a robot from which most of what is left to be found among some cells indoors shows, weighed against
+    /// the way there.
+    pub fn vantage(&self, cells: &[usize], from: Vec2, water: Option<&Water>, blocked: impl Fn(Vec2) -> bool) -> Option<Vec2> {
+        let left: Vec<usize> = cells.iter().copied().filter(|i| self.searched[*i] < 0.7).collect();
+        let step = self.rolling(water, blocked);
+        let gain = |c: usize| {
+            let near = left.iter().filter(|j| (self.centre(**j) - self.centre(c)).length() < GLANCE && self.shows(c, **j, true));
+            near.map(|j| 1.0 - self.searched[*j] as f64).sum::<f64>()
         };
-        self.lead(self.nearest_free(from)?, to, near, step)
+        let worth = |(c, cost): (usize, f64)| Some((c, gain(c))).filter(|(_, g)| *g > 0.6).map(|(c, g)| (c, g / (12.0 + cost)));
+        self.reached(self.nearest_free(from)?, 120.0, step).into_iter().filter_map(worth).max_by(|a, b| a.1.total_cmp(&b.1)).map(|(c, _)| self.centre(c))
+    }
+
+    /// Whether one cell shows from another as far as is known, or at least the `front` of what stands in it. What has not
+    /// been seen yet is taken for empty, except for the walls of buildings.
+    fn shows(&self, from: usize, to: usize, front: bool) -> bool {
+        let (p, q) = (self.centre(from), self.centre(to));
+        let n = ((q - p).length() / (CELL * 0.45)).ceil().max(1.0) as usize;
+        let mut at = from;
+        for i in 1..=n {
+            let Some(next) = self.index(p.lerp(q, i as f64 / n as f64)) else { return false };
+            if next == at {
+                continue;
+            }
+            let Some(k) = self.toward(at, next) else { return false };
+            let wall = self.indoors[at] != self.indoors[next];
+            let free = match (self.seen[at] >= 0.0, self.seen[next] >= 0.0) {
+                (true, _) => self.truth[at].links & (1 << k) != 0,
+                (_, true) => self.truth[next].links & (1 << opposite(k)) != 0,
+                _ => !wall,
+            };
+            if !free && (next != to || wall || !front) {
+                return false;
+            }
+            at = next;
+        }
+        true
+    }
+
+    /// Places a tracked robot can get to, and what it costs.
+    pub fn reachable(&self, from: Vec2, limit: f64, water: Option<&Water>, blocked: impl Fn(Vec2) -> bool) -> Vec<(Vec2, f64)> {
+        let Some(start) = self.nearest_free(from) else { return Vec::new() };
+        self.reached(start, limit, self.rolling(water, blocked)).into_iter().map(|(i, cost)| (self.centre(i), cost)).collect()
+    }
+
+    /// Every cell within some cost of a start.
+    fn reached(&self, start: usize, limit: f64, step: impl Fn(usize, usize, usize) -> Option<f64>) -> Vec<(usize, f64)> {
+        let mut cost = vec![f64::INFINITY; self.truth.len()];
+        let mut open = BinaryHeap::from([Reverse((0_u64, start))]);
+        let mut out = Vec::new();
+        cost[start] = 0.0;
+        while let Some(Reverse((guess, i))) = open.pop() {
+            if guess > (cost[i] * 1000.0) as u64 {
+                continue;
+            }
+            out.push((i, cost[i]));
+            for k in 0..8 {
+                let Some(j) = self.beside(i, k).filter(|j| cost[*j] > cost[i]) else { continue };
+                let Some(toll) = step(i, j, k) else { continue };
+                let sum = cost[i] + stride(k) * toll;
+                if sum < cost[j] && sum < limit {
+                    cost[j] = sum;
+                    open.push(Reverse(((sum * 1000.0) as u64, j)));
+                }
+            }
+        }
+        out
     }
 
     /// Height below which something may stand along a straight line, with room to either side: whatever has been seen, or
@@ -451,10 +609,16 @@ impl Twin {
         k % 2 == 1 && [k - 1, (k + 1) % 8].iter().any(|s| self.beside(i, *s).is_none_or(|n| self.roof[n].is_some()))
     }
 
-    /// As close to a place as a vehicle gets, along as few corners as possible.
+    /// As close to a place as a vehicle gets, along as few corners as possible. What is only to be approached, and lies
+    /// under a roof, has to be in sight from there as well.
     fn lead(&self, start: usize, to: Vec2, near: Option<f64>, step: impl Fn(usize, usize, usize) -> Option<f64>) -> Option<Vec<Vec2>> {
         let tries = near.map_or(vec![CELL * 0.75, 4.0, 7.0], |r| vec![r.max(CELL * 0.75), r + 4.0]);
-        let (path, exact) = tries.iter().find_map(|r| self.search(start, to, *r, &step).map(|p| (p, near.is_none() && *r < CELL)))?;
+        let hidden = self.index(to).filter(|i| near.is_some() && self.indoors[*i]);
+        let find = |r: f64| self.search(start, to, r, |i| (self.centre(i) - to).length() <= r && hidden.is_none_or(|goal| self.shows(i, goal, false)), &step);
+        let (path, exact) = tries.iter().find_map(|r| find(*r).map(|p| (p, near.is_none() && *r < CELL)))?;
+        if near.is_some() && path.len() == 1 {
+            return Some(vec![self.centre(path[0])]);
+        }
         let mut out = Vec::new();
         let mut at = 0;
         while at + 1 < path.len() {
@@ -494,9 +658,9 @@ impl Twin {
         Some(cost)
     }
 
-    /// Cheapest way from a cell to within `reach` of a point. `step` weighs going from one cell to its neighbour in a
-    /// direction, per metre: 1 for easy going, more for effort, nothing where there is no way.
-    fn search(&self, start: usize, to: Vec2, reach: f64, step: impl Fn(usize, usize, usize) -> Option<f64>) -> Option<Vec<usize>> {
+    /// Cheapest way from a cell to one that is `there`, which has to be within `reach` of a point. `step` weighs going from
+    /// one cell to its neighbour in a direction, per metre: 1 for easy going, more for effort, nothing where there is no way.
+    fn search(&self, start: usize, to: Vec2, reach: f64, there: impl Fn(usize) -> bool, step: impl Fn(usize, usize, usize) -> Option<f64>) -> Option<Vec<usize>> {
         let mut cost = vec![f64::INFINITY; self.truth.len()];
         let mut came = vec![usize::MAX; self.truth.len()];
         let mut open = BinaryHeap::new();
@@ -507,7 +671,7 @@ impl Twin {
             if guess > ((cost[i] + ahead(i)) * 1000.0) as u64 + 1 {
                 continue;
             }
-            if (self.centre(i) - to).length() <= reach {
+            if there(i) {
                 let mut path = vec![i];
                 while came[path[path.len() - 1]] != usize::MAX {
                     path.push(came[path[path.len() - 1]]);
@@ -516,9 +680,9 @@ impl Twin {
                 return Some(path);
             }
             for k in 0..8 {
-                let Some(j) = self.beside(i, k) else { continue };
+                let Some(j) = self.beside(i, k).filter(|j| cost[*j] > cost[i]) else { continue };
                 let Some(toll) = step(i, j, k) else { continue };
-                let sum = cost[i] + CELL * if k % 2 == 1 { std::f64::consts::SQRT_2 } else { 1.0 } * toll;
+                let sum = cost[i] + stride(k) * toll;
                 if sum < cost[j] {
                     (cost[j], came[j]) = (sum, i);
                     open.push(Reverse((((sum + ahead(j)) * 1000.0) as u64, j)));
@@ -553,6 +717,15 @@ impl Twin {
             })
             .collect()
     }
+}
+
+fn opposite(k: usize) -> usize {
+    (k + 4) % 8
+}
+
+/// Metres between the centres of neighbours in a direction.
+fn stride(k: usize) -> f64 {
+    CELL * if k % 2 == 1 { std::f64::consts::SQRT_2 } else { 1.0 }
 }
 
 pub fn inside(outline: &[Vec2], p: Vec2) -> bool {

@@ -7,6 +7,7 @@ pub mod radio;
 mod shallow;
 pub mod smoke;
 pub mod sound;
+pub mod stream;
 pub mod water;
 
 pub use air::{Air, Plume, Weather};

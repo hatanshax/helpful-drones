@@ -71,13 +71,15 @@ pub enum Order {
         unit: String,
         height: f64,
     },
-    /// Radians relative to the nose; field of view in radians.
+    /// Radians relative to the nose; field of view in radians. With `pan`, rad/s, the camera goes on turning from there.
     Look {
         unit: String,
         yaw: f64,
         pitch: f64,
         #[serde(default)]
         fov: Option<f64>,
+        #[serde(default)]
+        pan: f64,
     },
     /// Keeps the camera on a place while the vehicle moves; leave `at` out to let go.
     Track {
@@ -117,13 +119,12 @@ pub enum Order {
         unit: String,
         up: f64,
     },
+    /// Water on or off. The stream goes where the camera looks, or stays on a place.
     Hose {
         unit: String,
         on: bool,
         #[serde(default)]
-        yaw: f64,
-        #[serde(default)]
-        pitch: f64,
+        at: Option<Vec3>,
     },
     Release {
         unit: String,

@@ -7,7 +7,7 @@ use half::f16;
 use hd_sim::physics::{Pose, Quat, Terrain, Vec2, Vec3};
 use hd_sim::site::props::{POLE, SAG, WIRE};
 use hd_sim::site::spec::{Bridge, Prop, Road};
-use hd_sim::site::{self, Shape, Skin, Standing, fence};
+use hd_sim::site::{self, Shape, Site, Skin, Standing, fence};
 use hd_sim::{Rng, Sim, Surface};
 use std::collections::BTreeMap;
 
@@ -126,6 +126,13 @@ impl Layout {
                 sorter.piece(&p, -100.0, rng.unit() as f32);
             }
         }
+        for g in &spec.galleries {
+            let blocks = g.blocks();
+            for (i, (pose, half)) in blocks.iter().enumerate() {
+                let tint = if i + 1 < blocks.len() { PLAIN } else { [0.0; 3] };
+                sorter.piece(&Piece::new(Shape::Box, Finish::Skin(Skin::Concrete), tint, *half).at(*pose).fit(Fit::Joined), g.level, rng.unit() as f32);
+            }
+        }
         let tree = |sorter: &mut Sorter, species: &str, tile: f64, at: Vec3, scale: f64, yaw: f64, rng: &mut Rng| {
             let (_, trunk, _, crown) = site::props::tree_size(species);
             sorter.model(species, tile, &Pose::new(at - Vec3::Z * 0.05, Quat::from_rotation_z(yaw.to_radians())), scale, trunk + crown, rng);
@@ -164,7 +171,7 @@ impl Layout {
             }
         }
         for p in spec.props.iter().chain(&s.scenario.props) {
-            prop(&mut sorter, p, ground, &mut rng);
+            prop(&mut sorter, p, &s.site, &mut rng);
         }
         let (paint, fine) = paint(s);
         Self { batches: sorter.batches.into_values().collect(), paint, fine, woods: woods(s), marks: marks(s), wires: wires(s) }
@@ -173,14 +180,13 @@ impl Layout {
     /// Only what came down since the mission began.
     pub fn debris(s: &Sim) -> Vec<Batch> {
         let (mut sorter, mut rng) = (Sorter::default(), Rng::new(9));
-        s.debris.iter().for_each(|p| prop(&mut sorter, p, &s.site.now, &mut rng));
+        s.debris.iter().for_each(|p| prop(&mut sorter, p, &s.site, &mut rng));
         sorter.batches.into_values().collect()
     }
 }
 
-fn prop(sorter: &mut Sorter, p: &Prop, ground: &Terrain, rng: &mut Rng) {
-    let pose = Pose::new(p.at.extend(ground.height(p.at.x, p.at.y) + p.lift), Quat::from_rotation_z(p.yaw.to_radians()));
-    sorter.model(&p.kind, PLOT, &pose, p.scale, 6.0, rng);
+fn prop(sorter: &mut Sorter, p: &Prop, at: &Site, rng: &mut Rng) {
+    sorter.model(&p.kind, PLOT, &site::props::place(p, &at.now, at.sea), p.scale, 6.0, rng);
 }
 
 /// A garden wall panel with its coping, or a light railing.

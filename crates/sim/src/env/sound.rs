@@ -37,7 +37,7 @@ const AIRBORNE: f64 = 25.0;
 pub fn heard(world: &World, source: Vec3, level: f64, ear: Vec3) -> f64 {
     let d = (ear - source).length().max(1.0);
     let mut solid = 0.0;
-    world.through(source, ear, crate::layer::SCENERY | crate::layer::DEBRIS, |s, thick| solid += (Surface::of(s).sound_loss() * thick).min(12.0));
+    world.through(source, ear, crate::layer::SOLID, |s, thick| solid += (Surface::of(s).sound_loss() * thick).min(12.0));
     // Gaps between debris leak: rubble never silences completely.
     level - 20.0 * d.log10() - solid.min(28.0) - 0.005 * d
 }

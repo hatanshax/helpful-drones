@@ -87,7 +87,7 @@ fn strike(s: &mut Sim, debris: &[Prop]) {
         s.people[i].vitality = (s.people[i].vitality - 0.05).max(0.05);
     }
     for p in debris {
-        props::install(p, &s.site.now, &mut s.world);
+        props::install(p, &s.site.now, s.site.sea, &mut s.world);
     }
     s.world.prepare();
     s.debris.extend(debris.iter().cloned());

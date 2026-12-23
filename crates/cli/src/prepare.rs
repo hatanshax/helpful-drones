@@ -1,7 +1,6 @@
 //! Works out the slow parts of a scenario and stores them in the site bundle.
 
 use hd_sim::Scenario;
-use hd_sim::physics::World;
 use hd_sim::sim::{Prepared, blaze, flood, write_state};
 use hd_sim::site::{Fault, Site, collapse};
 use rayon::prelude::*;
@@ -56,9 +55,7 @@ pub fn prepare(sites: &Path, name: &str) -> Result<(), Fault> {
         write_state(&Prepared::water(&root, &s), &water.save())?;
     }
     if let Some(b) = &s.blaze {
-        let mut world = World::new();
-        site.install(&mut world, false);
-        let (smoke, _) = blaze(&site, &world, b, s.weather.celsius, None)?;
+        let (smoke, _) = blaze(&site, b, s.weather.celsius, None)?;
         write_state(&Prepared::smoke(&root, &s.id), &smoke.state())?;
     }
     println!("{name}: prepared in {:.1} s", clock.elapsed().as_secs_f64());

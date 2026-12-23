@@ -1,6 +1,7 @@
 //! One instant as it really is, for whoever draws it. Unlike the operator's [`Board`](hd_sim::view::Board),
 //! which only knows what the vehicles report.
 
+use hd_sim::env::smoke::Vent;
 use hd_sim::ops::{CLIMB, seat_of};
 use hd_sim::people::Work;
 use hd_sim::physics::{Pose, Vec3};
@@ -32,6 +33,9 @@ pub struct Machine {
     pub hook: Option<Vec3>,
     /// Carries something to let down.
     pub laden: bool,
+    /// How far the nozzle is turned to the left and up, rad, and the hose as it lies behind the robot.
+    pub nozzle: [f64; 2],
+    pub hose: Vec<Vec3>,
 }
 
 /// A pose that has a neutral value, for building frames up.
@@ -91,10 +95,14 @@ pub struct Parcel {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Flame {
+    /// Which piece of goods burns, or has burnt.
+    pub id: usize,
     pub at: Vec3,
     pub radius: f64,
     /// kW.
     pub power: f64,
+    /// How far its surface has turned to char, 0 to 1.
+    pub charred: f64,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -105,6 +113,8 @@ pub struct Frame {
     pub crews: Vec<Walker>,
     pub parcels: Vec<Parcel>,
     pub flames: Vec<Flame>,
+    /// Smoke that leaves the burning building.
+    pub vent: Option<Vent>,
     /// The winch of the crewed helicopter, and its hook while the rope is out.
     pub visitor: Option<Vec3>,
     pub hook: Option<Vec3>,
@@ -150,7 +160,15 @@ impl Frame {
                 })
                 .collect(),
             parcels: s.drops.iter().map(|d| Parcel { item: d.item, pose: s.world.body(d.body).frame(), taken: d.taken }).collect(),
-            flames: s.fires.fuels.iter().filter(|f| f.power > 1.0).map(|f| Flame { at: f.at, radius: f.radius, power: f.power }).collect(),
+            flames: s
+                .fires
+                .fuels
+                .iter()
+                .enumerate()
+                .map(|(id, f)| Flame { id, at: f.at, radius: f.radius, power: f.power, charred: f.charred() })
+                .filter(|f| f.power > 1.0 || f.charred > 0.05)
+                .collect(),
+            vent: s.smoke.as_ref().map(|m| m.vent()),
             visitor: s.visitor.as_ref().and_then(|v| v.at(s.time)),
             hook: s.visitor.as_ref().and_then(|v| v.hook(s.time)),
             stream: s.jet.clone(),
@@ -176,6 +194,9 @@ impl Frame {
             o.hook = a.hook.zip(o.hook).map(|(p, q)| p.lerp(q, t)).or(o.hook);
             for i in 0..4 {
                 o.flippers[i] = mix(a.flippers[i], o.flippers[i]);
+            }
+            for i in 0..2 {
+                o.nozzle[i] = mix(a.nozzle[i], o.nozzle[i]);
             }
         }
         for (o, a) in out.people.iter_mut().zip(&self.people) {
@@ -220,6 +241,9 @@ fn machine(s: &Sim, k: usize) -> Machine {
         laden: !u.cargo.is_empty(),
         ..Default::default()
     };
+    if let Some(n) = &u.nozzle {
+        (m.nozzle, m.hose) = ([n.yaw, n.pitch], n.line.clone());
+    }
     match &u.craft {
         Craft::Air(c) => {
             m.spins = c.spins.iter().zip(&c.frame.rotors).map(|(spin, mount)| spin.speed * mount.turn).collect();

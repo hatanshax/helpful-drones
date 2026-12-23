@@ -60,7 +60,7 @@ fn goods_light_their_neighbours_and_water_stops_it() {
     let mut free = row();
     free.ignite(Vec3::ZERO, 100.0);
     let mut fought = free.clone();
-    for i in 0..4000 {
+    for i in 0..7000 {
         free.step(0.1);
         fought.step(0.1);
         if i > 1200 {
@@ -69,7 +69,7 @@ fn goods_light_their_neighbours_and_water_stops_it() {
         }
     }
     let count = |f: &Fires| f.fuels.iter().filter(|f| f.burning.is_some() || f.energy < 600.0).count();
-    println!("after 400 s: left alone {} of 6 burning at {:.0} kW; fought {} at {:.0} kW", count(&free), free.power(), count(&fought), fought.power());
+    println!("after 700 s: left alone {} of 6 burning at {:.0} kW; fought {} at {:.0} kW", count(&free), free.power(), count(&fought), fought.power());
     assert!(count(&free) >= 3 && free.power() > 1000.0);
     assert!(fought.power() < 100.0);
 }

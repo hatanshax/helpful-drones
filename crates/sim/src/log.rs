@@ -141,8 +141,20 @@ pub enum Fact {
     Searched {
         sector: usize,
     },
+    /// In vain: somebody is still missing.
+    SearchAgain {
+        sector: usize,
+    },
     Quiet {
         seconds: f64,
+    },
+    /// All sides of a burning building have been looked at.
+    SizedUp {
+        unit: String,
+    },
+    /// A thermal camera shows where it burns.
+    FireFound {
+        unit: String,
     },
     FireOut,
     Docked {
@@ -246,7 +258,14 @@ pub struct Fate {
     pub knocks: bool,
 }
 
-pub fn score(log: &Log, people: &[Fate], coverage: &[f64], leaks: bool) -> Score {
+/// Dangers of a place that have to be known before anybody works there.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Perils {
+    pub leaks: bool,
+    pub blaze: bool,
+}
+
+pub fn score(log: &Log, people: &[Fate], coverage: &[f64], perils: Perils) -> Score {
     let n = people.len().max(1) as f64;
     let lives = people
         .iter()
@@ -281,7 +300,8 @@ pub fn score(log: &Log, people: &[Fate], coverage: &[f64], leaks: bool) -> Score
     let knocking = people.iter().any(|p| p.knocks);
     let quiet = !knocking || log.count(|f| matches!(f, Fact::Quiet { .. } | Fact::Heard { .. })) > 0;
     let talked = people.iter().filter(|p| p.stage >= Stage::Contacted).count();
-    let sniffed = !leaks || log.count(|f| matches!(f, Fact::Gas { .. })) > 0;
-    let procedure = 5.0 * ratio(careful, flights) + if quiet { 3.0 } else { 0.0 } + 4.0 * talked as f64 / n + if sniffed { 3.0 } else { 0.0 };
+    let sniffed = !perils.leaks || log.count(|f| matches!(f, Fact::Gas { .. })) > 0;
+    let sized = !perils.blaze || log.count(|f| matches!(f, Fact::SizedUp { .. })) > 0;
+    let procedure = 5.0 * ratio(careful, flights) + if quiet { 3.0 } else { 0.0 } + 4.0 * talked as f64 / n + if sniffed && sized { 3.0 } else { 0.0 };
     Score { lives, information, safety, procedure, total: lives + information + safety + procedure, losses }
 }

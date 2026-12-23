@@ -6,6 +6,7 @@
 use super::shallow::{Bank, DRY, Flux, Gain, LANES as TILE, State, cross, quicken, settle};
 use hd_physics::{G, Vec2, Vec3};
 use rayon::prelude::*;
+use std::collections::VecDeque;
 use std::f64::consts::TAU;
 
 /// Cells worth handing to another thread.
@@ -360,12 +361,27 @@ impl Water {
         out
     }
 
-    /// Per cell: depth, level, flow east, flow north.
-    pub fn frame(&self) -> impl Iterator<Item = [f32; 4]> + '_ {
-        self.bed.iter().enumerate().map(|(i, z)| {
+    /// Per cell: depth, level, flow east, flow north. A dry cell has the level of the nearest water.
+    pub fn frame(&self) -> Vec<[f32; 4]> {
+        let (nx, ny) = (self.nx, self.ny);
+        let cell = |(i, z): (usize, &f32)| {
             let (u, v) = self.now.velocity(i);
             [self.now.h[i], self.now.h[i] + z, u, v]
-        })
+        };
+        let mut out: Vec<[f32; 4]> = self.bed.iter().enumerate().map(cell).collect();
+        let mut known: Vec<bool> = out.iter().map(|c| c[0] > 0.01).collect();
+        let mut open: VecDeque<usize> = (0..out.len()).filter(|i| known[*i]).collect();
+        while let Some(i) = open.pop_front() {
+            let (x, y) = (i % nx, i / nx);
+            for (there, j) in [(x > 0, i.wrapping_sub(1)), (x + 1 < nx, i + 1), (y > 0, i.wrapping_sub(nx)), (y + 1 < ny, i + nx)] {
+                if there && !known[j] {
+                    known[j] = true;
+                    out[j][1] = out[i][1];
+                    open.push_back(j);
+                }
+            }
+        }
+        out
     }
 
     pub fn depth_of(&self, i: usize) -> f64 {

@@ -39,7 +39,10 @@ pub mod layer {
     pub const PERSON: u32 = 1 << 4;
     /// Too thin for proximity sensors, solid enough to bring an aircraft down.
     pub const WIRE: u32 = 1 << 5;
-    pub const SOLID: u32 = SCENERY | DEBRIS;
+    /// Window panes: a wall to everything but light and voices. Thermal cameras see only the pane.
+    pub const GLASS: u32 = 1 << 6;
+    pub const OPAQUE: u32 = SCENERY | DEBRIS;
+    pub const SOLID: u32 = OPAQUE | GLASS;
 }
 
 /// Main step and the number of physics sub-steps in it: control and contacts run at 400 Hz.

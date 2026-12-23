@@ -3,7 +3,7 @@
 //! Lengths in metres, angles in degrees counter-clockwise from east, x east and y north of the origin.
 
 use super::parts::Skin;
-use hd_physics::{Vec2, Vec3};
+use hd_physics::{Pose, Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
 /// Words shown to people, in both languages.
@@ -139,6 +139,44 @@ pub struct Bridge {
     pub piers: Vec<f64>,
 }
 
+/// A road under a roof against falling rock: a wall towards the hill on its left, columns on its right, and a tunnel at
+/// its far end.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Gallery {
+    pub ends: [Vec2; 2],
+    /// Between wall and columns.
+    pub width: f64,
+    /// Elevation of the road.
+    pub level: f64,
+}
+
+impl Gallery {
+    /// Room below the roof, m.
+    const HIGH: f64 = 5.2;
+
+    /// Its blocks: where they stand and half their size. The last one is the dark of the tunnel.
+    pub fn blocks(&self) -> Vec<(Pose, Vec3)> {
+        let d = self.ends[1] - self.ends[0];
+        let turn = Quat::from_rotation_z(d.to_angle());
+        let (long, wide) = (d.length(), self.width * 0.5);
+        let spans = (long / 4.0).round().max(1.0) as usize;
+        let half = long / spans as f64 * 0.5;
+        let mut out = Vec::new();
+        let mut put = |at: Vec3, size: Vec3| out.push((Pose::new(self.ends[0].extend(self.level) + turn * at, turn), size));
+        for i in 0..spans {
+            let x = (2 * i + 1) as f64 * half;
+            put(Vec3::new(x, 0.0, Self::HIGH + 0.3), Vec3::new(half, wide + 0.9, 0.3));
+            put(Vec3::new(x, wide + 0.25, Self::HIGH * 0.5), Vec3::new(half, 0.25, Self::HIGH * 0.5));
+            put(Vec3::new(x, -wide - 0.35, Self::HIGH - 0.3), Vec3::new(half, 0.35, 0.3));
+            put(Vec3::new(x, -wide - 0.35, 0.4), Vec3::new(half - 0.35, 0.15, 0.4));
+            put(Vec3::new(x - half + 0.35, -wide - 0.35, Self::HIGH * 0.5 - 0.3), Vec3::new(0.35, 0.35, Self::HIGH * 0.5 - 0.3));
+        }
+        put(Vec3::new(-0.2, 0.0, Self::HIGH + 0.55), Vec3::new(0.2, wide + 1.1, 0.65));
+        put(Vec3::new(long - 0.1, 0.0, Self::HIGH * 0.5), Vec3::new(0.1, wide, Self::HIGH * 0.5));
+        out
+    }
+}
+
 /// Where water comes in, where it leaves, and the dyke that may fail.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct River {
@@ -175,6 +213,8 @@ pub struct Spec {
     pub wires: Vec<[usize; 2]>,
     #[serde(default)]
     pub bridges: Vec<Bridge>,
+    #[serde(default)]
+    pub galleries: Vec<Gallery>,
     /// By species: x, y, scale, yaw.
     #[serde(default)]
     pub trees: std::collections::BTreeMap<String, Vec<[f64; 4]>>,

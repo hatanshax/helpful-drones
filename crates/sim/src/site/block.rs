@@ -186,11 +186,12 @@ fn office(kit: &mut Kit, hx: f64, hy: f64, step: f64, wall: Skin) {
     put(Skin::Glass, Shape::Window, Vec3::new(x0 + 1.6, y1, 1.0), Vec3::new(x0 + 3.6, y1 + 0.1, 2.3));
     put(wall, Shape::Box, Vec3::new(x0 + 3.6, y1, 1.0), Vec3::new(x0 + step, y1 + 0.1, 2.3));
     put(wall, Shape::Box, Vec3::new(x0, y1, 2.3), Vec3::new(x0 + step, y1 + 0.1, 5.4));
-    // Inner walls: a doorway on the hall side, 0.9 m wide.
+    // Inner walls: a door to the hall, 0.9 m wide and shut.
     let t = 0.06;
     put(Skin::Board, Shape::Box, Vec3::new(x0, y0 - t, f), Vec3::new(x0 + 3.4, y0 + t, f + h));
     put(Skin::Board, Shape::Box, Vec3::new(x0 + 4.35, y0 - t, f), Vec3::new(x1, y0 + t, f + h));
     put(Skin::Board, Shape::Box, Vec3::new(x0 + 3.4, y0 - t, f + 2.05), Vec3::new(x0 + 4.35, y0 + t, f + h));
+    put(Skin::Aluminium, Shape::Door, Vec3::new(x0 + 3.4, y0 - 0.03, f), Vec3::new(x0 + 4.35, y0 + 0.03, f + 2.05));
     put(Skin::Board, Shape::Box, Vec3::new(x1 - t, y0 + t, f), Vec3::new(x1 + t, y1, f + h));
     put(Skin::Plywood, Shape::Box, Vec3::new(x0, y0 - t, f + h), Vec3::new(x1 + t, y1, f + h + 0.1));
     for (x, y, w, d, h, skin) in [(1.0, 3.6, 1.4, 0.7, 0.72, Skin::FloorWood), (4.9, 3.6, 1.2, 0.7, 0.72, Skin::FloorWood), (0.35, 1.2, 0.45, 1.6, 1.8, Skin::Aluminium)] {

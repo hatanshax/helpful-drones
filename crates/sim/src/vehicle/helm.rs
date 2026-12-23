@@ -29,9 +29,13 @@ pub struct Helm {
     pub speed: f64,
     /// Lets the robot choose its own flipper angles.
     pub auto_flip: bool,
+    /// Heading it turns to while it holds its place.
+    pub face: Option<f64>,
     hitch: Hitch,
     /// On which side a robot is passing something: 1 left, -1 right, 0 while nothing is in the way.
     side: i32,
+    /// The step it was last led over.
+    step: Option<Vec2>,
     /// The boat's eye for current and obstacles.
     pub cox: Coxswain,
     crumbs: Vec<Vec2>,
@@ -123,8 +127,10 @@ impl Default for Helm {
             r: 0.0,
             speed: 0.8,
             auto_flip: true,
+            face: None,
             hitch: Hitch::default(),
             side: 0,
+            step: None,
             cox: Coxswain::default(),
             crumbs: Vec::new(),
             anchor: None,
@@ -145,7 +151,7 @@ impl Helm {
 
     pub fn set(&mut self, course: Course) {
         self.course = course;
-        (self.anchor, self.from) = (None, None);
+        (self.anchor, self.from, self.face, self.step) = (None, None, None, None);
         // A new order does not cut short what frees it from the last.
         self.hitch = Hitch { back: self.hitch.back, tries: self.hitch.tries, ..Hitch::default() };
         if course != Course::Route {
@@ -201,10 +207,15 @@ impl Helm {
         if self.course != Course::Retrace {
             self.remember(at);
         }
+        if self.course == Course::Route
+            && let Some(goal) = self.route.front().copied()
+        {
+            self.square(world, c.body, &real, at, goal);
+        }
         let (mut x, mut r) = (0.0, 0.0);
         match self.course {
             Course::Manual => (x, r) = (self.x * 1.5, -self.r * 1.8),
-            Course::Hold => {}
+            Course::Hold => r = self.face.map_or(0.0, |yaw| (wrap(yaw - nav.yaw()) * 1.8).clamp(-0.9, 0.9)),
             Course::Route | Course::Retrace => match self.next(at, 0.45, 0.45) {
                 Some(goal) => {
                     let to = goal - at;
@@ -268,6 +279,45 @@ impl Helm {
             self.side = turn.signum();
         }
         want + turn as f64 * STEP
+    }
+
+    /// Leads the route square over a straight step that it would cross at a slant, by way of a point in front of it: one
+    /// track would scrape along the edge and the robot would hang there.
+    fn square(&mut self, world: &World, body: BodyId, real: &Pose, at: Vec2, goal: Vec2) {
+        const SEES: f64 = 1.5;
+        const BEFORE: f64 = 0.8;
+        const BEYOND: f64 = 0.7;
+        let ray = |from: Vec2, z: f64, way: Vec2, far: f64| world.ray(from.extend(real.p.z + z), way.extend(0.0), far, crate::layer::SOLID, Some(body));
+        let here = real.p.truncate();
+        let Some(way) = (goal - at).try_normalize() else { return };
+        // The face of the step shows below the height of the axles, and nothing above it.
+        let Some(face) = [0.0, -0.05].into_iter().find_map(|z| ray(here, z, way, SEES).filter(|h| h.normal.z.abs() < 0.3)) else { return };
+        let (edge, out) = (face.point.truncate(), face.normal.truncate().normalize());
+        let known = |e: Vec2| self.step.is_some_and(|s| (s - e).length() < 1.5);
+        let across = (here + goal - at - edge).dot(-out) > 0.2;
+        if known(edge) || !across || out.angle_to(-way).abs() < 0.35 {
+            return;
+        }
+        // Where the edge is as wide as the robot, and there is room above.
+        let fits = |shift: f64| {
+            let foot = edge + out.perp() * shift;
+            let from = foot + out * BEFORE;
+            let side = |s: f64| {
+                let p = from + out.perp() * s;
+                ray(p, face.point.z - real.p.z, -out, BEFORE + 0.1).is_some_and(|h| h.normal.truncate().dot(out) > 0.97) && ray(p, 0.42, -out, BEFORE + BEYOND).is_none()
+            };
+            (side(0.36) && side(-0.36)).then_some(foot + at - here)
+        };
+        let Some(foot) = [0.0, 0.3, -0.3, 0.6, -0.6].into_iter().find_map(fits) else { return };
+        self.step = Some(edge);
+        let top = foot - out * BEYOND;
+        // What it is passing over anyway need not be visited as well.
+        if self.route.len() > 1 && (self.route[0] - top).length() < 1.5 {
+            self.route.pop_front();
+        }
+        self.route.push_front(top);
+        self.route.push_front(foot + out * BEFORE);
+        self.from = Some(at);
     }
 
     /// On its back, it pushes itself over with its flippers.
@@ -400,7 +450,8 @@ fn posture(world: &World, body: BodyId, real: &Pose, drive: f64) -> ([f64; 2], f
     }
     let back = drive < -0.05;
     let way = nose.truncate().normalize_or(Vec2::X).extend(0.0) * if back { -1.0 } else { 1.0 };
-    let step = [0.04, 0.16].iter().any(|z| world.ray(real.p + Vec3::Z * z, way, 0.95, crate::layer::SOLID, Some(body)).is_some_and(|h| h.normal.z < 0.6));
+    // From axle height on, above which the tracks no longer climb by themselves.
+    let step = [0.0, 0.06, 0.16].iter().any(|z| world.ray(real.p + Vec3::Z * z, way, 0.95, crate::layer::SOLID, Some(body)).is_some_and(|h| h.normal.z < 0.6));
     match (step, back) {
         (true, true) => ([0.0, 0.65], 0.45),
         (true, false) if walled(world, body, real) => (FOLDED, 0.3),

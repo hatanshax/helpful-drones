@@ -106,9 +106,9 @@ pub struct Blaze {
     pub building: String,
     /// In the building's frame.
     pub at: Vec2,
-    /// kW when the mission starts.
+    /// kW when it is noticed.
     pub power: f64,
-    /// Seconds it has been filling the building with smoke.
+    /// Seconds from then until the mission starts, in which it grows and fills the building with smoke.
     #[serde(default)]
     pub lead: f64,
 }
@@ -132,9 +132,9 @@ pub struct UnitSpec {
     pub cargo: Vec<Item>,
     #[serde(default = "full")]
     pub charge: f64,
-    /// Tows a fire hose.
+    /// Tows a fire hose that is coupled to something here.
     #[serde(default)]
-    pub nozzle: bool,
+    pub hose: Option<Vec2>,
 }
 
 fn full() -> f64 {
@@ -267,4 +267,7 @@ impl Event {
 pub struct Sector {
     pub name: Text,
     pub outline: Vec<Vec2>,
+    /// Under a roof: only what drives in can search it.
+    #[serde(default)]
+    pub inside: bool,
 }

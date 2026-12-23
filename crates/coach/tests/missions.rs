@@ -2,9 +2,10 @@
 
 use hd_coach::Coach;
 use hd_sim::Sim;
+use hd_sim::layer;
 use hd_sim::order::Order;
 use hd_sim::people::Stage;
-use hd_sim::physics::{Vec2, Vec3};
+use hd_sim::physics::{Hull, Pose, Vec2, Vec3};
 use hd_sim::unit::Craft;
 use std::path::PathBuf;
 
@@ -43,6 +44,26 @@ fn quake() {
 #[test]
 fn flood() {
     succeeds("minase/flood", None, 94.0);
+}
+
+/// Everybody gets out alive, the robot does not burn, and nobody walks through a wall or a rack of goods on the way.
+#[test]
+fn fire() {
+    let mut sim = Sim::open(&sites(), "minase/fire").expect("scenario loads");
+    let mut coach = Coach::default();
+    // As high as somebody is who ducks under a half-open shutter.
+    let ducked = std::sync::Arc::new(Hull::cuboid(Vec3::new(0.1, 0.1, 0.2)));
+    while !sim.over {
+        let until = sim.time + 0.5;
+        coach.play(&mut sim, until);
+        for c in &sim.crews {
+            assert!(!sim.world.blocked(&ducked, &Pose::at(c.at + Vec3::Z * 1.0), layer::SCENERY), "{} stands inside something at {:.1}, {:.0} s", c.id, c.at, sim.time);
+        }
+    }
+    let score = sim.score();
+    println!("{score:?} after {:.0} s", sim.time);
+    assert!(sim.people.iter().all(|p| p.stage == Stage::Safe) && sim.units.iter().all(|u| u.harm.is_none()));
+    assert!(score.total > 90.0, "{score:?}");
 }
 
 /// `hd sweep` tries many more.

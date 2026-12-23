@@ -72,7 +72,7 @@ pub fn talk(s: &mut Sim, dt: f64) {
             s.people[i].hail = 0.0;
             continue;
         }
-        let ear = p.at + Vec3::Z * 0.6;
+        let ear = p.ear();
         let mut pace = 0.0_f64;
         let mut near = 0.0_f64;
         for u in &s.units {
@@ -85,7 +85,7 @@ pub fn talk(s: &mut Sim, dt: f64) {
                 let reached = match &u.craft {
                     Craft::Ground(_) => d < 9.0,
                     Craft::Sea(_) => d < 30.0,
-                    Craft::Air(_) => d < 45.0 && s.world.clear(at, ear, layer::SOLID, Some(u.body())),
+                    Craft::Air(_) => d < 45.0 && s.world.clear(at, ear, layer::OPAQUE, Some(u.body())),
                 };
                 if reached {
                     // Rotor noise makes every sentence a repetition.

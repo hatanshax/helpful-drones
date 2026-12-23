@@ -62,6 +62,8 @@ pub enum Fix {
     Single,
     /// Corrected, but with too little sky to settle: decimetres.
     Float,
+    /// By laser, against walls that are on the map: about a decimetre, sky or no sky.
+    Scan,
     /// Corrected and settled: centimetres.
     Rtk,
 }

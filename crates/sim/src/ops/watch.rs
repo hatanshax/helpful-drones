@@ -42,19 +42,19 @@ pub fn sight(s: &mut Sim, dt: f64) {
         let thermal = u.eye.thermal;
         // Koschmieder: contrast falls to 5 % at the meteorological visibility. Heat gets through mist better.
         let fog = if thermal { 1.4 } else { 3.0 } / far;
-        let lit = u.lamp;
-        u.look(world, &targets, dt, |a, b| (-fog * (b - a).length()).exp() * smoke.map_or(1.0, |m| m.clear(a, b, thermal)) * if lit { 1.0 } else { 0.97 });
+        let clear = |a: Vec3, b: Vec3| (-fog * (b - a).length()).exp() * smoke.map_or(1.0, |m| m.clear(a, b, thermal));
+        let lit = if u.lamp { 1.0 } else { 0.97 };
+        u.look(world, &targets, dt, |a, b| clear(a, b) * lit);
         for v in u.watch.sightings.iter().filter(|v| v.confidence > 0.5) {
             if let Some(i) = v.person {
                 people[i].sighted = true;
             }
         }
-        if u.harm.is_some() || u.link.video < 0.15 || (matches!(u.craft, Craft::Air(_)) && !u.airborne()) {
+        if !u.watching() {
             continue;
         }
         let pose = u.eye.pose(&u.frame(world));
-        let dim = smoke.map_or(f64::INFINITY, |m| m.at(pose.p).visibility() * if thermal { 6.0 } else { 0.7 });
-        twin.observe(world, &u.eye, &pose, u.body(), *time, (far * 0.6).min(dim));
+        twin.observe(world, &u.eye, &pose, u.body(), *time, clear);
     }
 }
 

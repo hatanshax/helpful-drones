@@ -21,6 +21,8 @@ pub struct Eye {
     pub thermal: bool,
     /// Where the operator wants it.
     pub want: (f64, f64, f64),
+    /// Keeps turning at this rate, rad/s, to look all round.
+    pub pan: f64,
     pub fov_range: (f64, f64),
     pub pitch_range: (f64, f64),
     turn: f64,
@@ -29,7 +31,7 @@ pub struct Eye {
 impl Eye {
     pub fn new(mount: Vec3, stable: bool, fov_range: (f64, f64), pitch_range: (f64, f64)) -> Self {
         let fov = fov_range.1;
-        Self { mount, yaw: 0.0, pitch: -0.2, fov, stable, thermal: false, want: (0.0, -0.2, fov), fov_range, pitch_range, turn: 1.6 }
+        Self { mount, yaw: 0.0, pitch: -0.2, fov, stable, thermal: false, want: (0.0, -0.2, fov), pan: 0.0, fov_range, pitch_range, turn: 1.6 }
     }
 
     pub fn aim(&mut self, yaw: f64, pitch: f64, fov: f64) {
@@ -46,6 +48,9 @@ impl Eye {
 
     pub fn step(&mut self, dt: f64) {
         let step = self.turn * dt;
+        if self.pan != 0.0 {
+            self.want.0 = wrap(self.yaw + self.pan.clamp(-self.turn, self.turn) * dt);
+        }
         self.yaw = wrap(self.yaw + wrap(self.want.0 - self.yaw).clamp(-step, step));
         self.pitch += (self.want.1 - self.pitch).clamp(-step, step);
         self.fov *= (self.want.2 / self.fov).clamp(1.0 - 2.0 * dt, 1.0 + 2.0 * dt);
@@ -128,6 +133,7 @@ pub fn recognise(world: &World, eye: &Eye, pose: &Pose, me: BodyId, target: &Tar
     let (mut lo, mut hi) = (Vec2::INFINITY, Vec2::NEG_INFINITY);
     let (mut seen, mut total) = (0, 0);
     let side = hd_physics::tangents(target.axis);
+    let walls = if eye.thermal { crate::layer::SOLID } else { crate::layer::OPAQUE } | crate::layer::FOLIAGE;
     for i in 0..5 {
         let p = target.at + target.axis * target.length * (0.08 + 0.21 * i as f64) + Vec3::Z * 0.12;
         for (way, r) in [(side.0, 0.18), (side.0, -0.18), (side.1, 0.18)] {
@@ -136,7 +142,7 @@ pub fn recognise(world: &World, eye: &Eye, pose: &Pose, me: BodyId, target: &Tar
             hi = hi.max(q);
         }
         total += 1;
-        seen += world.clear(pose.p, p, crate::layer::SOLID | crate::layer::FOLIAGE, Some(me)) as u32;
+        seen += world.clear(pose.p, p, walls, Some(me)) as u32;
     }
     let wide = 16.0 / 9.0;
     if hi.x < -wide || lo.x > wide || hi.y < -1.0 || lo.y > 1.0 || seen == 0 {

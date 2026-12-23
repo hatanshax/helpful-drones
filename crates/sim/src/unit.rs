@@ -2,15 +2,15 @@
 
 use crate::env::radio::{self, Band};
 use crate::env::sound::{self, Cry, Noise};
-use crate::env::{Air, Smoke, Water};
+use crate::env::{Air, Fires, Smoke, Water, stream};
 use crate::sense::camera::{Target, Watch};
 use crate::sense::{Eye, Gnss};
 use crate::site::Text;
-use crate::vehicle::crawler::Trim;
+use crate::vehicle::crawler::{TRACK_RADIUS, Trim};
 use crate::vehicle::helm::{Course, Helm};
 use crate::vehicle::*;
 use crate::{DT, layer};
-use hd_physics::{BodyId, Pose, Vec2, Vec3, World};
+use hd_physics::{BodyId, Pose, Quat, Vec2, Vec3, World};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
@@ -107,6 +107,80 @@ pub enum Harm {
     Capsized,
 }
 
+/// The water cannon of a robot that tows a hose.
+#[derive(Clone, Debug, Default)]
+pub struct Nozzle {
+    /// Whether water comes out.
+    pub open: bool,
+    /// A place on the map it keeps to. Without one it follows the camera.
+    pub on: Option<Vec3>,
+    /// Relative to the robot, rad: left and up.
+    pub yaw: f64,
+    pub pitch: f64,
+    /// The hose as it lies behind the robot, from where it began.
+    pub line: Vec<Vec3>,
+}
+
+impl Nozzle {
+    /// In the robot's frame.
+    const MOUNT: Vec3 = Vec3::new(0.30, 0.0, 0.26);
+    /// Where the hose touches the ground behind it.
+    const STERN: Vec3 = Vec3::new(-0.62, -0.15, -TRACK_RADIUS);
+    /// How far it turns to either side, down and up, rad, and how fast, rad/s.
+    const SIDE: f64 = 1.5;
+    const LOW: f64 = -0.35;
+    const HIGH: f64 = 1.0;
+    const TURN: f64 = 1.4;
+    /// Drag of a filled hose on the ground, N per metre, and the length beyond which more hands help pulling.
+    const WEIGHT: f64 = 1.5;
+    const PULLED: f64 = 50.0;
+    /// Between two points of the hose, m.
+    const KINK: f64 = 0.5;
+
+    /// Ready beside its robot, the hose laid out from where it is coupled.
+    pub fn laid(from: Vec3, robot: Vec3) -> Self {
+        let n = ((robot - from).length() / Self::KINK).ceil().max(1.0);
+        Self { line: (0..=n as usize).map(|i| from.lerp(robot, i as f64 / n)).collect(), ..Default::default() }
+    }
+
+    pub fn way(&self) -> Vec3 {
+        Quat::from_rotation_z(self.yaw) * Quat::from_rotation_y(-self.pitch) * Vec3::X
+    }
+
+    /// Where the stream begins and which way it leaves.
+    pub fn muzzle(&self, robot: &Pose) -> (Vec3, Vec3) {
+        (robot.point(Self::MOUNT), robot.q * self.way())
+    }
+
+    /// Turns towards what the stream is to hit. Returns the heading the robot itself should take when that lies too far aside.
+    fn aim(&mut self, robot: &Pose, goal: Vec3, dt: f64) -> Option<f64> {
+        let d = robot.inv_point(goal) - Self::MOUNT;
+        let ahead = d.truncate().length().max(0.5);
+        let (yaw, pitch) = (d.y.atan2(d.x), stream::elevate(ahead, d.z).unwrap_or(0.7));
+        let step = |from: f64, to: f64| from + (to - from).clamp(-Self::TURN * dt, Self::TURN * dt);
+        self.yaw = step(self.yaw, yaw.clamp(-Self::SIDE, Self::SIDE));
+        self.pitch = step(self.pitch, pitch.clamp(Self::LOW, Self::HIGH));
+        let flat = goal - robot.p;
+        (yaw.abs() > Self::SIDE - 0.1).then(|| flat.y.atan2(flat.x))
+    }
+
+    /// The hose follows, and is drawn in again when the robot comes back over it.
+    fn trail(&mut self, at: Vec3) {
+        if self.line.last().is_some_and(|p| (*p - at).length() < Self::KINK) {
+            return;
+        }
+        let n = self.line.len();
+        if let Some(i) = self.line[..n.saturating_sub(4)].iter().position(|p| (*p - at).length() < 0.8) {
+            self.line.truncate(i + 1);
+        }
+        self.line.push(at);
+    }
+
+    fn length(&self) -> f64 {
+        self.line.len() as f64 * Self::KINK
+    }
+}
+
 /// Something heard that is not a machine.
 #[derive(Clone, Copy, Debug, Default, Serialize)]
 pub struct Hearing {
@@ -114,6 +188,8 @@ pub struct Hearing {
     pub margin: f64,
     /// ENU angle towards it.
     pub bearing: f64,
+    /// Knocking rather than a voice.
+    pub knock: bool,
     #[serde(skip)]
     pub person: Option<usize>,
 }
@@ -126,6 +202,8 @@ pub struct Unit {
     pub eye: Eye,
     /// A place on the map the camera keeps to.
     pub gaze: Option<Vec3>,
+    /// How far off the measured position is, going by where that place shows in the picture.
+    slip: Vec3,
     pub watch: Watch,
     pub gnss: Gnss,
     pub nav: Nav,
@@ -139,9 +217,7 @@ pub struct Unit {
     /// Camera and light raised on the mast, 0 to 1.
     pub mast: f64,
     pub mast_goal: f64,
-    /// Tows a fire hose; `hose` is where the stream points while it runs.
-    pub nozzle: bool,
-    pub hose: Option<(f64, f64)>,
+    pub nozzle: Option<Nozzle>,
     pub winch: Option<Winch>,
     /// Share of the lower explosive limit, %.
     pub gas: f64,
@@ -178,8 +254,14 @@ pub struct Scene<'a> {
     pub air: &'a Air,
     pub water: Option<&'a Water>,
     pub smoke: Option<&'a Smoke>,
+    pub fires: &'a Fires,
     pub time: f64,
 }
+
+/// Where the mast has to be for a robot's camera to see over its own raised flippers.
+pub const LOOKOUT: f64 = 0.35;
+/// How much warmer than the air around it a machine gets in radiant heat, K per kW/m2.
+const GLARE: f64 = 25.0;
 
 impl Unit {
     pub fn new(world: &mut World, id: &str, name: Text, model: Model, at: Vec3, yaw: f64, corrected: bool, seed: u64) -> Self {
@@ -209,8 +291,9 @@ impl Unit {
             craft,
             eye,
             gaze: None,
+            slip: Vec3::ZERO,
             watch: Watch::new(seed, id),
-            gnss: Gnss::new(corrected, seed, id),
+            gnss: Gnss::new(corrected, model == Model::Crawler, seed, id),
             nav,
             helm: Helm::default(),
             link: Link { video: 1.0, control: 1.0, ..Default::default() },
@@ -219,10 +302,9 @@ impl Unit {
             lamp: false,
             speaker: false,
             relay: matches!(model, Model::Hexa | Model::Quad),
-            mast: 0.0,
-            mast_goal: 0.0,
-            nozzle: false,
-            hose: None,
+            mast: LOOKOUT,
+            mast_goal: LOOKOUT,
+            nozzle: None,
             winch: None,
             gas: 0.0,
             checked: false,
@@ -275,6 +357,10 @@ impl Unit {
     }
     pub fn frame(&self, world: &World) -> Pose {
         world.body(self.body()).frame()
+    }
+    /// Whether its camera shows the operator anything worth having.
+    pub fn watching(&self) -> bool {
+        self.harm.is_none() && self.link.video > 0.15 && (!matches!(self.craft, Craft::Air(_)) || self.airborne())
     }
     pub fn airborne(&self) -> bool {
         matches!(&self.craft, Craft::Air(c) if c.flying()) && self.around.height > 0.8
@@ -349,13 +435,44 @@ impl Unit {
                 self.helm.boat(c, world, &self.nav, spin.z, flow, DT);
             }
         }
+        let seen = Pose::new(self.nav.pos + self.slip, self.nav.q);
         if let Some(goal) = self.gaze {
-            self.eye.face(&Pose::new(self.nav.pos, self.nav.q), goal);
+            self.eye.face(&seen, goal);
         }
         self.eye.step(DT);
+        self.point(world, &truth, &seen);
         if self.trail.last().is_none_or(|p| (*p - truth.p).length() > 0.5) {
             self.trail.push(truth.p);
         }
+    }
+
+    /// Once the place to look at or to hit is in the picture, it is followed there and no longer on the map.
+    fn follow(&mut self, world: &World, truth: &Pose) {
+        let Some(goal) = self.nozzle.as_ref().and_then(|n| n.on).or(self.gaze) else { return };
+        let eye = self.eye.pose(truth);
+        let d = goal - eye.p;
+        let shown = self.eye.project(&eye, goal).is_some_and(|q| q.abs().max_element() < 1.2);
+        if shown && world.ray(eye.p, d.normalize(), d.length(), layer::SOLID, Some(self.body())).is_none_or(|h| (h.point - goal).length() < 1.5) {
+            self.slip += (truth.p - self.nav.pos - self.slip) * 0.06;
+        }
+    }
+
+    /// Keeps the stream on its goal: a place on the map, or whatever is in the middle of the picture.
+    fn point(&mut self, world: &World, truth: &Pose, robot: &Pose) {
+        let me = self.body();
+        let Some(n) = &mut self.nozzle else { return };
+        n.trail(truth.point(Nozzle::STERN));
+        if !n.open {
+            return;
+        }
+        let goal = n.on.unwrap_or_else(|| {
+            let eye = self.eye.pose(robot);
+            let way = eye.q * Vec3::X;
+            let real = self.eye.pose(truth);
+            eye.p + way * world.ray(real.p, way, 40.0, layer::SOLID, Some(me)).map_or(25.0, |h| h.distance)
+        });
+        let turn = n.aim(robot, goal, DT);
+        self.helm.face = turn.filter(|_| n.on.is_some());
     }
 
     fn fail(&mut self) {
@@ -367,7 +484,10 @@ impl Unit {
             Craft::Ground(c) => c.powered = false,
             Craft::Sea(c) => c.powered = false,
         }
-        (self.lamp, self.relay, self.speaker, self.hose) = (false, false, false, None);
+        (self.lamp, self.relay, self.speaker) = (false, false, false);
+        if let Some(n) = &mut self.nozzle {
+            n.open = false;
+        }
     }
 
     /// Slow measurements: height, wind, shelter, proximity.
@@ -377,6 +497,7 @@ impl Unit {
             return;
         }
         self.due = 0.05;
+        self.follow(world, truth);
         let me = self.body();
         let at = truth.p;
         let down = world.ray(at, -Vec3::Z, 300.0, layer::SOLID | layer::FOLIAGE, Some(me)).map_or(300.0, |h| h.distance);
@@ -437,6 +558,11 @@ impl Unit {
 
     /// Radio quality to the operator's antenna, directly or through a relay aircraft.
     pub fn listen_for(&mut self, world: &World, base: Vec3, relay: Option<(Vec3, f64)>, dt: f64) {
+        if self.nozzle.is_some() {
+            // A cable runs along the hose.
+            self.link = Link { video: 1.0, control: 1.0, silent: 0.0, relayed: false };
+            return;
+        }
         let at = self.frame(world).p + Vec3::Z * 0.35;
         let gauge = |band: &Band, a: Vec3, b: Vec3| radio::quality(radio::received(world, band, a, b), band);
         let direct = gauge(&Band::VIDEO, base, at);
@@ -504,12 +630,14 @@ impl Unit {
             Craft::Air(c) => c.actuate(world, &self.around, h),
             Craft::Ground(c) => {
                 c.actuate(world);
-                if let Some((yaw, pitch)) = self.hose {
-                    // 6.5 kg/s leaving at 24 m/s pushes back.
-                    let q = world.body(c.body).pose.q;
-                    let way = q * (hd_physics::Quat::from_rotation_z(yaw) * hd_physics::Quat::from_rotation_y(-pitch) * Vec3::X);
-                    let arm = q * Vec3::new(0.2, 0.0, 0.2);
-                    world.body_mut(c.body).push(way * -156.0, arm);
+                if let Some(n) = &self.nozzle {
+                    let body = world.body_mut(c.body);
+                    let (q, vel) = (body.pose.q, body.vel);
+                    if n.open {
+                        body.push(q * n.way() * -stream::RECOIL, q * Vec3::new(0.2, 0.0, 0.2));
+                    }
+                    let tow = Nozzle::WEIGHT * n.length().min(Nozzle::PULLED);
+                    body.push(-vel * (tow / vel.length().max(0.2)), Vec3::ZERO);
                 }
             }
             Craft::Sea(c) => c.actuate(world, scene.water, scene.air, scene.time, h),
@@ -559,7 +687,7 @@ impl Unit {
             }
         }
         if let Some(s) = scene.smoke {
-            let gas = s.at(at + Vec3::Z * 0.1).celsius;
+            let gas = s.at(at + Vec3::Z * 0.1).celsius + GLARE * scene.fires.flux(at + Vec3::Z * 0.2);
             let slow = if matches!(self.craft, Craft::Ground(_)) { 240.0 } else { 60.0 };
             self.warmth += (gas - self.warmth) * DT / slow;
             if self.warmth > 95.0 {
@@ -605,7 +733,7 @@ impl Unit {
             .max_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(c, margin)| {
                 let d = c.at - at;
-                Hearing { margin, bearing: d.y.atan2(d.x), person: Some(c.who) }
+                Hearing { margin, bearing: d.y.atan2(d.x), knock: c.knock, person: Some(c.who) }
             });
     }
 

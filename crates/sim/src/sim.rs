@@ -6,7 +6,7 @@
 use crate::env::fire::Fuel;
 use crate::env::quake::Quake;
 use crate::env::water::{Breach, Inflow};
-use crate::env::{Air, Fires, Plume, Smoke, Water};
+use crate::env::{Air, Fires, Plume, Smoke, Water, stream};
 use crate::exam::Trial;
 use crate::log::{Fact, Log, Mark};
 use crate::ops;
@@ -16,7 +16,7 @@ use crate::site::spec::Prop;
 use crate::site::{Fault, Site, Skin, Standing, collapse, props};
 use crate::surface::Surface;
 use crate::twin::Twin;
-use crate::unit::{Craft, Item, Scene, Unit, Winch};
+use crate::unit::{Craft, Item, Nozzle, Scene, Unit, Winch};
 use crate::{DT, SUBSTEPS, layer};
 use hd_physics::{BodyDef, BodyId, Fixed, Hull, Link, Pose, Quat, Vec2, Vec3, World};
 use rayon::prelude::*;
@@ -212,11 +212,12 @@ impl Sim {
 
     pub fn build(sites: &Path, scenario: Scenario) -> Result<Self, Fault> {
         let root = sites.join(&scenario.site);
-        let site = Site::load(&root, scenario.ground.as_deref(), &scenario.falls, Some(&Prepared::ruins(&root, &scenario.id)))?;
+        let mut site = Site::load(&root, scenario.ground.as_deref(), &scenario.falls, Some(&Prepared::ruins(&root, &scenario.id)))?;
+        site.sea += scenario.flood.as_ref().map_or(0.0, |f| f.tide);
         let mut world = World::new();
         site.install(&mut world, scenario.weather.rain > 0.5);
         for p in &scenario.props {
-            props::install(p, &site.now, &mut world);
+            props::install(p, &site.now, site.sea, &mut world);
         }
         world.prepare();
 
@@ -224,7 +225,7 @@ impl Sim {
         let water = site.spec.river.as_ref().map(|_| flood(&site, scenario.flood.as_ref(), &scenario, &root));
         let (smoke, fires) = match &scenario.blaze {
             Some(b) => {
-                let (s, f) = blaze(&site, &world, b, scenario.weather.celsius, Some(&Prepared::smoke(&root, &scenario.id)))?;
+                let (s, f) = blaze(&site, b, scenario.weather.celsius, Some(&Prepared::smoke(&root, &scenario.id)))?;
                 (Some(s), f)
             }
             None => (None, Fires::default()),
@@ -240,7 +241,7 @@ impl Sim {
             let mut unit = Unit::new(&mut world, &u.id, u.name.clone(), u.model, at, u.yaw.to_radians(), scenario.corrected, scenario.seed);
             unit.cargo.clone_from(&u.cargo);
             unit.battery_mut().charge = u.charge;
-            unit.nozzle = u.nozzle;
+            unit.nozzle = u.hose.map(|from| Nozzle::laid(ground(from), at));
             unit.trim(&mut world);
             units.push(unit);
         }
@@ -250,6 +251,7 @@ impl Sim {
             &world,
             &site.before,
             |p| site.buildings.iter().find(|b| b.covers(p, 0.4)).map(|b| b.top()),
+            site.buildings.iter().filter(|b| b.spec.open && b.ruin.is_none()).map(|b| b.outline()).collect(),
             site.spec.fences.iter().flat_map(|f| f.points.windows(2).map(|w| [w[0], w[1]])),
         );
         for p in &mut people {
@@ -267,7 +269,12 @@ impl Sim {
         log.add(0.0, None, Fact::Started);
         Ok(Self {
             trial: scenario.exam.clone().map(Trial::new),
-            ops: ops::State::new(units.len(), site.buildings.len(), scenario.sectors.iter().map(|k| twin.inside(&k.outline)).collect()),
+            ops: ops::State::new(
+                units.len(),
+                site.buildings.len(),
+                scenario.sectors.iter().map(|k| twin.inside(&k.outline)).collect(),
+                scenario.blaze.as_ref().and_then(|b| Some(ops::blaze::SizeUp::new(site.buildings.iter().position(|s| s.spec.id == b.building)?, fires.fuels.len()))),
+            ),
             leaks: scenario.leaks.clone(),
             scenario,
             site,
@@ -319,8 +326,8 @@ impl Sim {
         self.air.advance(DT);
         let shake = self.quake.as_ref().map_or(Vec3::ZERO, |(q, start)| q.at(self.time - start));
         {
-            let Self { world, units, air, water, smoke, drops, time, .. } = self;
-            let scene = Scene { air, water: water.as_ref(), smoke: smoke.as_ref(), time: *time };
+            let Self { world, units, air, water, smoke, fires, drops, time, .. } = self;
+            let scene = Scene { air, water: water.as_ref(), smoke: smoke.as_ref(), fires, time: *time };
             for u in units.iter_mut() {
                 u.think(world, &scene);
             }
@@ -380,27 +387,14 @@ impl Sim {
             smoke.advance(DT, &sources);
         }
         for u in &self.units {
-            let (Some((yaw, pitch)), Craft::Ground(c)) = (u.hose, &u.craft) else { continue };
-            let frame = self.world.body(c.body).frame();
-            let way = frame.q * (hd_physics::Quat::from_rotation_z(yaw) * hd_physics::Quat::from_rotation_y(-pitch) * Vec3::X);
-            let (mut p, mut v) = (frame.point(Vec3::new(0.30, 0.0, 0.26)), way * 24.0);
-            self.jet.push(p);
-            let mut hit = None;
-            for _ in 0..60 {
-                v += (Vec3::new(0.0, 0.0, -hd_physics::G) - v * 0.02 * v.length()) * 0.05;
-                let d = v * 0.05;
-                if let Some(h) = self.world.ray(p, d.normalize(), d.length(), layer::SOLID, Some(c.body)) {
-                    hit = Some(h.point);
-                    self.jet.push(h.point);
-                    break;
-                }
-                p += d;
-                self.jet.push(p);
-            }
-            if let Some(at) = hit {
-                let taken = self.fires.douse(at, 6.5 * DT);
+            let Some(n) = u.nozzle.as_ref().filter(|n| n.open) else { continue };
+            let (from, way) = n.muzzle(&u.frame(&self.world));
+            let (path, struck) = stream::trace(&self.world, from, way, Some(u.body()));
+            self.jet = path;
+            if let Some(at) = struck {
+                let taken = self.fires.douse(at, stream::RATE * DT);
                 if let Some(s) = &mut self.smoke {
-                    s.cool(self.jet[0], at, taken * 0.25 + 1.0);
+                    s.cool(from, at, taken * 0.25 + 1.0);
                 }
             }
         }
@@ -577,7 +571,7 @@ pub fn flood(site: &Site, event: Option<&Flood>, scenario: &Scenario, root: &Pat
 }
 
 /// The burning building with its smoke, as the crews find it.
-pub fn blaze(site: &Site, world: &World, b: &Blaze, ambient: f64, saved: Option<&Path>) -> Result<(Smoke, Fires), Fault> {
+pub fn blaze(site: &Site, b: &Blaze, ambient: f64, saved: Option<&Path>) -> Result<(Smoke, Fires), Fault> {
     let house = site.buildings.iter().find(|s| s.spec.id == b.building).ok_or_else(|| format!("no building {}", b.building))?;
     let cell = 0.5;
     let corners = house.outline();
@@ -586,35 +580,45 @@ pub fn blaze(site: &Site, world: &World, b: &Blaze, ambient: f64, saved: Option<
     let n = [((hi.x - lo.x) / cell).round() as usize, ((hi.y - lo.y) / cell).round() as usize, 18];
     // A quarter of a cell up, so that the floor slab fills the lowest layer's bottom half at most.
     let origin = lo.extend(house.frame.p.z + 0.05);
+    // Smoke finds its way between posts, beams and stacked goods, but not through walls and roofs.
+    let walls: Vec<(Hull, Pose, hd_physics::Aabb, bool)> = house
+        .parts
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| !matches!(p.skin, Skin::Goods | Skin::Steel))
+        .map(|(i, p)| (p.hull(), house.pose_now(i), p.skin == Skin::Glass))
+        .filter(|(h, at, _)| {
+            let size = h.bound.max - h.bound.min;
+            let slim = size.max_element() < 0.3 || (size.min_element() < 0.3 && size.x + size.y + size.z - size.max_element() < 0.6);
+            !slim && at.p.z + size.z * 0.5 > house.frame.p.z + 0.2
+        })
+        .map(|(h, at, glass)| (h.aabb(&at), h, at, glass))
+        .map(|(bound, h, at, glass)| (h, at, bound, glass))
+        .collect();
     // Catches thin walls wherever they cross a cell, yet leaves a doorway open.
-    let probe = Arc::new(Hull::cuboid(Vec3::splat(0.21)));
-    let cells: Vec<bool> = (0..n[0] * n[1] * n[2])
+    let probe = Hull::cuboid(Vec3::splat(0.21));
+    // Whether anything closes a cell, and whether that is only a window.
+    let cells: Vec<Option<bool>> = (0..n[0] * n[1] * n[2])
         .into_par_iter()
         .map(|i| {
-            let p = origin + Vec3::new((i % n[0]) as f64 + 0.5, (i / n[0] % n[1]) as f64 + 0.5, (i / (n[0] * n[1])) as f64 + 0.5) * cell;
-            let pose = Pose::at(p);
-            world.fixed_near(&probe.aabb(&pose)).into_iter().any(|k| {
-                let f = &world.fixed()[k];
-                let size = f.hull.bound.max - f.hull.bound.min;
-                let slim = size.max_element() < 0.3 || (size.min_element() < 0.3 && size.x + size.y + size.z - size.max_element() < 0.6);
-                f.layer & layer::SOLID != 0
-                    && !slim
-                    && size.z > 0.05
-                    && f.pose.p.z + size.z * 0.5 > house.frame.p.z + 0.2
-                    && hd_physics::contact::hulls(&probe, &pose, &f.hull, &f.pose, 0.0).is_some()
-            })
+            let pose = Pose::at(origin + Vec3::new((i % n[0]) as f64 + 0.5, (i / n[0] % n[1]) as f64 + 0.5, (i / (n[0] * n[1])) as f64 + 0.5) * cell);
+            let here = probe.aabb(&pose);
+            let there = walls.iter().filter(|(h, at, bound, _)| bound.overlaps(&here) && hd_physics::contact::hulls(&probe, &pose, h, at, 0.0).is_some());
+            there.map(|w| w.3).reduce(|a, b| a && b)
         })
         .collect();
     let index = |p: Vec3| {
         let g = (p - origin) / cell;
         (g.z as usize * n[1] + g.y as usize) * n[0] + g.x as usize
     };
-    let mut smoke = Smoke::new(origin, cell, n, ambient, |p| cells[index(p)]);
+    let mut smoke = Smoke::new(origin, cell, n, ambient, |p| cells[index(p)].is_some());
+    smoke.glaze(|p| cells[index(p)] == Some(true));
     let mut fires = Fires::default();
     for (i, p) in house.parts.iter().enumerate().filter(|(_, p)| p.skin == Skin::Goods) {
         fires.fuels.push(Fuel::new(house.pose_now(i).p, p.volume()));
     }
-    fires.ignite(house.frame.point(b.at.extend(0.8)), b.power);
+    // It begins at the foot of the stack.
+    fires.ignite(house.frame.point(b.at.extend(0.4)), b.power);
     let state = saved.and_then(|f| read_state(f, smoke.size()));
     let steps = (b.lead / 0.1) as usize;
     match state {

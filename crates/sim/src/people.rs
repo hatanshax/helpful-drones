@@ -34,6 +34,9 @@ pub enum Tag {
     Immediate,
 }
 
+/// Vitality lost to a dose of smoke and heat that would make a healthy person collapse.
+const TOXIC: f64 = 0.3;
+
 /// Below this a person no longer responds.
 pub const RESPONSIVE: f64 = 0.35;
 
@@ -133,6 +136,11 @@ impl Person {
         }
     }
 
+    /// Where a voice has to get to.
+    pub fn ear(&self) -> Vec3 {
+        self.at + Vec3::Z * if matches!(self.posture, Posture::Standing | Posture::Waving | Posture::Walking) { 1.5 } else { 0.6 }
+    }
+
     /// Feet and long axis, for cameras.
     pub fn target(&self) -> Target {
         let lying = Vec3::new(self.yaw.cos(), self.yaw.sin(), 0.0);
@@ -184,6 +192,7 @@ impl Person {
             let monoxide = gas.monoxide() / 35_000.0;
             let heat = if gas.celsius > 45.0 { gas.celsius.powf(3.4) / 5e7 } else { 0.0 };
             self.dose += (monoxide + heat) * dt / 60.0;
+            decline += (monoxide + heat) * TOXIC;
         }
         self.vitality = (self.vitality - decline * dt / 60.0).max(0.03);
         if !self.conscious() && matches!(self.posture, Posture::Standing | Posture::Waving | Posture::Sitting | Posture::Crouching | Posture::Walking) {

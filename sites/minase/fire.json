@@ -1,0 +1,73 @@
+{
+  "title": { "ja": "倉庫火災：煙の下へ", "en": "Warehouse fire: beneath the smoke" },
+  "brief": [
+    { "ja": "夕方、港の倉庫から火が出た。シャッターの奥は煙で何も見えない。中に2人が残されているという。", "en": "Fire broke out in the harbour warehouse at dusk. Smoke hides everything behind the shutters, and two people are said to be inside." },
+    { "ja": "まず空から一周して四つの面をすべて確かめ、熱画像で火元を探す。", "en": "First fly once round the building to see all four sides, then find the seat of the fire with the thermal camera." },
+    { "ja": "ホースを引いた地上ロボットで煙の下に入り、火を抑えて、隊が通れる道を開く。", "en": "Take the ground robot in under the smoke with its hose, knock the fire down and open a way for the crews." }
+  ],
+  "level": 30,
+  "seed": 3,
+  "weather": { "wind": 3.0, "gust": 5.5, "from": 200, "rain": 0, "celsius": 9, "visibility": 9000, "hour": 17.4, "sky": "dusk" },
+  "blaze": { "building": "depot", "at": [9.9, 1.4], "power": 40, "lead": 400 },
+  "base": [88, -246.4],
+  "reception": [83.6, -247.8],
+  "limit": 1500,
+  "corrected": true,
+  "units": [
+    { "id": "tsubame", "name": { "ja": "ツバメ", "en": "Tsubame" }, "model": "quad", "at": [95.5, -246], "yaw": 0 },
+    { "id": "mogura", "name": { "ja": "モグラ", "en": "Mogura" }, "model": "crawler", "at": [98, -248.6], "yaw": 0, "hose": [92.6, -248.1] }
+  ],
+  "crews": [
+    { "id": "alpha", "name": { "ja": "第1隊", "en": "Crew 1" }, "at": [87.6, -244.9], "masked": true },
+    { "id": "bravo", "name": { "ja": "第2隊", "en": "Crew 2" }, "at": [90.2, -244.9], "masked": true }
+  ],
+  "people": [
+    {
+      "id": "mariko", "name": { "ja": "松井 真理子", "en": "Mariko Matsui" }, "age": 51, "look": "woman_b",
+      "building": "depot", "at": [-12.4, 7.4], "spot": "inside", "yaw": 90, "posture": "waving",
+      "vitality": 0.86, "decline": 0.012, "call": "shout", "pinned": 1,
+      "story": [
+        { "ja": "ここです！　事務室の中です！", "en": "Here! I'm in the office!" },
+        { "ja": "窓に格子があって出られません。戸は閉めました。外は煙でまっ黒です。", "en": "The window is barred, I can't get out. I've shut the door. It's black with smoke out there." },
+        { "ja": "石田くんが消火器を持って棚のほうへ行って、それきり戻ってきません。", "en": "Daiki went to the racks with a fire extinguisher, and he hasn't come back." }
+      ]
+    },
+    {
+      "id": "shigeru", "name": { "ja": "岡本 茂", "en": "Shigeru Okamoto" }, "age": 62, "look": "man_b",
+      "at": [112.5, -246.8], "yaw": 160, "posture": "sitting", "vitality": 0.8, "decline": 0.004, "walks": true,
+      "story": [
+        { "ja": "ゴホッ……運転手の岡本です。なんとか外に出られました。", "en": "*cough* I'm Okamoto, the driver. I just made it out." },
+        { "ja": "火は奥の棚の、いちばん右の端です。右のシャッターは途中まで開いています。", "en": "It's burning in the back racks, at the far right end. The right-hand shutter is half open." },
+        { "ja": "歩けます。そちらへ行きます。", "en": "I can walk. I'm coming over." }
+      ]
+    },
+    {
+      "id": "daiki", "name": { "ja": "石田 大輝", "en": "Daiki Ishida" }, "age": 34, "look": "man_a",
+      "building": "depot", "at": [-3.0, -0.4], "spot": "inside", "yaw": 0, "posture": "lying",
+      "vitality": 0.32, "decline": 0.012
+    }
+  ],
+  "sectors": [
+    { "name": { "ja": "倉庫の中", "en": "Inside the warehouse" }, "inside": true, "outline": [[105, -240], [135, -240], [135, -224], [111, -224], [111, -228.5], [105, -228.5]] },
+    { "name": { "ja": "倉庫の表", "en": "Quayside" }, "outline": [[100, -251], [140, -251], [140, -241], [100, -241]] },
+    { "name": { "ja": "倉庫の裏", "en": "Rear lane" }, "outline": [[100, -223], [140, -223], [140, -213], [100, -213]] }
+  ],
+  "events": [
+    { "kind": "note", "at": 10, "place": [120, -232], "text": { "ja": "通報：倉庫の中に、事務の人と作業員の2人が残っているとのこと。", "en": "Call received: a clerk and a warehouse worker are said to be still inside." } }
+  ],
+  "props": [
+    { "kind": "tent", "at": [77.6, -247.4], "yaw": 0 },
+    { "kind": "desk", "at": [78.2, -247.4], "yaw": 0 },
+    { "kind": "chair", "at": [77.3, -248.0], "yaw": 0 },
+    { "kind": "chair", "at": [77.3, -246.8], "yaw": 8 },
+    { "kind": "flood_light", "at": [98.6, -244.6], "yaw": 20 },
+    { "kind": "generator", "at": [96.4, -243.9], "yaw": 0 },
+    { "kind": "crate", "at": [91.2, -246.9], "yaw": 5 },
+    { "kind": "crate", "at": [81.4, -249.8], "yaw": -4 },
+    { "kind": "fire_engine", "at": [91.6, -249.4], "yaw": 0 },
+    { "kind": "ambulance", "at": [69.6, -247.6], "yaw": 180 },
+    { "kind": "van", "at": [118.6, -247.6], "yaw": 4 },
+    { "kind": "road_cone", "at": [104.0, -249.6], "yaw": 10 },
+    { "kind": "road_cone", "at": [104.0, -244.2], "yaw": 50 }
+  ]
+}

@@ -1,5 +1,6 @@
 //! The operation itself, ten times a second: what the vehicles sense, and what comes of it for people.
 
+pub mod blaze;
 pub mod crews;
 mod events;
 mod help;
@@ -13,19 +14,25 @@ use crate::exam::{Trial, Verdict};
 use crate::log::Fact;
 use crate::people::Stage;
 use crate::sim::Sim;
+use crate::unit::Craft;
 use std::collections::HashMap;
 
 /// What has to be remembered between ticks.
 #[derive(Default)]
 pub struct State {
     pub(crate) before: Vec<watch::Before>,
+    /// How much of each sector counts as searched, and the most that ever did.
     pub coverage: Vec<f64>,
+    pub searched: Vec<f64>,
     /// The best place to look next in each sector.
     pub gaps: Vec<Option<hd_physics::Vec2>>,
     /// Places people have called about.
     pub calls: Vec<(f64, hd_physics::Vec2)>,
     /// Seconds without a break in which a robot would have heard somebody knock in each ruin.
     pub listened: Vec<f64>,
+    /// What is known about a building on fire, and for each vehicle with a hose how to fight it.
+    pub blaze: Option<blaze::SizeUp>,
+    pub attacks: Vec<Option<blaze::Attack>>,
     /// Twin cells of each sector.
     sectors: Vec<Vec<usize>>,
     /// When something was last pointed out, so that it is not repeated every tick.
@@ -33,13 +40,25 @@ pub struct State {
     /// Shaking to come: start and strength.
     pub(crate) shake: Option<events::Shake>,
     pub(crate) smouldering: bool,
+    /// Seconds for which everything has been searched and somebody still been missing.
+    vain: f64,
     ticks: u64,
 }
 
 impl State {
-    pub fn new(units: usize, buildings: usize, sectors: Vec<Vec<usize>>) -> Self {
+    pub fn new(units: usize, buildings: usize, sectors: Vec<Vec<usize>>, blaze: Option<blaze::SizeUp>) -> Self {
         let n = sectors.len();
-        Self { before: vec![watch::Before::default(); units], coverage: vec![0.0; n], gaps: vec![None; n], listened: vec![0.0; buildings], sectors, ..Default::default() }
+        Self {
+            before: vec![watch::Before::default(); units],
+            coverage: vec![0.0; n],
+            searched: vec![0.0; n],
+            gaps: vec![None; n],
+            listened: vec![0.0; buildings],
+            attacks: vec![None; units],
+            blaze,
+            sectors,
+            ..Default::default()
+        }
     }
 
     /// True once per `gap` seconds for the same matter.
@@ -60,6 +79,7 @@ pub fn tick(s: &mut Sim, dt: f64) {
     watch::radio(s, dt);
     if n.is_multiple_of(2) {
         watch::sight(s, dt * 2.0);
+        blaze::look(s, dt * 2.0);
     }
     watch::sound(s);
     watch::gas(s);
@@ -82,19 +102,34 @@ pub fn tick(s: &mut Sim, dt: f64) {
     help::fade(s);
     if n.is_multiple_of(10) {
         survey(s);
+        blaze::attack(s);
     }
     finish(s);
 }
 
-/// How much of each sector has been looked at.
+/// Share of a sector that has to be looked at before it counts as searched.
+const DONE: f64 = 0.9;
+/// Seconds after which a building that was searched in vain is searched once more.
+const AGAIN: f64 = 45.0;
+
+/// How much of each sector has been looked at, once a second.
 fn survey(s: &mut Sim) {
     for k in 0..s.scenario.sectors.len() {
-        let had = s.ops.coverage[k];
         let now = s.twin.coverage(&s.ops.sectors[k]);
         s.ops.coverage[k] = now;
-        s.ops.gaps[k] = s.twin.gap(&s.ops.sectors[k]);
-        if had < 0.9 && now >= 0.9 && s.ops.fresh("sector", k, 0, s.time, f64::INFINITY) {
+        s.ops.searched[k] = now.max(s.ops.searched[k]);
+        s.ops.gaps[k] = if s.scenario.sectors[k].inside { peek(s, k) } else { s.twin.gap(&s.ops.sectors[k]) };
+        if now >= DONE && s.ops.fresh("sector", k, 0, s.time, f64::INFINITY) {
             s.note(None, Fact::Searched { sector: k });
+        }
+    }
+    let vain = s.people.iter().any(|p| p.stage == Stage::Unknown) && s.ops.coverage.iter().all(|c| *c >= DONE);
+    s.ops.vain = if vain { s.ops.vain + 1.0 } else { 0.0 };
+    if s.ops.vain > AGAIN {
+        s.ops.vain = 0.0;
+        for k in (0..s.scenario.sectors.len()).filter(|k| s.scenario.sectors[*k].inside).collect::<Vec<_>>() {
+            s.twin.doubt(&s.ops.sectors[k]);
+            s.note(None, Fact::SearchAgain { sector: k });
         }
     }
     let burning = s.fires.power() > 5.0;
@@ -102,6 +137,12 @@ fn survey(s: &mut Sim) {
         s.note(None, Fact::FireOut);
     }
     s.ops.smouldering = burning;
+}
+
+/// Where a robot should go next to see more of the inside of a building.
+fn peek(s: &Sim, k: usize) -> Option<hd_physics::Vec2> {
+    let robot = s.units.iter().find(|u| matches!(u.craft, Craft::Ground(_)) && u.harm.is_none())?;
+    s.twin.vantage(&s.ops.sectors[k], robot.nav.pos.truncate(), s.water.as_ref(), |p| s.blocked(p))
 }
 
 fn finish(s: &mut Sim) {

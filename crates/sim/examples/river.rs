@@ -22,5 +22,5 @@ fn main() {
     let clock = Instant::now();
     let w = flood(&site, s.flood.as_ref(), &s, &sites.join(&s.site));
     println!("{} x {} cells, {:.0} s of water in {:.1} s, {:.0} m3", w.nx, w.ny, w.time, clock.elapsed().as_secs_f64(), w.volume());
-    std::fs::write(&args[1], w.frame().flatten().flat_map(f32::to_le_bytes).collect::<Vec<u8>>()).expect("writable output");
+    std::fs::write(&args[1], w.frame().into_iter().flatten().flat_map(f32::to_le_bytes).collect::<Vec<u8>>()).expect("writable output");
 }

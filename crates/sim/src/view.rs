@@ -3,8 +3,9 @@
 //! Positions are as measured by the vehicles. The same structure feeds the game, the network API and Python.
 
 use crate::exam::{Fault, Verdict};
-use crate::log::{Entry, Fate, Mark, Score, score};
+use crate::log::{Entry, Fate, Mark, Perils, Score, score};
 use crate::ops::LISTEN;
+use crate::ops::blaze::{Attack, Hot};
 use crate::people::{Stage, Tag, Work};
 use crate::scenario::Posture;
 use crate::sense::camera::Sighting;
@@ -29,8 +30,19 @@ pub struct Camera {
     pub fov: f64,
     pub zoom: f64,
     pub thermal: bool,
-    /// The place it keeps to, if any.
+    /// The place it keeps to, if any, or the rate at which it goes on turning, rad/s.
     pub on: Option<Vec3>,
+    pub pan: f64,
+}
+
+/// A water cannon.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct NozzleView {
+    pub open: bool,
+    /// The place it keeps to; without one it follows the camera.
+    pub on: Option<Vec3>,
+    /// How the vehicle gets at the fire, as far as that is known.
+    pub attack: Option<Attack>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -68,6 +80,8 @@ pub struct UnitView {
     pub control: f64,
     pub relayed: bool,
     pub fix: Fix,
+    /// How far off its position may be, m.
+    pub doubt: f64,
     pub sky: f64,
     pub wind: f64,
     /// Compass bearing the wind comes from.
@@ -96,8 +110,7 @@ pub struct UnitView {
     pub transit: Option<f64>,
     pub near: Option<f64>,
     pub mast: f64,
-    pub nozzle: bool,
-    pub hose: bool,
+    pub nozzle: Option<NozzleView>,
     pub flippers: Option<[f64; 4]>,
     pub slip: f64,
     /// Cannot get on this way.
@@ -184,9 +197,26 @@ pub struct CrewView {
 pub struct SectorView {
     pub name: Text,
     pub outline: Vec<Vec2>,
+    /// Under a roof, where only a robot gets.
+    pub inside: bool,
     pub seen: f64,
-    /// Where to look next.
+    /// Where to look next: at this place, or from it when it is indoors.
     pub gap: Option<Vec2>,
+}
+
+/// A building on fire.
+#[derive(Clone, Debug, Serialize)]
+pub struct BlazeView {
+    pub building: String,
+    pub outline: [Vec2; 4],
+    /// Height of its ridge.
+    pub top: f64,
+    /// Smoke still rises from it.
+    pub burning: bool,
+    /// Which sides have been looked at; the first runs from the first corner to the second.
+    pub sides: [bool; 4],
+    /// Where thermal cameras have found it burning, strongest first.
+    pub hot: Vec<Hot>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -229,8 +259,7 @@ pub struct Board {
     pub airspace_closed: bool,
     /// Seconds of silence left.
     pub quiet: f64,
-    /// Total heat release, kW, as the thermal camera would estimate it.
-    pub fire: f64,
+    pub blaze: Option<BlazeView>,
     pub trial: Option<TrialView>,
     pub score: Option<Score>,
 }
@@ -269,7 +298,7 @@ impl Board {
                 .sectors
                 .iter()
                 .zip(s.ops.coverage.iter().zip(&s.ops.gaps))
-                .map(|(k, (seen, gap))| SectorView { name: k.name.clone(), outline: k.outline.clone(), seen: *seen, gap: *gap })
+                .map(|(k, (seen, gap))| SectorView { name: k.name.clone(), outline: k.outline.clone(), inside: k.inside, seen: *seen, gap: *gap })
                 .collect(),
             ruins: s
                 .site
@@ -291,7 +320,10 @@ impl Board {
             visitor: s.visitor.as_ref().and_then(|v| v.at(s.time)),
             airspace_closed: s.airspace_closed(),
             quiet: (s.quiet_until - s.time).max(0.0),
-            fire: s.fires.power(),
+            blaze: s.ops.blaze.as_ref().map(|b| {
+                let house = &s.site.buildings[b.house()];
+                BlazeView { building: house.spec.id.clone(), outline: house.outline(), top: house.top(), burning: s.fires.power() > 5.0, sides: b.sides(), hot: b.hot(s) }
+            }),
             trial: s.trial.as_ref().map(|t| TrialView {
                 unit: t.exam.unit.clone(),
                 leg: t.leg,
@@ -361,10 +393,11 @@ fn unit(s: &Sim, k: usize) -> UnitView {
         control: u.link.control,
         relayed: u.link.relayed,
         fix: n.fix,
+        doubt: u.gnss.doubt,
         sky: u.gnss.sky,
         wind: wind.length(),
         from: compass((-wind).y.atan2((-wind).x)),
-        camera: Camera { yaw: u.eye.yaw, pitch: u.eye.pitch, fov: u.eye.fov, zoom: u.eye.zoom(), thermal: u.eye.thermal, on: u.gaze },
+        camera: Camera { yaw: u.eye.yaw, pitch: u.eye.pitch, fov: u.eye.fov, zoom: u.eye.zoom(), thermal: u.eye.thermal, on: u.gaze, pan: u.eye.pan },
         sightings: u.watch.sightings.clone(),
         noise: u.noise,
         hearing: u.hearing,
@@ -386,8 +419,7 @@ fn unit(s: &Sim, k: usize) -> UnitView {
         transit,
         near,
         mast: u.mast,
-        nozzle: u.nozzle,
-        hose: u.hose.is_some(),
+        nozzle: u.nozzle.as_ref().map(|n| NozzleView { open: n.open, on: n.on, attack: s.ops.attacks[k] }),
         flippers: if let Craft::Ground(c) = &u.craft { Some(c.lifts(&s.world)) } else { None },
         slip,
         stuck: u.helm.stuck(),
@@ -448,7 +480,7 @@ impl Sim {
             .iter()
             .map(|p| Fate { id: p.spec.id.clone(), stage: p.stage, vitality: p.vitality, start: p.spec.vitality, knocks: p.spec.call == Some(crate::scenario::Call::Knock) })
             .collect();
-        score(&self.log, &fates, &self.ops.coverage, !self.scenario.leaks.is_empty())
+        score(&self.log, &fates, &self.ops.searched, Perils { leaks: !self.scenario.leaks.is_empty(), blaze: self.scenario.blaze.is_some() })
     }
 
     /// Log entries from an index on.
