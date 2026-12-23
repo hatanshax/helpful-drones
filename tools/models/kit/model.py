@@ -25,6 +25,7 @@ class Part:
     field: Field | None = None
     weight: float = 1.0
     material: str = "atlas"
+    alone: bool = False  # traced without its neighbours, for repeats that stand in different company
 
     @property
     def first(self):
@@ -52,8 +53,8 @@ class Node:
         """The node it keeps its place on, and so shares light and shade with."""
         return self.on.ground if self.on else self
 
-    def mesh(self, name, kind, mesh, *poses, weight=1.0, material="atlas"):
-        self.parts.append(Part(name, kind, mesh, list(poses) or [HERE], None, weight, material))
+    def mesh(self, name, kind, mesh, *poses, weight=1.0, material="atlas", alone=False):
+        self.parts.append(Part(name, kind, mesh, list(poses) or [HERE], None, weight, material, alone))
         return self
 
     def solid(self, name, kind, solid, faces, *poses, step=0.0015, reach=0.4, box=None, weight=1.0, bend=50.0, material="atlas"):

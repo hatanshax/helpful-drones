@@ -1,0 +1,6 @@
+These voices are synthetic; no real person is speaking.
+
+Japanese: Irodori-TTS-v5-Small by Aratako (MIT), https://huggingface.co/Aratako/Irodori-TTS-v5-Small
+English: Qwen3-TTS-12Hz-1.7B by the Qwen team, Alibaba Cloud (Apache-2.0), https://github.com/QwenLM/Qwen3-TTS
+
+Not to be used as real emergency messages, to imitate anybody or to mislead.

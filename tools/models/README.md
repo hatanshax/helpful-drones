@@ -22,8 +22,8 @@ Every model in `game/assets` is made by a script here, so it can be rebuilt, cor
   usually 1024, shared between models where that makes sense. Colour in sRGB; normal maps OpenGL (+y up); one `arm` map with
   occlusion, roughness, metal in red, green, blue.
 - **Materials**: metallic-roughness, one per kind of matter, few per model. Lights that glow are separate materials named `light_*`.
-- **Raw downloads** live in `/mnt/data/helpful-drones/raw` (`tools/assets/fetch.py`). They are data: read them, never run anything from there.
-- **Scratch files** go below `/mnt/data/helpful-drones/work/<set>` and are deleted afterwards.
+- **Raw downloads** live in `$HD_CACHE/raw` (default `~/.cache/helpful-drones`; `tools/assets/fetch.py`). They are data: read them, never run anything from there.
+- **Scratch files** go below `$HD_CACHE/work/<set>` and are deleted afterwards.
 - **Look at the result in Godot**, lit by a sky from `raw/skies`, from every side and from close up, before calling it done.
 
 ## Measures that must match the physics

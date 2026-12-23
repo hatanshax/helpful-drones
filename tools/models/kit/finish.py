@@ -54,7 +54,7 @@ FINISH = {
     "galvanised": Finish("#a9adaf", 0.52, 0.75, mottle=0.10, smear=0.12, worn="#c0c3c4", wear=0.10, dust=0.6),
     "porcelain": Finish("#e6e5df", 0.16, mottle=0.01, smear=0.05, wear=0.0, dust=0.5),
     "brown porcelain": Finish("#4a2a1b", 0.16, mottle=0.03, smear=0.05, wear=0.0, dust=0.5),
-    "body": Finish("#e9e9e7", 0.24, mottle=0.006, smear=0.05, worn="#b9b9b6", wear=0.05, dust=0.30),
+    "body": Finish("#e9e9e7", 0.19, mottle=0.006, smear=0.05, worn="#b9b9b6", wear=0.05, dust=0.30),
     "enamel": Finish("#d9d9d4", 0.34, mottle=0.012, smear=0.07, worn="#8d8f90", wear=0.14, dust=0.45),
     "chrome": Finish("#d3d6d8", 0.10, 1.0, mottle=0.01, smear=0.05, worn="#e6e7e8", wear=0.1, dust=0.3),
     "rim": Finish("#b9bcbf", 0.30, 0.55, mottle=0.02, smear=0.07, worn="#8d8f90", wear=0.12, dust=0.7),

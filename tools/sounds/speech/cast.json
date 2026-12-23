@@ -1,0 +1,169 @@
+{
+  "about": "Who speaks and how. `describe` is the voice, `say` the sentence it is cast with (it also sets the manner of all its lines), `pitch` the range its median pitch must lie in (Hz), `manner` the tag for Japanese lines without a direction of their own. People are looked up by id; a new person gets the voice type of their `look`, cast afresh.",
+  "people": {
+    "haruko": {
+      "type": "elder_f",
+      "ja": {
+        "describe": "七十代後半の高齢の女性の声。やや低めで細く、息が多く、かすれている。",
+        "manner": "[weak, breathy]",
+        "say": "[weak, breathy]はい……聞こえています。[shaky inhale]家の下に、閉じ込められているんです。寒くて……、でも、まだ大丈夫です。どうか、見つけてください。"
+      },
+      "en": {
+        "describe": "A frail woman of seventy-eight with a thin, breathy, slightly hoarse voice. She is trapped, weak and in pain. She speaks slowly and quietly, with small pauses for breath, but keeps her composure. Neutral English accent, close and natural, not theatrical.",
+        "say": "Yes... yes, I can hear you. I'm under the house. It's very cold, and I can't move... but I'm still here. Please don't go away."
+      }
+    },
+    "kenji": {
+      "type": "man_b",
+      "ja": {
+        "describe": "四十代半ばの男性の声。中低音で太く、胸に響く、少しざらついた質感。",
+        "manner": "[urgent, raised voice]",
+        "say": "[urgent, raised voice]おーい、こっちです！見えますか！[quick breath]屋根の上にいます！家が、つぶれてしまって……ここから降りられないんです！"
+      },
+      "en": {
+        "describe": "A sturdy man in his mid-forties with a full, slightly rough baritone. He is outdoors on a roof, calling to a drone some distance away: raised voice, urgent and out of breath, but practical. Neutral English accent, natural, not theatrical.",
+        "say": "Hey! Over here! Can you see me? I'm up on the roof! The whole house came down, and I can't get off from here!"
+      }
+    },
+    "naoki": {
+      "type": "man_a",
+      "ja": {
+        "describe": "五十代前半の男性の声。低めで落ち着いた響き、乾いた質感。",
+        "manner": "[strained, breathless]",
+        "say": "[strained, breathless]すみません、助かりました。[quick inhale]道が、急に崩れてきて……車は、もうだめです。けがは、ありません。指示をください。"
+      },
+      "en": {
+        "describe": "A man in his early fifties with a dry, fairly low voice. He has just crawled out of his car after a landslide: shaken, a little short of breath, speaking up so that he is heard, matter-of-fact. Neutral English accent, natural, not theatrical.",
+        "say": "Hello? Thank goodness. The road just came down on me. The car's finished, but I'm not hurt. Tell me what to do."
+      }
+    },
+    "fumi": {
+      "type": "elder_f",
+      "ja": {
+        "describe": "八十代の高齢の女性の声。やや高めで細く、わずかに震え、乾いた質感。",
+        "manner": "[weary, worried]",
+        "say": "[weary, worried]ああ、来てくださったんですね。[soft exhale]うちは、大丈夫なんですけど……、朝から、胸が苦しくて。薬が、足りないんです。"
+      },
+      "en": {
+        "describe": "A woman of eighty-one with a light, thin, slightly quavering voice. She is polite and worried, a little short of breath, speaking slowly. Neutral English accent, natural, not theatrical.",
+        "say": "Oh, you came. Thank you. The house is all right, but my chest has been tight since this morning, and I'm running out of my medicine."
+      }
+    },
+    "ryo": {
+      "type": "man_b",
+      "ja": {
+        "describe": "三十代前半の男性の声。中くらいの高さで芯があり、ややかすれた質感。",
+        "manner": "[desperate, breathless]",
+        "say": "[desperate, breathless]おい、ここだ！[quick gasp]流れが強くて、もう、つかまってるのがやっとだ！[shaky inhale]早く……、頼む、早く来てくれ！"
+      },
+      "en": {
+        "describe": "A man of thirty-four with a strong, slightly hoarse mid-range voice. He is clinging to a pole in cold, fast water: shouting over the noise, shivering, gasping between phrases, close to the end of his strength. Neutral English accent, raw and natural, not theatrical.",
+        "say": "Hey! Here! The current's too strong! I can barely hold on! Please, hurry! I'm freezing!"
+      }
+    },
+    "mitsuko": {
+      "type": "elder_f",
+      "ja": {
+        "describe": "六十代後半の女性の声。中くらいの高さで張りがあり、わずかにかすれている。",
+        "manner": "[anxious, raised voice]",
+        "say": "[anxious, raised voice]すみません、ここです！[shaky inhale]一人で、屋根の上にいます。下は、もう水でいっぱいで……、どうしたらいいですか。"
+      },
+      "en": {
+        "describe": "A woman of sixty-seven with a clear, slightly worn mid-range voice. She is alone on a roof above flood water, calling out: anxious, raised voice, trying to stay polite. Neutral English accent, natural, not theatrical.",
+        "say": "Excuse me! Up here! I'm all by myself on the roof. It's all water down there. What should I do?"
+      }
+    },
+    "kota": {
+      "type": "man_a",
+      "ja": {
+        "describe": "二十代後半の男性の声。やや高めで明るい響き、なめらかな質感。",
+        "manner": "[tense, breathless]",
+        "say": "[tense, breathless]あ、見えてます？[quick breath]こっち、車の上です。窓から、なんとか出て……、靴も片方、流されちゃって。寒いっす、ほんとに。"
+      },
+      "en": {
+        "describe": "A man of twenty-seven with a light, fairly high, clear voice. He is stranded on top of a truck in a flood: tense, cold, talking fast, raised voice, a bit breathless. Neutral English accent, casual and natural, not theatrical.",
+        "say": "Hey, can you see me? I'm on top of the truck! I got out through the window, just about. I've lost a shoe and I'm freezing up here."
+      }
+    },
+    "sayuri": {
+      "type": "woman_b",
+      "ja": {
+        "describe": "五十代後半の女性の声。中低音で柔らかく、温かい響き。",
+        "manner": "[weary, worried]",
+        "say": "[weary, worried]はい、屋上に、何人かでいます。[soft exhale]みんな、無事なんですけど……、私、持病があって。少し、力が入らないんです。"
+      },
+      "en": {
+        "describe": "A woman of fifty-eight with a soft, warm, fairly low voice. She is a diabetic without insulin: tired, light-headed, worried, speaking slowly with effort. Neutral English accent, natural, not theatrical.",
+        "say": "Yes, there are a few of us up on the roof. Everyone's safe, but... I have a condition, and I'm starting to feel weak."
+      }
+    },
+    "goro": {
+      "type": "man_a",
+      "ja": {
+        "describe": "六十代前半の男性の声。低く太く、しわがれた質感。",
+        "manner": "[strained, weary]",
+        "say": "[strained, weary]ああ、こっちだ。[pained groan]堤防の、上にいる。足を、やられてな……、立てないんだ。すまんが、だれか、よこしてくれ。"
+      },
+      "en": {
+        "describe": "A man of sixty-one with a deep, gravelly voice, a volunteer who has worked outdoors all his life. He lies on a levee with a broken leg: clenched, in pain, gruff but calm. Neutral English accent, natural, not theatrical.",
+        "say": "Yeah, over here. Up on the levee. My leg's gone, I can't stand on it. Sorry about this, but you'd better send somebody."
+      }
+    }
+  },
+  "types": {
+    "elder_f": {
+      "pitch": { "ja": [150, 260], "en": [140, 250] },
+      "ja": { "describe": "七十代の高齢の女性の声。細く、少しかすれた質感。", "manner": "[weak, worried]", "say": "[weak, worried]はい、ここにいます。[soft exhale]一人では、動けなくて……、どうしたらいいのか、わからないんです。来ていただけますか。" },
+      "en": { "describe": "A woman in her seventies with a thin, slightly hoarse voice, worried and a little weak. Neutral English accent, natural, not theatrical.", "say": "Yes, I'm here. I can't manage on my own, and I don't know what to do. Could somebody come, please?" }
+    },
+    "woman_a": {
+      "pitch": { "ja": [200, 340], "en": [170, 300] },
+      "ja": { "describe": "二十歳前後の女性の声。高めで、澄んだ響き。", "manner": "[anxious, breathy]", "say": "[anxious, breathy]あの、ここです。[quick inhale]足をくじいて、歩けなくて……、スマホも、つながらないんです。お願いします、来てください。" },
+      "en": { "describe": "A woman of about twenty with a light, clear voice, frightened and a little breathless. Neutral English accent, natural, not theatrical.", "say": "Hi, I'm over here. I twisted my ankle and I can't walk, and my phone doesn't work. Please come and get me." }
+    },
+    "woman_b": {
+      "pitch": { "ja": [170, 290], "en": [150, 260] },
+      "ja": { "describe": "五十代の女性の声。中くらいの高さで、落ち着いた響き。", "manner": "[worried, earnest]", "say": "[worried, earnest]はい、聞こえます。[soft inhalation]家の者は、みんな無事です。でも、外に出られなくて……、どうすればいいですか。" },
+      "en": { "describe": "A woman in her fifties with a steady mid-range voice, worried but composed. Neutral English accent, natural, not theatrical.", "say": "Yes, I can hear you. We're all safe in here, but we can't get out. What should we do?" }
+    },
+    "man_a": {
+      "pitch": { "ja": [90, 230], "en": [85, 220] },
+      "ja": { "describe": "五十代の男性の声。低めで、乾いた質感。", "manner": "[strained, earnest]", "say": "[strained, earnest]はい、ここです。[quick inhale]道がふさがって、動けません。けがは、大したことないです。助けを、お願いします。" },
+      "en": { "describe": "A man in his fifties with a dry, fairly low voice, tense and matter-of-fact. Neutral English accent, natural, not theatrical.", "say": "Yes, over here. The road's blocked and I'm stuck. I'm not badly hurt, but I could use some help." }
+    },
+    "man_b": {
+      "pitch": { "ja": [110, 300], "en": [100, 280] },
+      "ja": { "describe": "三十代後半の男性の声。中低音で、張りのある響き。", "manner": "[urgent, raised voice]", "say": "[urgent, raised voice]こっちです！見えますか！[quick breath]ここから、動けないんです！早く、お願いします！" },
+      "en": { "describe": "A man in his late thirties with a solid mid-low voice, calling out, urgent and out of breath. Neutral English accent, natural, not theatrical.", "say": "Over here! Can you see me? I'm stuck, I can't get out of here! Please hurry!" }
+    }
+  },
+  "callers": {
+    "elder_f": {
+      "pitch": { "ja": [190, 420], "en": [170, 400] },
+      "ja": { "describe": "七十代の高齢の女性の声。細く、かすれた質感。", "manner": "[desperate, shouting]", "say": "[desperate, shouting]<forceful>おーい、だれかー！</forceful>[shaky inhale]<forceful>ここにいますー！だれか、来てくださーい！</forceful>" },
+      "en": { "describe": "A woman in her seventies with a thin, hoarse voice, shouting for help as loudly as she can from some distance; her voice cracks with the effort. Neutral English accent, raw and natural.", "say": "Hello! Is anybody there? I'm here! Please, somebody, help me!" }
+    },
+    "woman": {
+      "pitch": { "ja": [240, 520], "en": [220, 500] },
+      "ja": { "describe": "三十代の女性の声。中高音で、よく通る響き。", "manner": "[desperate, shouting]", "say": "[desperate, shouting]<forceful>おーい、だれかいませんかー！</forceful>[sharp inhale]<forceful>ここでーす！お願い、来てー！</forceful>" },
+      "en": { "describe": "A woman in her thirties with a clear, carrying voice, shouting for help at the top of her lungs across a wide open space, desperate. Neutral English accent, raw and natural.", "say": "Hello! Can anybody hear me? I'm over here! Please, help me!" }
+    },
+    "man": {
+      "pitch": { "ja": [150, 400], "en": [140, 380] },
+      "ja": { "describe": "四十代の男性の声。中低音で太く、よく通る。", "manner": "[desperate, shouting]", "say": "[desperate, shouting]<forceful>おーい、だれかいないかー！</forceful>[sharp inhale]<forceful>こっちだー！頼む、来てくれー！</forceful>" },
+      "en": { "describe": "A man in his forties with a strong, rough voice, shouting for help at the top of his lungs across a wide open space, desperate. Neutral English accent, raw and natural.", "say": "Hello! Can anybody hear me? I'm over here! Somebody, help!" }
+    }
+  },
+  "staff": {
+    "dispatcher": {
+      "pitch": { "ja": [85, 160], "en": [80, 150] },
+      "ja": { "describe": "四十代の男性の声。低めで落ち着いた響き、乾いた明瞭な質感。", "manner": "[calm, matter-of-fact]", "say": "[calm, matter-of-fact]こちら、指令。現在、複数の通報が入っています。場所と状況を、順に伝えます。落ち着いて、対応してください。" },
+      "en": { "describe": "A man in his forties, an experienced emergency dispatcher. Low, dry, clear voice; calm, even pace, matter-of-fact, no drama. Neutral English accent.", "say": "Control here. We have several calls coming in. I'll give you location and situation, one at a time. Take it steady." }
+    },
+    "system": {
+      "pitch": { "ja": [180, 270], "en": [160, 240] },
+      "ja": { "describe": "三十歳前後の女性の声。中くらいの高さで澄んだ響き、なめらかで明瞭な質感。", "manner": "[calm, matter-of-fact]", "say": "[calm, matter-of-fact]こちらは、運用支援システムです。機体の状態と、周囲の安全を、音声でお知らせします。落ち着いた声で、簡潔に話します。" },
+      "en": { "describe": "A woman of about thirty with a clear, smooth, mid-range voice, like a well-made cockpit announcement: neutral, crisp, even pace, friendly without smiling. Neutral English accent.", "say": "This is the operations support system. I report the state of the aircraft and any danger around it, calmly and in few words." }
+    }
+  }
+}

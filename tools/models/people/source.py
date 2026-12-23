@@ -1,6 +1,7 @@
 """Reads the Rocketbox downloads: bodies with their skeleton, and motion clips. Runs inside Blender, but whatever is in the
 cache can be read without it.
 """
+import os
 from pathlib import Path
 
 import numpy as np
@@ -8,7 +9,7 @@ import numpy as np
 import rig
 from mesh import Body, read
 
-RAW = Path('/mnt/data/helpful-drones/raw/people')
+RAW = Path(os.environ.get("HD_CACHE", Path.home() / ".cache/helpful-drones")) / "raw/people"
 
 # the files hang thighs on the spine and collar bones on the neck and move them there; these parents keep them still
 PARENT = {'L Thigh': 'Pelvis', 'R Thigh': 'Pelvis', 'L Clavicle': 'Spine2', 'R Clavicle': 'Spine2'}

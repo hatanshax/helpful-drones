@@ -1,0 +1,34 @@
+{
+  "about": "How written lines are spoken. `readings` replaces what an engine may misread, `calls` are the shouts of the callers, `lines` directs single lines: the words as in the scenario, then the same words with delivery tags for the Japanese engine. A line without a direction gets the manner of its speaker.",
+  "readings": {
+    "ja": { "中町": "なかまち", "浜町": "はまちょう", "川西": "かわにし", "山際": "やまぎわ", "水無瀬": "みなせ", "土のう": "土嚢" },
+    "en": { "Mrs ": "Missus ", "Mr ": "Mister " }
+  },
+  "calls": {
+    "ja": {
+      "おーい！": "[desperate, shouting]<forceful>おーーい！</forceful>",
+      "助けてください！": "[desperate, shouting]<forceful>助けてくださーい！</forceful>",
+      "ここです！": "[desperate, shouting]<forceful>ここでーす！</forceful>"
+    },
+    "en": { "Hello!": "Hellooo!", "Help!": "Help! Help!", "Over here!": "Over here!" }
+  },
+  "lines": {
+    "……だれか、そこにいるの？": "[weak, trembling]……だれか、[shaky inhale]そこにいるの？",
+    "足がたんすに挟まれて動けません。痛みはまだあります。": "[weak, breathy]足が、たんすに挟まれて動けません。[soft breathy sigh]痛みは、まだあります。",
+    "ガスのにおいがしました。隣の家のほうからです。": "[weak, anxious]ガスのにおいがしました。[shaky inhale]隣の家のほうからです。",
+    "1階がつぶれて、2階から屋根に出ました！": "[urgent, shouting]<forceful>一階がつぶれて、二階から屋根に出ました！</forceful>",
+    "腕を切ったけど血は止まってます。はしごがあれば降りられます。": "[breathless, raised voice]腕を切ったけど、血は止まってます。[quick breath]はしごがあれば、降りられます。",
+    "車ごと土砂に押されました。歩けます。どっちへ行けばいい？": "[strained, breathless]車ごと、土砂に押されました。[quick inhale]歩けます。どっちへ行けばいい？",
+    "わかりました、南へ下ります。": "[relieved, breathy]わかりました、南へ下ります。",
+    "橋が渡れなくて、診療所に行けないんです。": "[worried, weary]橋が渡れなくて、[soft exhale]診療所に行けないんです。",
+    "今朝の心臓の薬が、もうありません。": "[weak, worried]今朝の心臓の薬が、[shaky inhale]もうありません。",
+    "電柱につかまってる！ 手がもう……感覚がない。": "[desperate, shouting]<forceful>電柱につかまってる！</forceful>[shaky gasp]手がもう……感覚がない。",
+    "ボートが見えた。そっちへ寄せてくれ！": "[urgent, breathless]ボートが見えた！[quick gasp]<forceful>そっちへ寄せてくれ！</forceful>",
+    "屋根に上がれたけど、水がまだ増えています。": "[anxious, raised voice]屋根に上がれたけど、[shaky inhale]水が、まだ増えています。",
+    "泳げません。迎えに来てもらえますか。": "[pleading, trembling]泳げません。[soft breath]迎えに来て、もらえますか。",
+    "軽トラの屋根にいます。水圧でドアが開かなかった。": "[tense, breathless]軽トラの屋根にいます。[quick breath]水圧で、ドアが開かなかった。",
+    "団地の屋上に避難しました。インスリンが流されてしまって。": "[weary, worried]団地の屋上に、避難しました。[breathy sigh]インスリンが、流されてしまって。",
+    "ふらふらします。薬だけでも届きませんか。": "[weak, faint]ふらふらします。[weak breathy sigh]薬だけでも、届きませんか。",
+    "水防団の松井です。土のうを積んでいて足を折った。": "[strained, in pain]水防団の松井です。[pained groan]土嚢を積んでいて、足を折った。"
+  }
+}

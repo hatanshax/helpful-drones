@@ -16,6 +16,7 @@ REACH, FIRST = DRIVE.reach, DRIVE.first
 ARM = 0.0335  # height of the arms
 EYE = np.array([0.24, 0.0, -0.16])
 ZOOM = 0.0175  # radius of the big lens
+PANEL = -0.076  # middle of the recesses in the sides of the tub
 SPINE = [(-0.170, -0.030), (0.080, -0.030), (0.150, -0.020), (0.150, 0.020), (0.080, 0.030), (-0.170, 0.030)]
 
 
@@ -99,7 +100,7 @@ def tub(body):
     outline = [(-0.205, -0.052), (-0.170, -0.092), (0.085, -0.092), (0.132, -0.055), (0.132, 0.055), (0.085, 0.092), (-0.170, 0.092), (-0.205, 0.052)]
     hull = prism(outline, -0.080, 0.006, corner=0.016, r=0.007, draft=-9)
     belly = plane((-0.35, 0, -1), 0.110)
-    side = box(0.075, 0.02, 0.018, 0.006).at(-0.040, 0.112, -0.046).both()
+    side = box(0.043, 0.02, 0.018, 0.006).at(PANEL, 0.112, -0.046).both()
     body.solid("tub", "charcoal", hull.meet(belly, 0.012) - side, 1300, step=0.0016, reach=0.24, bend=55)
     body.mesh("tub screw", "steel", screw(0.0030, 0.0024), *[move(0.1322, y, -0.008) @ aim("x") for y in (0.044, -0.044)])
     # Eyes and rangefinder that look down.
@@ -161,7 +162,7 @@ def hoist(m, body):
     cargo = m.node("cargo", (0, 0, -0.190))
     chest = box(0.098, 0.118, 0.058, 0.010).at(-0.020, 0, -0.274)
     lid = box(0.101, 0.121, 0.018, 0.009).at(-0.020, 0, -0.2315)
-    ribs = union(*[box(0.0045, 0.1195, 0.036, 0.002).at(x, 0, -0.281) for x in (-0.078, 0.038)])
+    ribs = union(*[box(0.0045, 0.1195, 0.036, 0.002).at(x, 0, -0.281) for x in (-0.039, -0.005)])
     cargo.solid("chest", "orange", chest.join(ribs, 0.003) & half("z", -0.2495), 800, step=0.0014, reach=0.36)
     cargo.solid("chest lid", "white", lid - box(0.012, 0.03, 0.010, 0.004).at(-0.020, 0, -0.212), 620, step=0.0014, reach=0.36)
     cargo.mesh("chest latch", "charcoal", block(0.022, 0.006, 0.030, 0.0018), *[move(x, s * 0.1215, -0.2480) for x in (-0.065, 0.025) for s in (1, -1)])
@@ -286,13 +287,13 @@ def marks(c):
     hatch = rect(0.030, 0.052, 0.006)
     c.outline(face("+z", 0.020, 0, 0.11), hatch, (0.03, 0.04), "canopy", width=0.0010)
     c.screws(face("+z", 0.020, 0, 0.11), [(x, y) for x in (-0.011, 0.011) for y in (-0.022, 0.022)], 0.0021, "canopy")
-    for a in (51, 111, 231, 291):
+    for a in (51, 111, 249, 309):
         c.screws(top.under(turn("z", a) @ move(0.1555, 0, 0.074)), [(0, 0)], 0.0024, "canopy", near=0.03)
 
-    c.outline(face("+y", -0.040, 0.092, -0.046), rect(0.146, 0.034, 0.005), (0.09, 0.03), "tub", width=0.0010)
+    c.outline(face("+y", PANEL, 0.092, -0.046), rect(0.082, 0.034, 0.005), (0.05, 0.03), "tub", width=0.0010)
     for side, y in (("+y", 0.092), ("-y", -0.092)):
         c.vents(face(side, 0.066, y, -0.034), 0.036, 0.022, 7, "tub")
-        c.screws(face(side, -0.040, y, -0.046), [(x, z) for x in (-0.082, 0.082) for z in (-0.022, 0.022)], 0.0022, "tub")
+        c.screws(face(side, PANEL, y, -0.046), [(x, z) for x in (-0.049, 0.049) for z in (-0.022, 0.022)], 0.0022, "tub")
     c.seam(["tub"], (0, 0, 1), -0.0065, 0.0010, 0.0010)
     c.screws(face("+x", 0.128, 0, -0.045), [(-0.040, -0.018), (0.040, -0.018), (-0.040, 0.020), (0.040, 0.020)], 0.0022, "tub", near=0.03)
     c.vents(face("+x", 0.128, 0, -0.055), 0.044, 0.0080, 8, "tub", near=0.03)
@@ -343,37 +344,39 @@ def livery(c):
         for picture, x in zip(lines, (0.042, 0.0120, -0.0110)):
             c.print(picture, face("+z", x, y, 0.1), "canopy", near=0.05)
     c.print(art.words("HD-600", 0.0105, WHITE, track=0.05), face("+z", -0.058, 0, 0.11), "canopy", near=0.05)
-    c.print(art.words("▲", 0.0100, WHITE, "ja"), face("+z", 0.118, 0, 0.10), "canopy", near=0.05)
+    c.print(art.words("▲", 0.0100, WHITE, "ja"), face("+z", 0.118, 0, 0.10), "canopy", near=0.05, worn=0)
 
-    plate_ = art.nameplate(0.066, "HD-600", "TOBI トビ", "HD6-2607-0142", ("22.2 V  27 Ah  6 × Li-ion", "MTOW 15.5 kg   IP54", "登録記号 JU322610A9C4"))
-    c.print(plate_, face("-y", -0.066, -0.0925, -0.046), "tub", rough=0.32, metal=0.9, film=0.0004, near=0.03)
-    c.print(art.caution(0.058, "高電圧 HIGH VOLTAGE", ("整備前に全電池を外すこと", "Remove all batteries", "before servicing"), "bolt"), face("-y", 0.004, -0.0925, -0.046), "tub", near=0.03)
-    c.print(art.logo(0.0135, "#b9bbbd"), face("+y", -0.050, 0.0925, -0.046), "tub", near=0.03)
+    plate_ = art.nameplate(0.066, "HD-600", "トビ", "HD6-2607-0142", ("22.2 V  27 Ah  6 × Li-ion", "MTOW 15.5 kg   IP54", "登録記号 JU322610A9C4"))
+    c.print(plate_, face("-y", PANEL, -0.0925, -0.046), "tub", rough=0.32, metal=0.9, film=0.0004, near=0.03)
+    c.print(art.logo(0.0085, "#b9bbbd"), face("+y", PANEL, 0.0925, -0.046), "tub", near=0.03, worn=0)
+    warning = art.caution(0.048, "警告 WARNING", ("整備前に全電池を外す", "Remove all batteries", "before servicing"), "bolt")
+    for s in (1, -1):
+        # On the slanted walls beside the nose.
+        c.print(warning, face("+x", 0.1249, -0.0398 * s, -0.036).under(turn("z", 51.8 * s)), "tub", near=0.03)
     for y, s in ((0.022, "CHARGE"), (-0.022, "DATA")):
         c.print(art.words(s, 0.0042, "#c9cbcc", track=0.1), face("-x", -0.203, y, -0.0345), "tub", near=0.03)
 
     along = art.beside(art.words("HD-600", 0.0082, "#d9dad8", track=0.08), art.words("TOBI", 0.0082, ORANGE, track=0.08), gap=0.008)
     c.wrap(along, (0.0229, 0.055), "arm", quarters=1)
-    c.wrap(art.sheet(0.0917, 0.0080, ORANGE), (0.0459, 0.243), "arm", rough=0.5)
-    c.wrap(art.sheet(0.0917, 0.0030, WHITE), (0.0459, 0.2505), "arm", rough=0.5)
+    c.wrap(art.sheet(0.0917, 0.0080, ORANGE), (0.0459, 0.2385), "arm", rough=0.5)
+    c.wrap(art.sheet(0.0917, 0.0030, WHITE), (0.0459, 0.2460), "arm", rough=0.5)
     c.wrap(art.caution(0.036, "プロペラ注意", ("回転中は近づかない", "Keep clear of", "propellers"), "rotor"), (0.0229, 0.150), "arm", quarters=1)
 
     here = c.pose("pack cap")
     c.print(art.words("22.2 V  4.5 Ah", 0.0040, "#c9cbcc", track=0.05), face("+x", 0.062, 0.002, -0.0045).under(here), "pack cap")
     c.print(art.words("HD-B47", 0.0040, ORANGE, track=0.05), face("+x", 0.062, 0.002, -0.0098).under(here), "pack cap")
     head = c.pose("head")
-    for side, y in (("+y", 0.0555), ("-y", -0.0555)):
-        c.print(art.words("VT-30", 0.0090, CHARCOAL, track=0.06), face(side, 0.0, y, 0.0075).under(head), "head")
-        c.print(art.words("可視 / 熱画像", 0.0050, ORANGE, "bd"), face(side, 0.0, y, -0.0060).under(head), "head")
-    c.print(art.words("30× 4K", 0.0050, "#b9bbbd", track=0.1), face("+x", 0.045, 0.0165, 0.0335).under(head), "mask")
+    c.print(art.words("VT-30", 0.0090, CHARCOAL, track=0.06), face("+z", -0.0235, 0, 0.041).under(head), "head", worn=0)
+    c.print(art.words("可視 / 熱画像", 0.0050, ORANGE, "bd"), face("+z", 0.0220, 0, 0.041).under(head), "head")
+    c.print(art.words("30× 4K", 0.0050, "#b9bbbd", track=0.1), face("+x", 0.045, 0.0165, 0.0335).under(head), "mask", worn=0)
     c.print(art.words("LWIR", 0.0050, "#b9bbbd", track=0.1), face("+x", 0.045, -0.0330, 0.0300).under(head), "mask")
 
     for side, y in (("+y", 0.118), ("-y", -0.118)):
         # Two characters on each side of the strap.
         for s, x in (("救援", 1), ("物資", -1)):
-            c.print(art.words(s, 0.0230, WHITE, "ja", track=0.1), face(side, -0.022 + 0.048 * x * np.sign(y), y, -0.2850), "chest", near=0.03)
+            c.print(art.words(s, 0.0230, WHITE, "ja", track=0.1), face(side, -0.022 + 0.053 * x * np.sign(y), y, -0.2850), "chest", near=0.03)
         for s, x in (("RELIEF", 1), ("SUPPLIES", -1)):
-            c.print(art.words(s, 0.0078, WHITE, track=0.12), face(side, -0.022 + 0.048 * x * np.sign(y), y, -0.3100), "chest", near=0.03)
+            c.print(art.words(s, 0.0078, WHITE, track=0.12), face(side, -0.022 + 0.053 * x * np.sign(y), y, -0.3100), "chest", near=0.03)
     for side, x in (("+x", 0.078), ("-x", -0.118)):
         c.print(cross(0.044), face(side, x, 0.0, -0.2900), "chest", near=0.03)
     c.print(art.words("最大 6 kg", 0.0110, CHARCOAL, "bd"), face("+z", 0.045, 0.066, -0.215), "chest lid", near=0.03)

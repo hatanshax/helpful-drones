@@ -258,7 +258,7 @@ for points, offset in [([(-52, 26), (-51, -90), (-54, -200)], 2.6), ([(2, 26), (
     pole_line(curve(points), offset)
 pole_line(hillfoot[20:-6], -4.6, 36)
 
-for at, yaw in [((90, -8), 90), ((92.6, -8), 90), ((101, 5), 0), ((70, -45), 90), ((73, -45), 90), ((79, -45), 90), ((96, 52), 0), ((99, 52), 0), ((-20, 33.4), 178), ((46, 33.2), 182), ((121, 118), 92)]:
+for at, yaw in [((90, -8), 90), ((92.6, -8), 90), ((101, 5), 0), ((70, -45), 90), ((73, -45), 90), ((79, -45), 90), ((96, 52), 90), ((99, 52), 90), ((-20, 33.4), 178), ((46, 33.2), 182), ((121, 118), 92)]:
     props.append(dict(kind=str(rng.choice(["kei_car", "van", "sedan", "kei_truck"])), at=at, yaw=yaw))
 for at, yaw in [((92.5, -5.4), 0), ((93.8, -5.4), 0), ((56, -224.5), 0)]:
     props.append(dict(kind="vending", at=at, yaw=yaw))
@@ -266,6 +266,40 @@ for at, yaw in [((40, -243), 80), ((78, -246), 95), ((150, -247), 90)]:
     props.append(dict(kind="fishing_boat", at=(at[0], at[1] - 11), yaw=yaw, lift=0.0))
 for k in range(9):
     props.append(dict(kind="fish_crates", at=(74 + 3.1 * k + rng.uniform(-1, 1), -241 + rng.uniform(-3, 3)), yaw=float(rng.uniform(0, 90))))
+
+# What stands against the houses, and along the streets. Its own dice again: nothing else may move for it.
+trim = np.random.default_rng(41)
+
+
+def beside(house, u, v, out, turn, kind):
+    """Puts something in front of a wall: `u` and `v` across the house from -1 to 1, `out` metres clear of it."""
+    a = math.radians(house["yaw"])
+    w, h = house["size"][0] / 2 + 0.2, house["size"][1] / 2 + 0.2
+    lx, ly = u * w + (math.copysign(out, u) if abs(u) == 1 else 0), v * h + (math.copysign(out, v) if abs(v) == 1 else 0)
+    at = (house["at"][0] + math.cos(a) * lx - math.sin(a) * ly, house["at"][1] + math.sin(a) * lx + math.cos(a) * ly)
+    props.append(dict(kind=kind, at=at, yaw=house["yaw"] + turn))
+
+
+for house in [b for b in buildings if b["kind"] == "house" and b["id"] != "shrine"]:
+    side = int(trim.choice([-1, 1]))
+    beside(house, side, trim.uniform(-0.2, 0.7), 0.32, 0 if side > 0 else 180, "aircon")
+    beside(house, trim.uniform(0.35, 0.75) * trim.choice([-1, 1]), 1, 0.34, 90, "gas_bottles")
+    # The entrance is in the middle of the front.
+    place = trim.choice([-1, 1])
+    for kind, chance, turn in [("bicycle", 0.4, 180), ("plant_pots", 0.55, -90), ("bin", 0.35, -90)]:
+        if trim.random() < chance:
+            beside(house, place * trim.uniform(0.45, 0.62), -1, 0.55, turn + trim.uniform(-7, 7), kind)
+            place = -place
+for at, yaw in [((5.4, -30.9), 45), ((60.0, -80.0), 225), ((-47.5, -85.8), 135), ((-1.6, -134.5), 315), ((36.5, 99.3), 45), ((-36.1, 92.8), 315)]:
+    props.append(dict(kind="road_mirror", at=at, yaw=yaw))
+for at, yaw in [((36.6, 147.0), 200), ((-37.2, 43.2), 100), ((59.6, 28.6), 190)]:
+    props.append(dict(kind="sign_shelter", at=at, yaw=yaw))
+for at, yaw in [((78.2, -4.7), -90), ((-36.4, 154.6), 0)]:
+    props.append(dict(kind="post_box", at=at, yaw=yaw))
+# The outer edge of the ramp up to the bridge.
+for k in range(5):
+    px = -79.0 + 4.0 * k
+    props.append(dict(kind="guard_rail", at=(px, float(np.interp(px, trunk[:, 0], trunk[:, 1])) - 4.0), yaw=0))
 
 # The bridge deck and piers are a fixed structure.
 bridge = dict(ends=[(-150, 35.6), (-83, 36)], width=9.0, level=float(deck), piers=[-134, -117, -100])

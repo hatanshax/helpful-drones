@@ -1,0 +1,1094 @@
+{
+ "en/airspace_open": {
+  "from": "eeff3805f0a060a4",
+  "words": "Helicopter is out. Airspace open.",
+  "heard": "Helicopter is out. Airspace open.",
+  "error": 0.0,
+  "nature": 4.45,
+  "seconds": 2.92
+ },
+ "en/all_clear": {
+  "from": "17c8a0ecb3871c9c",
+  "words": "Shaking has stopped. Clear to resume.",
+  "heard": "Shaking has stopped, clear to resume.",
+  "error": 0.0,
+  "nature": 4.49,
+  "seconds": 2.46
+ },
+ "en/battery_critical": {
+  "from": "2836e0d6a9bcce6d",
+  "words": "Battery critical. Land now.",
+  "heard": "Battery critical, land now.",
+  "error": 0.0,
+  "nature": 4.47,
+  "seconds": 2.12
+ },
+ "en/battery_low": {
+  "from": "e407589c7cb45b54",
+  "words": "Battery low.",
+  "heard": "Battery low.",
+  "error": 0.0,
+  "nature": 4.3,
+  "seconds": 0.88
+ },
+ "en/boat_full": {
+  "from": "7d07b5ce634ea44c",
+  "words": "Boat is full. Take it to shore.",
+  "heard": "Boat is full, take it to shore.",
+  "error": 0.0,
+  "nature": 4.46,
+  "seconds": 1.97
+ },
+ "en/call_elder_f_1": {
+  "from": "e311635adec81d96",
+  "words": "Hello!",
+  "heard": "Hello!",
+  "error": 0.0,
+  "nature": 1.35,
+  "seconds": 1.36
+ },
+ "en/call_elder_f_2": {
+  "from": "9cca2e0e59082bab",
+  "words": "Help!",
+  "heard": "Help, help!",
+  "error": 0.0,
+  "nature": 1.95,
+  "seconds": 1.12
+ },
+ "en/call_elder_f_3": {
+  "from": "e7b6af957c3a619e",
+  "words": "Over here!",
+  "heard": "Over here.",
+  "error": 0.0,
+  "nature": 3.21,
+  "seconds": 0.8
+ },
+ "en/call_man_1": {
+  "from": "c0c3ecad82a85429",
+  "words": "Hello!",
+  "heard": "Hello!",
+  "error": 0.0,
+  "nature": 1.37,
+  "seconds": 1.03
+ },
+ "en/call_man_2": {
+  "from": "35d504115fa31ff5",
+  "words": "Help!",
+  "heard": "Help! Help!",
+  "error": 0.0,
+  "nature": 1.55,
+  "seconds": 1.4
+ },
+ "en/call_man_3": {
+  "from": "6596964a038362dc",
+  "words": "Over here!",
+  "heard": "OVER HERE!",
+  "error": 0.0,
+  "nature": 1.43,
+  "seconds": 0.96
+ },
+ "en/call_woman_1": {
+  "from": "97d9f5a4a63bd1d8",
+  "words": "Hello!",
+  "heard": "Hello!",
+  "error": 0.0,
+  "nature": 2.01,
+  "seconds": 0.89
+ },
+ "en/call_woman_2": {
+  "from": "dbbe5c5e5e475556",
+  "words": "Help!",
+  "heard": "Help! Help!",
+  "error": 0.0,
+  "nature": 1.44,
+  "seconds": 1.55
+ },
+ "en/call_woman_3": {
+  "from": "a1bc5b1cab21b19f",
+  "words": "Over here!",
+  "heard": "Over here!",
+  "error": 0.0,
+  "nature": 1.65,
+  "seconds": 1.04
+ },
+ "en/check_done": {
+  "from": "89bff6d56a19b4e0",
+  "words": "Checks complete. All systems normal.",
+  "heard": "Checks complete. All systems normal.",
+  "error": 0.0,
+  "nature": 4.42,
+  "seconds": 2.52
+ },
+ "en/crew_arrived": {
+  "from": "529cec9f7e3c4600",
+  "words": "Crew on scene.",
+  "heard": "Crew on scene.",
+  "error": 0.0,
+  "nature": 4.43,
+  "seconds": 1.19
+ },
+ "en/crew_on_way": {
+  "from": "8840c422ece06d90",
+  "words": "Crew on the way.",
+  "heard": "Crew on the way.",
+  "error": 0.0,
+  "nature": 4.46,
+  "seconds": 1.08
+ },
+ "en/crew_withdrawn": {
+  "from": "29553501342be501",
+  "words": "Crew is clear.",
+  "heard": "Crew is clear.",
+  "error": 0.0,
+  "nature": 4.33,
+  "seconds": 1.12
+ },
+ "en/flood_goro_0": {
+  "from": "2bbf7b13b104fa48",
+  "words": "Matsui, volunteer flood corps. I broke my leg stacking sandbags.",
+  "heard": "Matsui, Volunteer Flood Corps. I broke my leg stacking sandbags.",
+  "error": 0.0,
+  "nature": 4.48,
+  "seconds": 5.23
+ },
+ "en/flood_kota_0": {
+  "from": "7a502770ba43a345",
+  "words": "I'm on the roof of the truck. The water held the doors shut.",
+  "heard": "I'm on the roof of the truck. The water held the doors shut.",
+  "error": 0.0,
+  "nature": 4.4,
+  "seconds": 3.14
+ },
+ "en/flood_mitsuko_0": {
+  "from": "27db096f37a4c029",
+  "words": "I made it onto the roof, but the water is still rising.",
+  "heard": "I made it onto the roof, but the water is still rising.",
+  "error": 0.0,
+  "nature": 4.51,
+  "seconds": 3.84
+ },
+ "en/flood_mitsuko_1": {
+  "from": "227b019b3e19a9b5",
+  "words": "I can't swim. Can you come and get me?",
+  "heard": "I can't swim. Can you come and get me?",
+  "error": 0.0,
+  "nature": 4.38,
+  "seconds": 2.4
+ },
+ "en/flood_note_0": {
+  "from": "61eff30612c5300f",
+  "words": "Call received: a man is clinging to a utility pole in Nakamachi. Strong current.",
+  "heard": "Call received. A man is clinging to a utility pole in Nakamachi. Strong current.",
+  "error": 0.0,
+  "nature": 4.47,
+  "seconds": 5.32
+ },
+ "en/flood_note_1": {
+  "from": "36702e60c77d15a4",
+  "words": "Mr Matsui of the flood corps has not come back. Last seen on the levee north of the bridge.",
+  "heard": "Mr. Matsui of the Flood Corps has not come back, last seen on the levee north of the bridge.",
+  "error": 0.0,
+  "nature": 4.47,
+  "seconds": 5.69
+ },
+ "en/flood_ryo_0": {
+  "from": "9c6d4f486cf67473",
+  "words": "I'm holding on to a pole! I can't feel my hands.",
+  "heard": "I'm holding onto a pole! I can't feel my hands!",
+  "error": 0.0,
+  "nature": 3.97,
+  "seconds": 2.95
+ },
+ "en/flood_ryo_1": {
+  "from": "84dad148042dd88a",
+  "words": "I see the boat. Bring it alongside!",
+  "heard": "I see the boat! Bring it alongside!",
+  "error": 0.0,
+  "nature": 4.19,
+  "seconds": 2.21
+ },
+ "en/flood_sayuri_0": {
+  "from": "2f8d926c51bda8e3",
+  "words": "We reached the roof of the flats. My insulin was washed away.",
+  "heard": "We reached the roof of the flats, my insulin was washed away.",
+  "error": 0.0,
+  "nature": 4.46,
+  "seconds": 3.77
+ },
+ "en/flood_sayuri_1": {
+  "from": "7e6380677c607665",
+  "words": "I feel faint. Could you get the medicine to me?",
+  "heard": "I feel faint. Could you get the medicine to me?",
+  "error": 0.0,
+  "nature": 4.34,
+  "seconds": 2.84
+ },
+ "en/gas": {
+  "from": "b6502c4d8c57c6ef",
+  "words": "Gas detected. No ignition.",
+  "heard": "Gas detected. No ignition.",
+  "error": 0.0,
+  "nature": 4.46,
+  "seconds": 2.19
+ },
+ "en/helicopter_soon": {
+  "from": "539bef17e84961ea",
+  "words": "Helicopter inbound. Clear the airspace.",
+  "heard": "Helicopter inbound. Clear the airspace.",
+  "error": 0.0,
+  "nature": 4.47,
+  "seconds": 2.82
+ },
+ "en/item_released": {
+  "from": "60a963f75ca0284b",
+  "words": "Package away.",
+  "heard": "Package away.",
+  "error": 0.0,
+  "nature": 4.29,
+  "seconds": 0.8
+ },
+ "en/landed": {
+  "from": "a609bd44e93fa4f2",
+  "words": "On the ground.",
+  "heard": "on the ground.",
+  "error": 0.0,
+  "nature": 4.12,
+  "seconds": 0.79
+ },
+ "en/link_back": {
+  "from": "12ce8a23549b057c",
+  "words": "Link restored.",
+  "heard": "Link restored.",
+  "error": 0.0,
+  "nature": 4.36,
+  "seconds": 0.94
+ },
+ "en/link_lost": {
+  "from": "b158073b34af8430",
+  "words": "Link lost.",
+  "heard": "Link lost.",
+  "error": 0.0,
+  "nature": 4.33,
+  "seconds": 1.01
+ },
+ "en/mission_over": {
+  "from": "ee9a883ac5fd91f4",
+  "words": "Operation over. All units, stand down.",
+  "heard": "Operation over. All units stand down.",
+  "error": 0.0,
+  "nature": 4.49,
+  "seconds": 3.02
+ },
+ "en/obstacle": {
+  "from": "74473913555af54f",
+  "words": "Obstacle ahead.",
+  "heard": "Obstacle ahead.",
+  "error": 0.0,
+  "nature": 4.42,
+  "seconds": 1.18
+ },
+ "en/person_aboard": {
+  "from": "e2608ad18a3662c9",
+  "words": "Person aboard.",
+  "heard": "Person aboard.",
+  "error": 0.0,
+  "nature": 4.34,
+  "seconds": 0.87
+ },
+ "en/person_found": {
+  "from": "e9764889b66efe35",
+  "words": "Person located.",
+  "heard": "Person located.",
+  "error": 0.0,
+  "nature": 4.36,
+  "seconds": 1.03
+ },
+ "en/person_freed": {
+  "from": "2258ead4a5a39861",
+  "words": "Person is free.",
+  "heard": "Person is free.",
+  "error": 0.0,
+  "nature": 4.3,
+  "seconds": 1.0
+ },
+ "en/person_safe": {
+  "from": "d742f1e271ed5389",
+  "words": "Person is safe, with the medics.",
+  "heard": "Person is safe with the medics.",
+  "error": 0.0,
+  "nature": 4.39,
+  "seconds": 1.84
+ },
+ "en/quake_fumi_0": {
+  "from": "533ca590c3455471",
+  "words": "We can't cross the bridge to the clinic.",
+  "heard": "We can't cross the bridge to the clinic.",
+  "error": 0.0,
+  "nature": 4.38,
+  "seconds": 2.01
+ },
+ "en/quake_fumi_1": {
+  "from": "8f5bbfaad42f6738",
+  "words": "I have no heart medicine left for this morning.",
+  "heard": "I have no heart medicine left for this morning.",
+  "error": 0.0,
+  "nature": 4.42,
+  "seconds": 2.52
+ },
+ "en/quake_haruko_0": {
+  "from": "bc37c9324071eb29",
+  "words": "…Is somebody there?",
+  "heard": "Is somebody there?",
+  "error": 0.0,
+  "nature": 3.91,
+  "seconds": 1.08
+ },
+ "en/quake_haruko_1": {
+  "from": "6320fff0b1edfd52",
+  "words": "A chest of drawers is on my leg. I can still feel it.",
+  "heard": "A chest of drawers is on my leg. I can still feel it.",
+  "error": 0.0,
+  "nature": 4.35,
+  "seconds": 3.55
+ },
+ "en/quake_haruko_2": {
+  "from": "585ca7d399b75435",
+  "words": "I smelled gas, from the house next door.",
+  "heard": "I smelled gas from the house next door,",
+  "error": 0.0,
+  "nature": 4.37,
+  "seconds": 2.66
+ },
+ "en/quake_kenji_0": {
+  "from": "2c9443d759e18a42",
+  "words": "The ground floor is gone. I climbed out onto the roof!",
+  "heard": "The ground floor is gone. I climbed out onto the roof.",
+  "error": 0.0,
+  "nature": 3.96,
+  "seconds": 2.58
+ },
+ "en/quake_kenji_1": {
+  "from": "7e1ea483e9e67230",
+  "words": "I cut my arm but it stopped bleeding. I can get down with a ladder.",
+  "heard": "I cut my arm but it stopped bleeding. I can get down with a ladder.",
+  "error": 0.0,
+  "nature": 4.19,
+  "seconds": 3.33
+ },
+ "en/quake_naoki_0": {
+  "from": "95645be22b619ba4",
+  "words": "The slide pushed my car. I can walk. Which way should I go?",
+  "heard": "The slide pushed my car. I can walk. Which way should I go?",
+  "error": 0.0,
+  "nature": 4.45,
+  "seconds": 3.55
+ },
+ "en/quake_naoki_1": {
+  "from": "313b6b126632fa64",
+  "words": "All right, heading south.",
+  "heard": "All right, heading south.",
+  "error": 0.0,
+  "nature": 4.28,
+  "seconds": 1.63
+ },
+ "en/quake_note_0": {
+  "from": "86c113b464c03d3e",
+  "words": "Call received: someone was seen on a roof in Nakamachi.",
+  "heard": "Call received. Someone was seen on a roof in Nakamachi.",
+  "error": 0.0,
+  "nature": 4.38,
+  "seconds": 3.99
+ },
+ "en/quake_note_1": {
+  "from": "a52e052e022343b8",
+  "words": "Call received: the Takahashi home on the west bank is running out of medicine.",
+  "heard": "Call received. The Takahashi home on the West Bank is running out of medicine.",
+  "error": 0.0,
+  "nature": 4.4,
+  "seconds": 4.35
+ },
+ "en/quake_note_2": {
+  "from": "a9c3c4015a85d499",
+  "words": "Call received: Mrs Sato, 78, of Nakamachi is missing. Two-storey home.",
+  "heard": "Call received. Mrs. Sato, 78, of Nakamachi is missing. Two-story home.",
+  "error": 0.0,
+  "nature": 4.51,
+  "seconds": 6.53
+ },
+ "en/quake_soon": {
+  "from": "bf38cc3fedcc39ec",
+  "words": "Aftershock incoming. All crews, get clear.",
+  "heard": "Aftershock incoming. All crews get clear.",
+  "error": 0.0,
+  "nature": 4.41,
+  "seconds": 3.04
+ },
+ "en/returning_home": {
+  "from": "8c95054bbe2bfd36",
+  "words": "Returning to base.",
+  "heard": "Returning to base.",
+  "error": 0.0,
+  "nature": 4.38,
+  "seconds": 0.93
+ },
+ "en/sound_heard": {
+  "from": "121855dd59ba48a1",
+  "words": "Sound detected. Possible survivor.",
+  "heard": "Sound detected. Possible survivor.",
+  "error": 0.0,
+  "nature": 4.41,
+  "seconds": 2.54
+ },
+ "en/taking_off": {
+  "from": "4da464a69a637b3f",
+  "words": "Taking off.",
+  "heard": "Taking off.",
+  "error": 0.0,
+  "nature": 3.93,
+  "seconds": 0.69
+ },
+ "ja/airspace_open": {
+  "from": "dcb4a7e6ab6143be",
+  "words": "ヘリが離脱。空域、開放。",
+  "heard": "ヘリが離脱。空域、開放。",
+  "error": 0.0,
+  "nature": 2.75,
+  "seconds": 3.4
+ },
+ "ja/all_clear": {
+  "from": "f76e7b0665b51c1c",
+  "words": "揺れは収まりました。活動を再開できます。",
+  "heard": "揺れは収まりました活動を再開できます",
+  "error": 0.0,
+  "nature": 3.05,
+  "seconds": 3.68
+ },
+ "ja/battery_critical": {
+  "from": "886d7577e89472fa",
+  "words": "バッテリー残量わずか。ただちに降りてください。",
+  "heard": "バッテリー残量わずか、直ちに降りてください。",
+  "error": 0.0,
+  "nature": 2.85,
+  "seconds": 3.67
+ },
+ "ja/battery_low": {
+  "from": "da31823bc207f9a4",
+  "words": "バッテリー残量、低下。",
+  "heard": "バッテリー残量低下",
+  "error": 0.0,
+  "nature": 3.55,
+  "seconds": 2.1
+ },
+ "ja/boat_full": {
+  "from": "97dd19b6fbeaaa39",
+  "words": "定員です。一度、岸へ戻してください。",
+  "heard": "定員です。一度、岸へ戻してください。",
+  "error": 0.0,
+  "nature": 2.54,
+  "seconds": 3.56
+ },
+ "ja/call_elder_f_1": {
+  "from": "04dc0643c207778b",
+  "words": "おーい！",
+  "heard": "おい!",
+  "error": 0.0,
+  "nature": 1.49,
+  "seconds": 1.6
+ },
+ "ja/call_elder_f_2": {
+  "from": "13c042040a4a1ab9",
+  "words": "助けてください！",
+  "heard": "助けてくださーい!",
+  "error": 0.0,
+  "nature": 1.31,
+  "seconds": 2.01
+ },
+ "ja/call_elder_f_3": {
+  "from": "6cc1527bd349cf1f",
+  "words": "ここです！",
+  "heard": "ここでーす!",
+  "error": 0.0,
+  "nature": 1.36,
+  "seconds": 1.55
+ },
+ "ja/call_man_1": {
+  "from": "0c6af2fbd8757ae1",
+  "words": "おーい！",
+  "heard": "おーい!",
+  "error": 0.0,
+  "nature": 1.52,
+  "seconds": 1.27
+ },
+ "ja/call_man_2": {
+  "from": "9149e2696ddcb869",
+  "words": "助けてください！",
+  "heard": "助けてください!",
+  "error": 0.0,
+  "nature": 2.5,
+  "seconds": 1.7
+ },
+ "ja/call_man_3": {
+  "from": "0208a7436c471670",
+  "words": "ここです！",
+  "heard": "ここでーす",
+  "error": 0.0,
+  "nature": 1.98,
+  "seconds": 1.27
+ },
+ "ja/call_woman_1": {
+  "from": "2dfe44894645be15",
+  "words": "おーい！",
+  "heard": "おい",
+  "error": 0.0,
+  "nature": 1.41,
+  "seconds": 1.42
+ },
+ "ja/call_woman_2": {
+  "from": "38889c8aca7a894f",
+  "words": "助けてください！",
+  "heard": "助けてくださーい",
+  "error": 0.0,
+  "nature": 1.59,
+  "seconds": 1.91
+ },
+ "ja/call_woman_3": {
+  "from": "af16c8a5a8a4aa20",
+  "words": "ここです！",
+  "heard": "ここでーす",
+  "error": 0.0,
+  "nature": 1.48,
+  "seconds": 1.45
+ },
+ "ja/check_done": {
+  "from": "af93da9638852fce",
+  "words": "点検完了。異常なし。",
+  "heard": "点検完了。異常なし。",
+  "error": 0.0,
+  "nature": 3.36,
+  "seconds": 2.63
+ },
+ "ja/crew_arrived": {
+  "from": "3f47358b006fb170",
+  "words": "救助隊、現場到着。",
+  "heard": "救助隊現場到着",
+  "error": 0.0,
+  "nature": 2.95,
+  "seconds": 2.28
+ },
+ "ja/crew_on_way": {
+  "from": "937c155f833cd692",
+  "words": "救助隊、向かいます。",
+  "heard": "救助隊、向かいます。",
+  "error": 0.0,
+  "nature": 3.24,
+  "seconds": 1.92
+ },
+ "ja/crew_withdrawn": {
+  "from": "29d5c52a7d310f70",
+  "words": "救助隊、退避完了。",
+  "heard": "救助隊退避完了",
+  "error": 0.0,
+  "nature": 3.21,
+  "seconds": 2.2
+ },
+ "ja/flood_goro_0": {
+  "from": "4e0e68b9f3635d58",
+  "words": "水防団の松井です。土のうを積んでいて足を折った。",
+  "heard": "水防団の松井です土のうを積んでいて足を折った",
+  "error": 0.0,
+  "nature": 3.24,
+  "seconds": 6.43
+ },
+ "ja/flood_kota_0": {
+  "from": "3c7a9639aed94c01",
+  "words": "軽トラの屋根にいます。水圧でドアが開かなかった。",
+  "heard": "軽トラの屋根にいます。水圧でドアが開かなかった。",
+  "error": 0.0,
+  "nature": 2.88,
+  "seconds": 4.52
+ },
+ "ja/flood_mitsuko_0": {
+  "from": "b24b91b1b903e5dd",
+  "words": "屋根に上がれたけど、水がまだ増えています。",
+  "heard": "屋根に上がれたけど、水がまだ増えています。",
+  "error": 0.0,
+  "nature": 3.15,
+  "seconds": 4.4
+ },
+ "ja/flood_mitsuko_1": {
+  "from": "8bcf2b210ab2b96f",
+  "words": "泳げません。迎えに来てもらえますか。",
+  "heard": "泳げません迎えに来てもらえますか",
+  "error": 0.0,
+  "nature": 2.85,
+  "seconds": 3.95
+ },
+ "ja/flood_note_0": {
+  "from": "8159a02508a7fe9a",
+  "words": "通報：中町の電柱に人がつかまっている。流れが速い。",
+  "heard": "通報。中町の電柱に人が捕まっている。流れが早い。",
+  "error": 0.083,
+  "nature": 2.96,
+  "seconds": 5.56
+ },
+ "ja/flood_note_1": {
+  "from": "7b80ed10cf587912",
+  "words": "水防団の松井さんが戻らない。最後は橋の北の堤防で作業。",
+  "heard": "水防団の松井さんが戻らない。最後は橋の北の堤防で作業。",
+  "error": 0.0,
+  "nature": 2.78,
+  "seconds": 5.6
+ },
+ "ja/flood_ryo_0": {
+  "from": "59dca2bb6e0e7797",
+  "words": "電柱につかまってる！ 手がもう……感覚がない。",
+  "heard": "電柱に捕まってる手がもう感覚がない",
+  "error": 0.0,
+  "nature": 2.66,
+  "seconds": 4.22
+ },
+ "ja/flood_ryo_1": {
+  "from": "9528c96fd7d5b92f",
+  "words": "ボートが見えた。そっちへ寄せてくれ！",
+  "heard": "ボートが見えた。そっちへ寄せてくれ。",
+  "error": 0.0,
+  "nature": 2.63,
+  "seconds": 2.28
+ },
+ "ja/flood_sayuri_0": {
+  "from": "ca777a2a821f220f",
+  "words": "団地の屋上に避難しました。インスリンが流されてしまって。",
+  "heard": "団地の屋上に避難しましたインスリンが流されてしまって",
+  "error": 0.0,
+  "nature": 3.16,
+  "seconds": 6.93
+ },
+ "ja/flood_sayuri_1": {
+  "from": "737721a4037e383d",
+  "words": "ふらふらします。薬だけでも届きませんか。",
+  "heard": "ふらふらします薬だけでも届きませんか",
+  "error": 0.0,
+  "nature": 3.16,
+  "seconds": 5.39
+ },
+ "ja/gas": {
+  "from": "2efc1bdcec455e19",
+  "words": "ガスを検知。火気厳禁。",
+  "heard": "ガスを検知夏季厳禁",
+  "error": 0.0,
+  "nature": 2.65,
+  "seconds": 2.82
+ },
+ "ja/helicopter_soon": {
+  "from": "eb5e2d1999a2ec1a",
+  "words": "まもなくヘリが進入します。空域を空けてください。",
+  "heard": "まもなくヘリが侵入します。空域を開けてください。",
+  "error": 0.0,
+  "nature": 2.69,
+  "seconds": 4.0
+ },
+ "ja/item_released": {
+  "from": "474f2a495d1864b4",
+  "words": "物資、投下。",
+  "heard": "物資 投下",
+  "error": 0.0,
+  "nature": 2.72,
+  "seconds": 1.64
+ },
+ "ja/landed": {
+  "from": "084d0c708ab28db4",
+  "words": "着陸しました。",
+  "heard": "着陸しました",
+  "error": 0.0,
+  "nature": 2.95,
+  "seconds": 1.2
+ },
+ "ja/link_back": {
+  "from": "34e8ef55ba5acc14",
+  "words": "通信、回復しました。",
+  "heard": "通信回復しました",
+  "error": 0.0,
+  "nature": 3.24,
+  "seconds": 2.12
+ },
+ "ja/link_lost": {
+  "from": "6fe27e63b1ed7d7b",
+  "words": "通信途絶。",
+  "heard": "通信途絶",
+  "error": 0.0,
+  "nature": 3.05,
+  "seconds": 1.23
+ },
+ "ja/mission_over": {
+  "from": "f384bb9838c50023",
+  "words": "活動終了。全員、撤収してください。",
+  "heard": "活動終了。全員、撤収してください。",
+  "error": 0.0,
+  "nature": 3.03,
+  "seconds": 3.64
+ },
+ "ja/obstacle": {
+  "from": "e83d02617980dbb8",
+  "words": "障害物、接近。",
+  "heard": "障害物接近",
+  "error": 0.0,
+  "nature": 2.83,
+  "seconds": 2.12
+ },
+ "ja/person_aboard": {
+  "from": "ada3fe0b0ddd7cb6",
+  "words": "要救助者、乗船。",
+  "heard": "要救助者乗船",
+  "error": 0.0,
+  "nature": 3.51,
+  "seconds": 2.08
+ },
+ "ja/person_found": {
+  "from": "399b09675f483665",
+  "words": "要救助者、発見。",
+  "heard": "要救助者発見",
+  "error": 0.0,
+  "nature": 3.1,
+  "seconds": 2.08
+ },
+ "ja/person_freed": {
+  "from": "d3ab2ff41376d957",
+  "words": "要救助者、救出しました。",
+  "heard": "要救助者、救出しました。",
+  "error": 0.0,
+  "nature": 3.37,
+  "seconds": 2.64
+ },
+ "ja/person_safe": {
+  "from": "28abb3a9e1e3df98",
+  "words": "要救助者、救護所に収容。",
+  "heard": "要救助者救護所に収容",
+  "error": 0.0,
+  "nature": 3.53,
+  "seconds": 2.76
+ },
+ "ja/quake_fumi_0": {
+  "from": "183b949e01194f72",
+  "words": "橋が渡れなくて、診療所に行けないんです。",
+  "heard": "橋が渡れなくて診療所に行けないんです。",
+  "error": 0.0,
+  "nature": 2.55,
+  "seconds": 5.13
+ },
+ "ja/quake_fumi_1": {
+  "from": "851f6ca8d537627d",
+  "words": "今朝の心臓の薬が、もうありません。",
+  "heard": "けさのしんぞうのくすりがもうありません。",
+  "error": 0.0,
+  "nature": 3.19,
+  "seconds": 4.33
+ },
+ "ja/quake_haruko_0": {
+  "from": "86f2437f8f19896e",
+  "words": "……だれか、そこにいるの？",
+  "heard": "誰かそこにいるの?",
+  "error": 0.0,
+  "nature": 3.35,
+  "seconds": 3.0
+ },
+ "ja/quake_haruko_1": {
+  "from": "a36052fb5591ea64",
+  "words": "足がたんすに挟まれて動けません。痛みはまだあります。",
+  "heard": "足がタンスに挟まれて動けません。痛みはまだあります。",
+  "error": 0.0,
+  "nature": 3.12,
+  "seconds": 6.8
+ },
+ "ja/quake_haruko_2": {
+  "from": "5b1fc6f529acb634",
+  "words": "ガスのにおいがしました。隣の家のほうからです。",
+  "heard": "ガスの匂いがしました隣の家の方からです",
+  "error": 0.0,
+  "nature": 3.15,
+  "seconds": 4.64
+ },
+ "ja/quake_kenji_0": {
+  "from": "236d5e784ef8ab4f",
+  "words": "1階がつぶれて、2階から屋根に出ました！",
+  "heard": "1階が潰れて2階から屋根に出ました",
+  "error": 0.0,
+  "nature": 2.24,
+  "seconds": 3.07
+ },
+ "ja/quake_kenji_1": {
+  "from": "fec23886a3376a28",
+  "words": "腕を切ったけど血は止まってます。はしごがあれば降りられます。",
+  "heard": "腕を切ったけど血は止まってますはしごがあれば降りられます",
+  "error": 0.0,
+  "nature": 2.7,
+  "seconds": 5.15
+ },
+ "ja/quake_naoki_0": {
+  "from": "8ac551d8b4d1540a",
+  "words": "車ごと土砂に押されました。歩けます。どっちへ行けばいい？",
+  "heard": "車ごと、土砂に押されました。歩けます。どっちへ行けばいい?",
+  "error": 0.0,
+  "nature": 2.98,
+  "seconds": 6.36
+ },
+ "ja/quake_naoki_1": {
+  "from": "b1e0e1b30ab8beeb",
+  "words": "わかりました、南へ下ります。",
+  "heard": "わかりました。南へ下ります。",
+  "error": 0.0,
+  "nature": 3.49,
+  "seconds": 3.04
+ },
+ "ja/quake_note_0": {
+  "from": "2c7f641f4f72e851",
+  "words": "通報：中町で「屋根の上に人が見える」との情報。",
+  "heard": "通報 中町で屋根の上に人が見えるとの情報",
+  "error": 0.125,
+  "nature": 2.9,
+  "seconds": 4.44
+ },
+ "ja/quake_note_1": {
+  "from": "f3625d0b02923008",
+  "words": "通報：川西の高橋さん宅、持病の薬が切れかけている。",
+  "heard": "通報 川西の高橋さん宅 持病の薬が切れかけている",
+  "error": 0.0,
+  "nature": 2.74,
+  "seconds": 5.35
+ },
+ "ja/quake_note_2": {
+  "from": "053fbe05c7b7fef2",
+  "words": "通報：中町の佐藤さん（78）と連絡がとれない。自宅は2階建て。",
+  "heard": "通報 中町の佐藤さん78歳と連絡が取れない 自宅は2階建て",
+  "error": 0.119,
+  "nature": 2.83,
+  "seconds": 7.96
+ },
+ "ja/quake_soon": {
+  "from": "f8e3c647c75d04df",
+  "words": "まもなく揺れが来ます。隊員は退避してください。",
+  "heard": "まもなく揺れがきます 隊員は退避してください",
+  "error": 0.0,
+  "nature": 2.87,
+  "seconds": 3.88
+ },
+ "ja/returning_home": {
+  "from": "880c015d294fd1cb",
+  "words": "拠点へ帰還します。",
+  "heard": "拠点へ帰還します",
+  "error": 0.0,
+  "nature": 3.27,
+  "seconds": 1.73
+ },
+ "ja/sound_heard": {
+  "from": "752708fde7fbd944",
+  "words": "音を検知。人の可能性あり。",
+  "heard": "音を検知人の可能性あり",
+  "error": 0.125,
+  "nature": 2.91,
+  "seconds": 3.1
+ },
+ "ja/taking_off": {
+  "from": "a902117a40437f48",
+  "words": "離陸します。",
+  "heard": "離陸します",
+  "error": 0.0,
+  "nature": 2.71,
+  "seconds": 1.19
+ },
+ "voice/en/call_elder_f": {
+  "from": "0c5e4b357a735026",
+  "heard": "Hello! Is anybody there? I'm here! Please, somebody, help me!",
+  "error": 0.0,
+  "nature": 3.32,
+  "pitch": 375
+ },
+ "voice/en/call_man": {
+  "from": "4896b0d5a77c6823",
+  "heard": "Hello! Can anybody hear me? I'm over here! Somebody help!",
+  "error": 0.0,
+  "nature": 1.72,
+  "pitch": 324
+ },
+ "voice/en/call_woman": {
+  "from": "df8cff8bcb2656a2",
+  "heard": "Hello? Can anybody hear me? I'm over here! Please, help me!",
+  "error": 0.0,
+  "nature": 2.97,
+  "pitch": 414
+ },
+ "voice/en/dispatcher": {
+  "from": "aee0cbee7701b685",
+  "heard": "Control here. We have several calls coming in. I'll give you location and situation, one at a time. Take it steady.",
+  "error": 0.0,
+  "nature": 4.41,
+  "pitch": 112
+ },
+ "voice/en/fumi": {
+  "from": "4d1372b7301423de",
+  "heard": "Oh, you came. Thank you. The house is alright, but my chest has been tight since this morning, and I'm running out of my medicine.",
+  "error": 0.01,
+  "nature": 4.24,
+  "pitch": 226
+ },
+ "voice/en/goro": {
+  "from": "f71f16e7bf98cae7",
+  "heard": "Yeah. Over here. Up on the levee. My leg's gone, I can't stand on it. Sorry about this, but you'd better send somebody.",
+  "error": 0.0,
+  "nature": 3.59,
+  "pitch": 159
+ },
+ "voice/en/haruko": {
+  "from": "666abc9dbac88189",
+  "heard": "Yes. Yes, I can hear you. I'm under the house. It's very cold and I can't move. But I'm still here. Please don't go away.",
+  "error": 0.0,
+  "nature": 3.89,
+  "pitch": 207
+ },
+ "voice/en/kenji": {
+  "from": "4140574ca7816657",
+  "heard": "Hey, over here! Can you see me? I'm up on the roof. The whole house came down and I can't get off from here.",
+  "error": 0.0,
+  "nature": 3.54,
+  "pitch": 255
+ },
+ "voice/en/kota": {
+  "from": "f99d1a1385227d09",
+  "heard": "Hey, can you see me? I'm on top of the truck. I got out through the window just about. I've lost a shoe and I'm freezing up here.",
+  "error": 0.0,
+  "nature": 4.34,
+  "pitch": 171
+ },
+ "voice/en/mitsuko": {
+  "from": "6d64a2079c301add",
+  "heard": "Excuse me. Up here. I'm all by myself on the roof. It's all water down there. What should I do?",
+  "error": 0.0,
+  "nature": 4.4,
+  "pitch": 214
+ },
+ "voice/en/naoki": {
+  "from": "d1ca967a392b8baa",
+  "heard": "Hello? Thank goodness. The road just came down on me. The car's finished, but I'm not hurt. Tell me what to do.",
+  "error": 0.0,
+  "nature": 4.37,
+  "pitch": 133
+ },
+ "voice/en/ryo": {
+  "from": "aaa36d2f958cc6a8",
+  "heard": "Hey! Here! The current's too strong! I can barely hold on! Please, hurry! I'm freezing!",
+  "error": 0.0,
+  "nature": 2.96,
+  "pitch": 286
+ },
+ "voice/en/sayuri": {
+  "from": "16ec100a8e8b8f68",
+  "heard": "Yes. There are a few of us up on the roof. Everyone's safe, but I have a condition and I'm starting to feel weak.",
+  "error": 0.0,
+  "nature": 4.03,
+  "pitch": 188
+ },
+ "voice/en/system": {
+  "from": "0e923852cdd08694",
+  "heard": "This is the operations support system. I report the state of the aircraft and any danger around it, calmly and in few words.",
+  "error": 0.0,
+  "nature": 4.51,
+  "pitch": 185
+ },
+ "voice/ja/call_elder_f": {
+  "from": "105a59ed74849fa2",
+  "heard": "おーい!誰かー!ここにいます!誰か来てくださーい!",
+  "error": 0.0,
+  "nature": 1.29,
+  "pitch": 333
+ },
+ "voice/ja/call_man": {
+  "from": "45d5112505eb0236",
+  "heard": "おーい、誰かいないか?こっちだ!頼む、来てくれ!",
+  "error": 0.0,
+  "nature": 2.31,
+  "pitch": 343
+ },
+ "voice/ja/call_woman": {
+  "from": "3ebed7ec099de8fe",
+  "heard": "おーい!誰かいませんか?ここでーす!お願い来てー!",
+  "error": 0.0,
+  "nature": 2.31,
+  "pitch": 353
+ },
+ "voice/ja/dispatcher": {
+  "from": "c15075db486f753d",
+  "heard": "こちら指令 現在複数の通報が入っています場所と状況を順に伝えます 落ち着いて対応してください",
+  "error": 0.0,
+  "nature": 2.88,
+  "pitch": 117
+ },
+ "voice/ja/fumi": {
+  "from": "0a01aa70ffbcd0c8",
+  "heard": "ああ、来てくださったんですね。うちは大丈夫なんですけど、朝から胸が苦しくて薬が足りないんです。",
+  "error": 0.0,
+  "nature": 2.83,
+  "pitch": 250
+ },
+ "voice/ja/goro": {
+  "from": "45e7d660b94aa9eb",
+  "heard": "ああ、こっちだ。堤防の上にいる。足をやられてな。立てないんだ。すまんが、誰かよこしてくれ。",
+  "error": 0.0,
+  "nature": 3.14,
+  "pitch": 135
+ },
+ "voice/ja/haruko": {
+  "from": "46887f5acdbf78ad",
+  "heard": "はい、聞こえています。家の下に閉じ込められているんです。寒くて、でもまだ大丈夫です。どうか見つけてください。",
+  "error": 0.0,
+  "nature": 2.57,
+  "pitch": 200
+ },
+ "voice/ja/kenji": {
+  "from": "e3932dcac13f6efd",
+  "heard": "おーい、こっちです。見えますか?屋根の上にいます。家が潰れてしまって、ここから降りられないんです。",
+  "error": 0.0,
+  "nature": 2.67,
+  "pitch": 207
+ },
+ "voice/ja/kota": {
+  "from": "a1fa9d33775b0aa5",
+  "heard": "あ、見えてます?こっち車の上です。窓からなんとか出て、靴も片方流されちゃって寒いっす、ほんとに。",
+  "error": 0.0,
+  "nature": 2.87,
+  "pitch": 173
+ },
+ "voice/ja/mitsuko": {
+  "from": "f734d1515c00a0e4",
+  "heard": "すみません、ここです。一人で屋根の上にいます。下はもう水でいっぱいで、どうしたらいいですか。",
+  "error": 0.0,
+  "nature": 3.03,
+  "pitch": 203
+ },
+ "voice/ja/naoki": {
+  "from": "62556dce2059a02a",
+  "heard": "すみません助かりました道が急に崩れてきて車はもうダメです怪我はありません指示をください",
+  "error": 0.0,
+  "nature": 3.32,
+  "pitch": 126
+ },
+ "voice/ja/ryo": {
+  "from": "efb5dbeb199e9632",
+  "heard": "おい、ここだ。流れが強くて、もう捕まってるのがやっとだ。早く。頼む、早く来てくれ。",
+  "error": 0.0,
+  "nature": 2.48,
+  "pitch": 182
+ },
+ "voice/ja/sayuri": {
+  "from": "5cceb8bdd187500d",
+  "heard": "はい、屋上に何人かでいます。みんな無事なんですけど、私、持病があって、少し力が入らないんです。",
+  "error": 0.0,
+  "nature": 3.57,
+  "pitch": 222
+ },
+ "voice/ja/system": {
+  "from": "78c7d79f3c1576ad",
+  "heard": "こちらは運用支援システムです 機体の状態と周囲の安全を音声でお知らせします 落ち着いた声で簡潔に話します",
+  "error": 0.0,
+  "nature": 3.13,
+  "pitch": 222
+ }
+}

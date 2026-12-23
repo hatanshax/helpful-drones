@@ -81,9 +81,8 @@ def chassis(body):
     tray = tray - box(0.0085, 0.0170, 0.02, 0.006).at(0.2000, 0, -0.0625)
     port = box(0.030, 0.021, 0.006, 0.003).at(*PORT).at(z=0.0060)
     body.solid("chassis", "charcoal", hull.join(tray, 0.007).join(port, 0.002), 3200, step=0.0014, reach=0.26, bend=55)
-    lens = fittings.eye()
-    body.mesh("floor lens", "black", lens, *[move(x, 0, -0.0600) @ turn("x", 180) for x in (0.052, 0.004)], weight=1.4)
-    body.mesh("stern lens", "black", lens, *[look((-0.1765, y, -0.030), (-1, 0, 0.0)) for y in (0.027, -0.027)], weight=1.4)
+    body.mesh("floor lens", "black", fittings.eye(), *[move(x, 0, -0.0600) @ turn("x", 180) for x in (0.052, 0.004)], weight=1.4)
+    body.mesh("stern lens", "black", fittings.eye(), *[look((-0.1765, y, -0.030), (-1, 0, 0.0)) for y in (0.027, -0.027)], weight=1.4)
     body.mesh("chassis screw", "steel", screw(0.0028, 0.0022), *[move(x, s * 0.0490, -0.0598) @ turn("x", 180) for x in (0.110, 0.030, -0.075, -0.135) for s in (1, -1)])
 
 
@@ -180,10 +179,9 @@ def camera(m, body):
 
 def lights(m, body):
     """Red to the left, green to the right, white behind, and a flashing beacon on the spine."""
-    pane = fittings.pane(0.0180, 0.0060)
     for name, index in (("red", 0), ("green", 3)):
         at = DRIVE.spots[index]
-        body.mesh(f"nav {name}", f"{name} light", pane, at @ move(0.0306, 0, POD[2]), material="light_nav")
+        body.mesh(f"nav {name}", f"{name} light", fittings.pane(0.0180, 0.0060), at @ move(0.0306, 0, POD[2]), material="light_nav")
         m.mark(f"nav_{name}", (at @ [0.032, 0, POD[2], 1])[:3])
     body.mesh("nav white", "white light", fittings.pane(0.0300, 0.0055, 0.0030), move(-0.1795, 0, -0.0150), material="light_nav")
     m.mark("nav_white", (-0.1815, 0, -0.015), x=(-1, 0, 0))
@@ -285,11 +283,11 @@ def livery(c):
         wall = lambda x, z, side=side, y=y: face(side, x, y, z)
         c.print(art.words("TSUBAME", 0.0205, CHARCOAL, track=0.04), wall(0.0230, 0.0395), "shell", near=0.03)
         c.print(art.words("ツバメ", 0.0100, ORANGE, "ja", track=0.2), wall(0.0230 + 0.029 * np.sign(y), 0.0215), "shell", near=0.03)
-        c.print(art.words("HD-350", 0.0088, CHARCOAL, track=0.08), wall(0.0230 - 0.026 * np.sign(y), 0.0215), "shell", near=0.03)
-    c.print(art.words("HD-350", 0.0120, WHITE, track=0.05), face("+z", 0.020, 0, 0.10), "shell", near=0.05)
-    c.print(art.words("▲", 0.0090, WHITE, "ja"), face("+z", 0.112, 0, 0.09), "shell", near=0.05)
-    c.print(art.words("救助", 0.0130, ORANGE, "ja", track=0.4), face("+z", 0.018, 0.0450, 0.096), "shell", near=0.03)
-    c.print(art.words("RESCUE", 0.0100, ORANGE, track=0.10), face("+z", 0.018, -0.0455, 0.096), "shell", near=0.03)
+        c.print(art.words("HD-350", 0.0088, CHARCOAL, track=0.08), wall(0.0230 - 0.026 * np.sign(y), 0.0215), "shell", near=0.03, worn=0)
+    c.print(art.words("HD-350", 0.0078, WHITE, track=0.05), face("+z", 0.074, 0, 0.10), "shell", near=0.05, worn=0)
+    c.print(art.words("▲", 0.0090, WHITE, "ja"), face("+z", 0.112, 0, 0.09), "shell", near=0.05, worn=0)
+    c.print(art.words("救助", 0.0105, ORANGE, "ja", track=0.2), face("+z", 0.022, 0.0415, 0.096), "shell", near=0.03)
+    c.print(art.words("RESCUE", 0.0066, ORANGE, track=0.06), face("+z", 0.022, -0.0415, 0.096), "shell", near=0.03)
 
     here = c.pose("pack")
     back = lambda y, z: face("-x", -0.0565, y, z).under(here)
@@ -300,7 +298,7 @@ def livery(c):
         c.print(art.words("リチウムイオン電池  263 Wh", 0.0044, "#9fa2a4", "tx"), face(side, 0.0, y, -0.0080).under(here), "pack")
         c.print(art.caution(0.040, "取扱注意 CAUTION", ("分解・加熱しないこと", "Do not open, heat", "or short-circuit"), "bolt"), face(side, 0.0, y, -0.0230).under(here), "pack")
 
-    c.print(art.nameplate(0.052, "HD-350", "TSUBAME ツバメ", "HD3-2611-0087", ("44.76 V  11.76 Ah  2 × Li-ion", "MTOW 9.2 kg   IP55", "登録記号 JU3226114F7B")), face("-z", -0.150, 0, -0.06), "chassis", rough=0.32, metal=0.9, film=0.0003, near=0.02)
+    c.print(art.nameplate(0.052, "HD-350", "ツバメ", "HD3-2611-0087", ("44.76 V  11.76 Ah  2 × Li-ion", "MTOW 9.2 kg   IP55", "登録記号 JU3226114F7B")), face("-z", -0.150, 0, -0.06), "chassis", rough=0.32, metal=0.9, film=0.0003, near=0.02)
     c.print(art.words("E-PORT", 0.0052, "#b9bbbd", track=0.12), face("+x", 0.172, 0, -0.0300), "chassis", near=0.03)
     c.print(art.words("PAYLOAD", 0.0046, "#c9cbcc", track=0.12), face("-z", -0.052, 0, -0.068), "chassis")
     along = art.beside(art.words("HD-350", 0.0080, "#d9dad8", track=0.08), art.words("TSUBAME", 0.0080, ORANGE, track=0.08), gap=0.008)
@@ -308,10 +306,11 @@ def livery(c):
     # Print runs up the side of the tube that faces the sky.
     c.wrap(along, (girth / 4, 0.055), "arm", quarters=1)
     c.wrap(art.caution(0.034, "プロペラ注意", ("回転中は近づかない", "Keep clear of", "propellers"), "rotor"), (girth / 4, 0.128), "arm", quarters=1)
-    c.wrap(art.sheet(girth, 0.0080, ORANGE), (girth / 2, LONG - 0.112), "arm", rough=0.5)
+    c.wrap(art.sheet(girth, 0.0080, ORANGE), (girth / 2, LONG - 0.1365), "arm", rough=0.5)
+    c.wrap(art.sheet(girth, 0.0030, WHITE), (girth / 2, LONG - 0.1290), "arm", rough=0.5)
 
     head = c.pose("head")
-    c.print(art.words("VT-40", 0.0085, CHARCOAL, track=0.06), face("+y", 0.0, 0.048, 0.0085).under(head), "head")
+    c.print(art.words("VT-40", 0.0080, CHARCOAL, track=0.06), face("-x", -0.0365, 0, 0.0215).under(head), "head", worn=0)
     c.print(art.words("LWIR", 0.0042, "#b9bbbd", track=0.1), face("+x", 0.044, -0.0265, 0.0265).under(head), "mask")
-    c.print(art.words("30×", 0.0042, "#b9bbbd", track=0.1), face("+x", 0.044, 0.0400, -0.0150).under(head), "mask")
-    c.print(art.words("可視 / 熱画像", 0.0062, CHARCOAL, "bd"), face("+z", -0.004, 0, 0.0365).under(head), "head", near=0.03)
+    c.print(art.words("30×", 0.0042, "#b9bbbd", track=0.1), face("+x", 0.044, 0.0400, -0.0150).under(head), "mask", worn=0)
+    c.print(art.words("可視 / 熱画像", 0.0050, ORANGE, "bd"), face("-x", -0.0365, 0, -0.0215).under(head), "head")

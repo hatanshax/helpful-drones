@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 sys.dont_write_bytecode = True
 
-from kit import gltf, mesh  # noqa: E402
+from kit import gltf, importing, mesh  # noqa: E402
 from kit.atlas import Atlas  # noqa: E402
 from kit.paint import Canvas  # noqa: E402
 
@@ -44,6 +44,10 @@ def build(name, folder, draft):
 
     for file, draw in model.pictures.items():
         draw().save(f"{folder}/{file}")
+    for key in ("color", "normal", "arm"):
+        importing.tell(Path(folder) / f"{name}_{key}.jpg")
+    for file in model.pictures:
+        importing.tell(Path(folder) / file)
 
     def material(key, texture):
         if key == "light_lamp":

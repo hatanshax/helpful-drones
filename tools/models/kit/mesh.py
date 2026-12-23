@@ -35,7 +35,10 @@ class Mesh:
 
     def open(self, way):
         """Without the faces that look one way, for what lies on something else."""
-        keep = flats(self.v, self.t)[0] @ np.array(way, float) < 0.9
+        return self.only(flats(self.v, self.t)[0] @ np.array(way, float) < 0.9)
+
+    def only(self, keep):
+        """Some of the triangles."""
         return Mesh(self.v, *(a[keep] for a in (self.t, self.n, self.uv, self.chart, self.grain)))
 
     @property
@@ -160,36 +163,79 @@ def bare(v, faces, name="bare"):
     return m
 
 
-def cut(field, faces, step=0.0015, reach=0.4, box=None, bend=50.0):
-    """The surface of a field in about `faces` triangles, lit as the field itself would be."""
+def _modified(v, faces, kind, **how):
+    """What one of Blender's modifiers makes of a mesh."""
+    source = bare(v, faces)
+    o = bpy.data.objects.new(kind, source)
+    bpy.context.collection.objects.link(o)
+    m = o.modifiers.new(kind, kind)
+    for key, value in how.items():
+        setattr(m, key, value)
+    v, t = _harvest(o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh())
+    bpy.data.objects.remove(o)
+    bpy.data.meshes.remove(source)
+    return v, t
+
+
+def thin(v, faces, share):
+    """The same shape with a share of its triangles."""
+    return _modified(v, faces, "DECIMATE", ratio=share, use_collapse_triangulate=True)
+
+
+def skin(v, faces, size):
+    """One closed surface around everything, as fine as `size`; it covers gaps that are narrower."""
+    return _modified(v, faces, "REMESH", mode="VOXEL", voxel_size=size)
+
+
+def cut(field, faces, step=0.0015, reach=0.4, box=None, bend=50.0, half=False):
+    """The surface of a field in about `faces` triangles, lit as the field itself would be.
+
+    `half` keeps what lies at y >= 0 of a solid that is its own mirror image, open along y = 0.
+    """
     if CACHE is None:
-        return _cut(field, faces, step, reach, box, bend)
+        return _cut(field, faces, step, reach, box, bend, half)
     # Two fields that agree at this many points are the same for a draft.
     lo, hi = fields.bounds(field, reach) if box is None else box
     p = np.random.default_rng(1).uniform(np.array(lo)[:, None], np.array(hi)[:, None], (3, 60000)).astype(np.float32)
-    mark = hashlib.sha1(fields.evaluate(field, p).tobytes() + repr((5, faces, step, reach, box, bend)).encode()).hexdigest()
+    mark = hashlib.sha1(fields.evaluate(field, p).tobytes() + repr((5, faces, step, reach, box, bend, *([half] if half else []))).encode()).hexdigest()
     file = CACHE / f"{mark}.npz"
     if file.exists():
         return Mesh(*np.load(file).values())
-    m = _cut(field, faces, step, reach, box, bend)
+    m = _cut(field, faces, step, reach, box, bend, half)
     np.savez(file, *astuple(m))
     return m
 
 
-def _cut(field, faces, step, reach, box, bend):
+def _cut(field, faces, step, reach, box, bend, half=False):
     v, q = fields.surface(field, step, reach, box)
-    source = bare(v, q)
-    o = bpy.data.objects.new("cut", source)
-    bpy.context.collection.objects.link(o)
-    d = o.modifiers.new("d", "DECIMATE")
-    d.ratio, d.use_collapse_triangulate = min(1.0, faces / (len(q) * 2)), True
-    v, t = _harvest(o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh())
-    bpy.data.objects.remove(o)
-    bpy.data.meshes.remove(source)
+    if half:
+        q = q[v[q][..., 1].mean(1) > 0]
+        rim = _rim(q)
+        rim = rim[v[rim, 1] < step * 1.5]
+        v[rim, 1] = 0
+        used, q = np.unique(q, return_inverse=True)
+        v, q = v[used], q.reshape(-1, 4)
+    v, t = thin(v, q, min(1.0, faces / (len(q) * 2)))
+    rim = _rim(t) if half else []
+    rim = [k for k in rim if v[k, 1] < step * 1.5]
+    v[rim, 1] = 0
     v = fields.settle(field, v.T.astype(np.float32), step * 1.5).T.astype(float)
+    v[rim, 1] = 0
     v, t, _ = weld(v, t, 1e-5)
     uv, chart = unroll(v, t, bend)
-    return Mesh(v, t, _agree(t, chart, _fit(field, v, t, step), flats(v, t)[1]), uv, chart, uv)
+    n = _agree(t, chart, _fit(field, v, t, step), flats(v, t)[1])
+    if half:
+        on = v[t][..., 1] == 0
+        n[on, 1] = 0
+        n[on] /= np.maximum(np.linalg.norm(n[on], axis=1), 1e-9)[:, None]
+    return Mesh(v, t, n, uv, chart, uv)
+
+
+def _rim(faces):
+    """Vertices on open borders."""
+    e = np.sort(np.stack([faces, np.roll(faces, -1, 1)], 2).reshape(-1, 2), 1)
+    e, count = np.unique(e, axis=0, return_counts=True)
+    return np.unique(e[count == 1])
 
 
 def _fit(field, v, t, step, rows=5):
@@ -469,6 +515,15 @@ def sheet(p, u, v, normal=None, limit=50.0):
     n = None if normal is None else np.asarray(normal, float).reshape(-1, 3)[t]
     v, t, keep = weld(p.reshape(-1, 3), t)
     return Mesh(v, t, soften(v, t, limit) if n is None else n[keep], uv[keep], np.zeros(len(t), int), uv[keep])
+
+
+def behind(mesh, gap=0.002):
+    """The other side of a thin skin. It has the same triangles, so the two never touch, however much the skin is twisted."""
+    way = np.zeros_like(mesh.v)
+    np.add.at(way, mesh.t.ravel(), (mesh.n * mesh.area[:, None, None]).reshape(-1, 3))
+    way /= np.maximum(np.linalg.norm(way, axis=1), 1e-20)[:, None]
+    over = lambda uv: uv[:, ::-1] * [-1, 1]
+    return Mesh(mesh.v - way * gap, mesh.t[:, ::-1], -mesh.n[:, ::-1], over(mesh.uv), mesh.chart, over(mesh.grain))
 
 
 def screw(r=0.0028, h=0.0022, sides=8):

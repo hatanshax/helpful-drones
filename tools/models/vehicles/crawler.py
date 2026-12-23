@@ -95,7 +95,7 @@ def tray(body):
     middle, long = (back + bow) / 2, bow - back
     body.mesh("tray floor", "alu", block(long - 0.010, 2 * half_ - 0.010, 0.0030, 0.0008), move(middle, 0, 0.1030))
     body.mesh("tray mat", "deck", block(long - 0.050, 2 * half_ - 0.044, 0.0024, 0.0008), move(middle, 0, 0.1052))
-    body.mesh("tray side", "anodised", block(long - 0.030, 0.0022, 0.0400, 0.0008), *[move(middle, s * (half_ - 0.004), 0.1235) for s in (1, -1)], weight=1.6)
+    body.mesh("tray side", "anodised", block(long - 0.030, 0.0022, 0.0400, 0.0008), *[move(middle, 0, 0.1235) @ turn("z", a) @ move(y=half_ - 0.004) for a in (0, 180)], weight=1.6)
     body.mesh("tray end", "anodised", block(0.0022, 2 * half_ - 0.030, 0.0400, 0.0008), move(back + 0.004, 0, 0.1235), move(bow - 0.004, 0, 0.1235))
     corners = fillet([(back, -half_), (bow, -half_), (bow, half_), (back, half_)], 0.026, 6)
     body.mesh("rail", "orange", tube(np.c_[corners, np.full(len(corners), 0.1600)], 0.0075, 12, closed=True), weight=0.9)
@@ -318,9 +318,9 @@ def marks(c):
 def livery(c):
     """Colours, names and labels."""
     side = lambda x, z: face("+y", x, 0.2515, z)
-    name = art.beside(art.words("MOGURA", 0.0270, CHARCOAL, track=0.03), art.words("モグラ", 0.0230, ORANGE, "ja", track=0.04), gap=0.012, align="m")
+    name = art.beside(art.words("MOGURA", 0.0245, CHARCOAL, track=0.03), art.words("モグラ", 0.0210, ORANGE, "ja", track=0.04), gap=0.011, align="m")
     c.print(name, side(0, 0.0100), "cover", near=0.01)
-    c.print(art.words("HD-T52  RESCUE CRAWLER", 0.0078, CHARCOAL, track=0.10), side(0.0480, -0.0220), "cover", near=0.01)
+    c.print(art.words("HD-T52  RESCUE CRAWLER", 0.0078, CHARCOAL, track=0.10), side(0.0480, -0.0220), "cover", near=0.01, worn=0)
     c.print(art.words("44.4 V  8 Ah  Li-ion", 0.0060, "#6b6d70", "la", track=0.08), side(-0.0790, -0.0220), "cover", near=0.01)
     # An orange stripe runs from the nose to the mast.
     top = face("+z")
@@ -329,15 +329,14 @@ def livery(c):
     c.fill(face("+x", *NOSE).tilt(LEAN), rect(0.0700, 0.0400, 0.0040), (0.05, 0.04), "visor", "lid")
     c.outline(top, band, (0.05, 0.4), "lid", width=0.0008, depth=0.0003, near=0.3)
     c.print(art.words("01", 0.0230, CHARCOAL, track=0.02), face("+x", NOSE[0], -0.0630, NOSE[2]).tilt(LEAN), "lid", near=0.03)
-    c.print(art.words("救助", 0.0160, CHARCOAL, "ja"), face("+x", NOSE[0], 0.0630, NOSE[2]).tilt(LEAN), "lid", near=0.03)
+    c.print(art.words("救助", 0.0140, CHARCOAL, "ja"), face("+x", NOSE[0], 0.0630, NOSE[2]).tilt(LEAN), "lid", near=0.03)
     # On both sides of the middle post.
-    for s, way in (("+y", 1), ("-y", -1)):
-        for text, style, x in (("RESCUE", "la", 0.052), ("救助", "ja", -0.040)):
-            c.print(art.words(text, 0.0200, WHITE, style, track=0.05), face(s, (TRAY[0] + TRAY[1]) / 2 + way * x, way * 0.127, 0.1235), "tray side", near=0.01)
-    c.print(art.words("非常停止", 0.0060, CHARCOAL, "bd"), face("+z", 0.0720 + 0.056, -0.0880, 0.098), "lid")
+    for text, style, x in (("RESCUE", "la", 0.052), ("救助", "ja", -0.040)):
+        c.print(art.words(text, 0.0200, WHITE, style, track=0.05), face("+y", (TRAY[0] + TRAY[1]) / 2 + x, 0.127, 0.1235), "tray side", near=0.01)
+    c.print(art.words("非常停止", 0.0060, CHARCOAL, "bd"), face("+z", 0.0720 + 0.056, -0.0880, 0.098), "lid", worn=0)
     c.print(art.caution(0.046, "はさまれ注意", ("可動部に手を", "入れないこと", "Pinch point"), "!"), face("+z", 0.2050, 0.0760, 0.098), "lid")
-    c.print(art.logo(0.0090), face("+z", 0.2050, -0.0800, 0.098), "lid")
-    c.print(art.nameplate(0.060, "HD-T52", "MOGURA モグラ", "HDT-2604-0031", ("44.4 V  16 Ah   IP67 / 1 m", "52 kg   1.5 m/s", "東青消防本部  特別高度救助隊")), face("+z", 0.1000, 0.0860, 0.098), "lid", rough=0.32, metal=0.9, film=0.0004)
+    c.print(art.logo(0.0060), face("+z", 0.2050, -0.0760, 0.098), "lid", worn=0)
+    c.print(art.nameplate(0.060, "HD-T52", "モグラ", "HDT-2604-0031", ("44.4 V  16 Ah   IP67 / 1 m", "52 kg   1.5 m/s", "東青消防本部  特別高度救助隊")), face("+z", 0.1000, 0.0860, 0.098), "lid", rough=0.32, metal=0.9, film=0.0004)
     for name, s, ink in (("power socket", "CHARGE", "#b9bbbd"), ("data socket", "DATA", CHARCOAL)):
         at = c.pose(name)[:3, 3]
         c.print(art.words(s, 0.0060, ink, track=0.1), face("-x", -0.25, at[1] - 0.0330, at[2]), "tub", "lid", near=0.02)
@@ -347,6 +346,6 @@ def livery(c):
     c.print(art.words("VT-20", 0.0090, CHARCOAL, track=0.06), face("+z", 0, 0, 0.029).under(here), "head", near=0.03)
     gas = c.pose("gas sensor")
     c.print(art.words("O₂ CO H₂S CH₄", 0.0052, CHARCOAL, "tx"), face("-x", -0.0165, 0, 0.0040).under(gas), "gas sensor")
-    c.print(art.words("GAS", 0.0068, ORANGE, track=0.1), face("-x", -0.0165, 0, -0.0060).under(gas), "gas sensor")
+    c.print(art.words("GAS", 0.0068, ORANGE, track=0.1), face("-x", -0.0165, 0, -0.0050).under(gas), "gas sensor")
     c.wrap(art.sheet(0.0754, 0.0100, ORANGE), (0.0377, 0.0300), "pipe", rough=0.5)
-    c.print(art.triangle(0.0200), face("+y", 0.2985, 0.0258, 0.0).under(c.pose("flipper frame")), "flipper frame", near=0.01)
+    c.print(art.triangle(0.0200), face("+y", 0.3225, 0.0258, 0.0).under(c.pose("flipper frame")), "flipper frame", near=0.01)

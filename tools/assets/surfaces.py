@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turns photographed and computed materials into the two texture arrays the game draws ground and buildings with.
 
-    python3 tools/assets/surfaces.py [--cache /mnt/data/helpful-drones] [--preview sheet.jpg]
+    python3 tools/assets/surfaces.py [--cache DIR] [--preview sheet.jpg]
 
 The order of `SKINS` is that of `Skin` in crates/sim/src/site/parts.rs, followed by the finishes of crates/godot/src/detail.rs.
 Each array becomes three pictures cut into tiles: colour, normal, and occlusion-roughness-metal (`arm`; for the ground the

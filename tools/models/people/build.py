@@ -31,7 +31,7 @@ import source  # noqa: E402
 
 OUT = HERE.parents[2] / 'game/assets/people'
 TABLE = OUT / 'people.json'
-SCRATCH = Path('/mnt/data/helpful-drones/work/people/cache')
+SCRATCH = Path(os.environ.get("HD_CACHE", Path.home() / ".cache/helpful-drones")) / "work/people/cache"
 PAINTERS = 4
 
 

@@ -5,7 +5,7 @@ from fnmatch import fnmatch
 from functools import cache
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFile
 from scipy.ndimage import distance_transform_edt, map_coordinates
 
 from . import art as arts
@@ -22,6 +22,8 @@ RIGHT_UP = {
     "+z": ((0, -1, 0), (1, 0, 0)),
     "-z": ((0, 1, 0), (1, 0, 0)),
 }
+
+ImageFile.MAXBLOCK = 1 << 24  # room for optimised JPEGs of grainy pictures
 
 
 @dataclass(frozen=True)

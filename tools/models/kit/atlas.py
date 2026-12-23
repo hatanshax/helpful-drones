@@ -91,9 +91,12 @@ class Atlas:
             i = np.flatnonzero(z == k)
             back = np.linalg.inv(p.poses[0]).astype(np.float32)
             own = back[:3, :3] @ at[i].T + back[:3, 3:]
-            own = fields.settle(p.field, own, 0.003, 2)
-            edge[i] = np.clip(fields.bend(p.field, own) * 0.0022 - 0.15, 0, 1)
-            true = back[:3, :3].T @ fields.gradient(p.field, own, 1.5e-4)
+            if hasattr(p.field, "normals"):  # not a field but a scan that knows its own
+                true = back[:3, :3].T @ p.field.normals(own, back[:3, :3] @ face[i].T)
+            else:
+                own = fields.settle(p.field, own, 0.003, 2)
+                edge[i] = np.clip(fields.bend(p.field, own) * 0.0022 - 0.15, 0, 1)
+                true = back[:3, :3].T @ fields.gradient(p.field, own, 1.5e-4)
             lean = np.maximum(np.einsum("ij,ji->i", face[i], true), 0.2)
             slope[i, 0] = np.einsum("ij,ji->i", along[i], true) / lean
             slope[i, 1] = np.einsum("ij,ji->i", up[i], true) / lean
@@ -109,10 +112,10 @@ class Atlas:
         rank = {id(n): i for i, n in enumerate(self.model.nodes)}
         for node in self.model.nodes:
             away = move(FAR * rank[id(node.ground)])
-            for p in node.parts:
+            for k, p in enumerate(node.parts):
                 poses = [away @ q for q in p.poses]
                 if p.painted:
-                    seen.append(p.mesh.moved(poses.pop(0)))
+                    seen.append(p.mesh.moved(move(0, 0, FAR * (k + 1) if p.alone else 0) @ poses.pop(0)))
                 others += [p.mesh.moved(q) for q in poses]
         m = merge(seen)
         objects = [_object("bake", m.v, m.t, m.uv * [1, -1] + [0, 1], m.n)]
@@ -276,9 +279,23 @@ def _trace(o, size, samples):
         x.select_set(False)
     o.select_set(True)
     bpy.context.view_layer.objects.active = o
-    bpy.ops.object.bake(type="EMIT", margin=4, use_clear=True)
     flat = np.empty(size * size * 4, np.float32)
-    image.pixels.foreach_get(flat)
+    while True:
+        # A graphics card that is short of memory refuses, or leaves whole areas black and says so only in the log.
+        try:
+            bpy.ops.object.bake(type="EMIT", margin=4, use_clear=True)
+            image.pixels.foreach_get(flat)
+            rgba = flat.reshape(-1, 4)
+            lost = np.mean((rgba[:, :2] == 0).all(1)[rgba[:, 3] > 0])
+        except RuntimeError:
+            if scene.cycles.device == "CPU":
+                raise
+            lost = 1.0
+        if scene.cycles.device == "CPU" or lost < 0.05:
+            break
+        print(f"light: {lost:.0%} lost on the graphics card, again on the processor", flush=True)
+        scene.cycles.device = "CPU"
+        bpy.context.preferences.addons["cycles"].preferences.compute_device_type = "NONE"
     bpy.data.images.remove(image)
     bpy.data.materials.remove(material)
     light = flat.reshape(size, size, 4)[::-1, :, :2].copy()

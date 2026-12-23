@@ -52,8 +52,8 @@ def engraved(c):
     """Rim and maker's mark on the antennas' caps."""
     top = face("+z").under(c.pose("mushroom"))
     c.outline(top, disc(0.0285), (0.03, 0.03), "mushroom", width=0.0008, depth=0.0005, near=1)
-    c.print(art.words("GNSS  L1 / L2 / L5", 0.0034, "#8d8f90", track=0.1), Frame(top.at - np.array(top.up) * 0.0120, top.right, top.up), "mushroom", near=1)
-    c.print(art.logo(0.0062, "#77797b"), top, "mushroom", near=1)
+    c.print(art.words("GNSS  L1 / L2 / L5", 0.0034, "#8d8f90", track=0.1), Frame(top.at - np.array(top.up) * 0.0120, top.right, top.up), "mushroom", near=1, worn=0)
+    c.print(art.logo(0.0062, "#77797b"), top, "mushroom", near=1, worn=0)
 
 
 def scanner(node, *poses, r=0.043, h=0.040):

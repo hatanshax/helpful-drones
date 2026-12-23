@@ -2,8 +2,9 @@
 
     python3 tools/models/people/look.py [sheets…]
 
-Writes to /mnt/data/helpful-drones/shots/people. The project it imports into lies in the scratch folder, so the game's stays untouched.
+Writes to $HD_CACHE/shots/people. The project it imports into lies in the scratch folder, so the game's stays untouched.
 """
+import os
 import json
 import shutil
 import subprocess
@@ -19,7 +20,7 @@ from clips import BUOY, DECK, POST, SIDE  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 PEOPLE = HERE.parents[2] / 'game/assets/people'
-DATA = Path('/mnt/data/helpful-drones')
+DATA = Path(os.environ.get("HD_CACHE", Path.home() / ".cache/helpful-drones"))
 SHOTS, PROJECT, SKY = DATA / 'shots/people', DATA / 'work/people/look', DATA / 'raw/skies/kloofendal_48d_partly_cloudy_puresky.hdr'
 SETTINGS = '''config_version=5
 

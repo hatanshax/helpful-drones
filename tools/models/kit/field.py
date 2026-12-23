@@ -5,12 +5,29 @@ from it at the wanted detail, and the normal map later follows its gradient, how
 """
 
 from concurrent.futures import ThreadPoolExecutor
+from threading import local
 
 import numpy as np
 
 POOL = ThreadPoolExecutor(8)
 CHUNK = 1 << 17
 BLOCK = 8
+_here = local()
+
+
+def spread(f, parts):
+    """`f` of each part, spread over the cores; one after the other within work that is spread already."""
+    if len(parts) == 1 or getattr(_here, "busy", False):
+        return [f(p) for p in parts]
+
+    def task(part):
+        _here.busy = True
+        try:
+            return f(part)
+        finally:
+            _here.busy = False
+
+    return list(POOL.map(task, parts))
 
 
 class Field:
@@ -238,8 +255,7 @@ def evaluate(field, p):
     """Distances at many points, spread over the cores."""
     if p.shape[1] <= CHUNK:
         return field(p)
-    parts = [p[:, i : i + CHUNK] for i in range(0, p.shape[1], CHUNK)]
-    return np.concatenate(list(POOL.map(field, parts)))
+    return np.concatenate(spread(field, [p[:, i : i + CHUNK] for i in range(0, p.shape[1], CHUNK)]))
 
 
 def gradient(field, p, eps=2e-4):

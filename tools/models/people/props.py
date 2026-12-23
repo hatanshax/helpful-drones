@@ -1,5 +1,6 @@
 """Things that go with the people: a pole stretcher and a ring buoy."""
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -8,7 +9,7 @@ from PIL import Image
 import pigment as p
 from mesh import Body, band, grid, lighter, tube, turned
 
-BUOY = Path('/mnt/data/helpful-drones/raw/models/lifebuoy')
+BUOY = Path(os.environ.get("HD_CACHE", Path.home() / ".cache/helpful-drones")) / "raw/models/lifebuoy"
 
 # --- stretcher ------------------------------------------------------------------------------------------------------
 

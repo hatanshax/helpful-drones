@@ -5,7 +5,7 @@ from functools import cache
 import numpy as np
 from scipy.ndimage import map_coordinates
 
-from .field import CHUNK, POOL
+from .field import CHUNK, spread
 
 SIZE = 128
 
@@ -23,12 +23,14 @@ def _volume(low, high, slope):
 
 
 def _sample(volume, p, scale, seed):
+    if not len(p):
+        return np.zeros(0, np.float32)
     shift = np.random.default_rng(seed).uniform(0, SIZE, 3).astype(np.float32)
 
     def f(q):
         return map_coordinates(volume, (q * scale + shift).T, np.float32, order=1, mode="grid-wrap", prefilter=False)
 
-    return np.concatenate(list(POOL.map(f, [p[i : i + CHUNK] for i in range(0, len(p), CHUNK)])))
+    return np.concatenate(spread(f, [p[i : i + CHUNK] for i in range(0, len(p), CHUNK)]))
 
 
 def cloud(p, size, seed=0):
