@@ -23,8 +23,8 @@ def apart(origin: Record, lat: float, lon: float, alt: float = 0.0) -> tuple[flo
 class Mission:
     """What the command post knows is in `board`, everything that has happened in `facts`."""
 
-    def __init__(self, wire: Wire):
-        self._wire = wire
+    def __init__(self, wire: Wire, shared: bool = False):
+        self._wire, self._shared = wire, shared
         #: Name, title and brief of the mission, and the `site`: where on the globe x 0, y 0 is, and what it covers.
         self.brief: Record = wire.ask("brief")
         self.facts: list[Record] = []
@@ -64,11 +64,12 @@ class Mission:
         return True
 
     def live(self, speed: float = 1.0, every: float = 0.05) -> Iterator[list[Record]]:
-        """Lets time pass by the clock until the mission is over, and tells again and again what happened meanwhile."""
+        """Lets time pass by the clock until the mission is over, and tells again and again what happened meanwhile. In the
+        game it passes as fast as whoever plays it wants."""
         start, begun = time.monotonic(), self.time
         while not self.over:
             due = begun + (time.monotonic() - start) * speed
-            if self.time + every <= due:
+            if self._shared or self.time + every <= due:
                 yield self.run(every)
             else:
                 time.sleep(every / speed / 4)
@@ -265,7 +266,8 @@ class Unit:
     # Real hardware and firmware
 
     def ardupilot(self, port: int | None = 9002) -> None:
-        """Hands the vehicle to ArduPilot's own firmware, which is to call at this UDP port; `None` takes it back."""
+        """Hands the vehicle to ArduPilot's own firmware, which is to call at this UDP port; `None` takes it back, and it
+        stays where it is."""
         self.mission._wire.ask("ardupilot", unit=self.id, port=port)
 
     def mirror(

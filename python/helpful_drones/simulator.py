@@ -5,8 +5,8 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-from collections.abc import Callable
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -41,11 +41,16 @@ class Simulator:
     def open(self, mission: str | dict, seed: int | None = None) -> Mission:
         """Begins a mission by name or as written out; another `seed` brings other gusts and errors. Time stands still
         between calls. Every mission is independent, so several can run at once from several threads."""
-        return self._mission(lambda wire: wire.ask("open", scenario=mission, seed=seed))
+        wire = Wire(*self._at)
+        with _closed_on_failure(wire):
+            wire.ask("open", scenario=mission, seed=seed)
+            return Mission(wire)
 
     def join(self) -> Mission:
         """Joins the mission somebody plays in the game. Time passes there by itself."""
-        return self._mission(lambda wire: None)
+        wire = Wire(*self._at)
+        with _closed_on_failure(wire):
+            return Mission(wire, shared=True)
 
     def close(self) -> None:
         if self._server:
@@ -63,15 +68,6 @@ class Simulator:
     def _wire(self) -> closing[Wire]:
         return closing(Wire(*self._at))
 
-    def _mission(self, begin: Callable[[Wire], Any]) -> Mission:
-        wire = Wire(*self._at)
-        try:
-            begin(wire)
-            return Mission(wire)
-        except BaseException:
-            wire.close()
-            raise
-
     def _start(self) -> str:
         program, home = _program()
         # It goes when its input is closed, whatever becomes of us.
@@ -80,6 +76,15 @@ class Simulator:
         if not said:
             raise Failed(f"{program} did not start")
         return said[-1]
+
+
+@contextmanager
+def _closed_on_failure(wire: Wire) -> Iterator[None]:
+    try:
+        yield
+    except BaseException:
+        wire.close()
+        raise
 
 
 def _program() -> tuple[str, Path | None]:

@@ -464,9 +464,18 @@ impl Unit {
     }
 
     /// Raw motor commands from an outside autopilot: 0 to 1 for rotors, -1 to 1 for tracks and jets, the left one first.
-    /// With `None` the vehicle looks after itself again.
+    /// With `None` the vehicle looks after itself again, and stays where it is.
     pub fn drive(&mut self, motors: Option<&[f64]>) {
         let pair = |m: &[f64]| [0, 1].map(|i| m.get(i).copied().unwrap_or(0.0));
+        if motors.is_none() && self.remote {
+            match &mut self.craft {
+                Craft::Air(c) => {
+                    c.pilot.set_mode(if self.nav.height > 0.2 { Mode::Hold } else { Mode::Off }, &self.nav);
+                    c.pilot.home = self.home;
+                }
+                _ => self.helm.set(Course::Hold),
+            }
+        }
         self.remote = motors.is_some();
         match &mut self.craft {
             Craft::Air(c) => c.direct = motors.map(<[f64]>::to_vec),
@@ -527,6 +536,9 @@ impl Unit {
             Craft::Air(c) => {
                 if c.direct.is_none() {
                     c.think(&self.nav, DT);
+                } else if self.nav.height < 0.2 {
+                    // An outside autopilot does not say where it takes off.
+                    self.home = self.nav.pos;
                 }
             }
             Craft::Ground(c) => {

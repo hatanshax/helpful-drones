@@ -2,6 +2,7 @@
 
 use crate::operators::Operator;
 use hd_sim::physics::World;
+use hd_sim::unit::Real;
 use hd_sim::view::Board;
 use hd_sim::{Sim, Unit};
 
@@ -30,14 +31,22 @@ impl Station {
         self.review = self.sim.time;
     }
 
-    /// Hands a vehicle to another autopilot; `None` gives it back.
-    pub fn pilot(&mut self, unit: usize, autopilot: Option<Box<dyn Autopilot>>) {
+    /// Hands a vehicle to another autopilot.
+    pub fn pilot(&mut self, unit: usize, autopilot: Box<dyn Autopilot>) {
+        self.free(unit);
+        self.autopilots.push((unit, autopilot));
+    }
+
+    /// Has a vehicle stand in for a real one that reports to be there.
+    pub fn mirror(&mut self, unit: usize, real: Real) {
         self.autopilots.retain(|a| a.0 != unit);
-        if let Some(who) = autopilot {
-            self.autopilots.push((unit, who));
-        } else if self.sim.units[unit].remote {
-            self.sim.units[unit].drive(None);
-        }
+        self.sim.units[unit].mirror(Some(real), self.sim.time);
+    }
+
+    /// Takes a vehicle back from whoever has it.
+    pub fn free(&mut self, unit: usize) {
+        self.autopilots.retain(|a| a.0 != unit);
+        self.sim.units[unit].mirror(None, self.sim.time);
     }
 
     pub fn step(&mut self) {

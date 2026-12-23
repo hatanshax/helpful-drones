@@ -10,6 +10,7 @@ use hd_sim::view::Board;
 use hd_sim::{DT, Refusal, Scenario, Sim};
 use rayon::prelude::*;
 use serde::Serialize;
+use std::collections::BTreeSet;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -69,11 +70,13 @@ pub struct Session {
     guide: Guide,
     /// How many facts it has been told.
     told: usize,
+    /// Vehicles it has given to somebody outside.
+    given: BTreeSet<usize>,
 }
 
 impl Session {
     pub fn new(source: Source, here: IpAddr) -> Self {
-        Self { source, here, desk: None, guide: Guide::default(), told: 0 }
+        Self { source, here, desk: None, guide: Guide::default(), told: 0, given: BTreeSet::new() }
     }
 
     pub fn answer(&mut self, line: &str) -> Answer {
@@ -113,14 +116,9 @@ impl Session {
             Request::Coach { on } => tell(self.desk()?.at(move |s| s.seat(on.then(|| Box::new(Coach::default()) as _)))?),
             Request::Ardupilot { unit, port } => {
                 let pilot = port.map(|p| ArduPilot::at(self.here, p)).transpose()?;
-                tell(self.desk()?.at(move |s| find(&s.sim, &unit).map(|k| s.pilot(k, pilot.map(|p| Box::new(p) as _))))??)
+                self.hand(&unit, pilot.map(|p| move |s: &mut Station, k| s.pilot(k, Box::new(p))))
             }
-            Request::Mirror { unit, real } => tell(self.desk()?.at(move |s| {
-                find(&s.sim, &unit).map(|k| {
-                    let time = s.sim.time;
-                    s.sim.units[k].mirror(real, time);
-                })
-            })??),
+            Request::Mirror { unit, real } => self.hand(&unit, real.map(|r| move |s: &mut Station, k| s.mirror(k, r))),
         }
     }
 
@@ -137,8 +135,7 @@ impl Session {
             let line = now.lock().unwrap_or_else(|broken| broken.into_inner()).clone().ok_or("no mission is on")?;
             let same = matches!(&self.desk, Some(Desk::Shared(old)) if old.same(&line));
             if !same {
-                (self.guide, self.told) = (Guide::default(), 0);
-                self.desk = Some(Desk::Shared(line));
+                self.sit(Desk::Shared(line));
             }
         }
         self.desk.as_mut().ok_or_else(|| "open a mission first".into())
@@ -163,9 +160,38 @@ impl Session {
         scenario.seed = seed.unwrap_or(scenario.seed);
         let sim = Sim::build(sites, scenario).map_err(|e| e.to_string())?;
         let opening = Opening::of(&sim);
-        (self.guide, self.told) = (Guide::default(), 0);
-        self.desk = Some(Desk::Own(Box::new(Station::new(sim))));
+        self.sit(Desk::Own(Box::new(Station::new(sim))));
         Ok(opening)
+    }
+
+    fn sit(&mut self, desk: Desk) {
+        (self.guide, self.told, self.given) = (Guide::default(), 0, BTreeSet::new());
+        self.desk = Some(desk);
+    }
+
+    /// Gives a vehicle to somebody outside, or takes it back.
+    fn hand(&mut self, unit: &str, to: Option<impl FnOnce(&mut Station, usize) + Send + 'static>) -> Result<serde_json::Value, Fault> {
+        let name = unit.to_owned();
+        let k = self.desk()?.at(move |s| find(&s.sim, &name))??;
+        if to.is_some() {
+            self.given.insert(k);
+        } else {
+            self.given.remove(&k);
+        }
+        tell(self.desk()?.at(move |s| match to {
+            Some(to) => to(s, k),
+            None => s.free(k),
+        })?)
+    }
+}
+
+/// A program that leaves, or is cut off, does not leave its vehicles to themselves.
+impl Drop for Session {
+    fn drop(&mut self) {
+        let given = std::mem::take(&mut self.given);
+        if let Some(Desk::Shared(line)) = &self.desk {
+            line.at(move |s| given.into_iter().for_each(|k| s.free(k)));
+        }
     }
 }
 

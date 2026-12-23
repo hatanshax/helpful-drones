@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import argparse
 import subprocess
+import sys
 import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -76,17 +78,17 @@ def main() -> None:
     parser.add_argument("--server", metavar="HOST:PORT")
     args = parser.parse_args()
     with Simulator(args.server) as sim, sim.join() if args.join else sim.open(args.mission) as mission:
-        running = [Firmware(mission[name], args.firmware, i) for i, name in enumerate(args.unit)]
-        for name, firmware in zip(args.unit, running):
-            print(f"{name}: {firmware.address}", flush=True)
-        try:
-            for _ in mission.live():
+        with ExitStack() as running:
+            crew = {name: running.enter_context(Firmware(mission[name], args.firmware, i)) for i, name in enumerate(args.unit)}
+            for name, firmware in crew.items():
+                print(f"{name}: {firmware.address}", flush=True)
+            try:
+                for _ in mission.live():
+                    for name, firmware in crew.items():
+                        if not firmware.running:
+                            sys.exit(f"{name}: the firmware has ended.\n{firmware.log.read_text()[-2000:]}")
+            except KeyboardInterrupt:
                 pass
-        except KeyboardInterrupt:
-            pass
-        finally:
-            for firmware in running:
-                firmware.close()
 
 
 if __name__ == "__main__":

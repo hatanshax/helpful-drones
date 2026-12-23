@@ -2,7 +2,7 @@
 
 use crate::Frame;
 use crate::operators::Operator;
-use crate::station::{Autopilot, Station};
+use crate::station::Station;
 use hd_sim::log::Entry;
 use hd_sim::order::Order;
 use hd_sim::site::Fault;
@@ -125,9 +125,6 @@ impl Line {
 
     pub fn seat(&self, operator: Option<Box<dyn Operator>>) {
         self.at(|station| station.seat(operator));
-    }
-    pub fn pilot(&self, unit: usize, autopilot: Option<Box<dyn Autopilot>>) {
-        self.at(move |station| station.pilot(unit, autopilot));
     }
 
     /// Runs ahead as fast as it can, with everybody at the controls. The answer comes when it is there.

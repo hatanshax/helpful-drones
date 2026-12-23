@@ -175,6 +175,15 @@ fn a_program_joins_the_mission_somebody_sits_at() {
     host.set_speed(8.0);
     let step = p.get(json!({ "do": "step", "seconds": 4, "orders": [{ "do": "check", "unit": "tsubame" }] }));
     assert!(step["board"]["time"].as_f64() > Some(3.9) && step["board"]["units"][0]["checked"] == true);
+    // What a program had in its hands when it left stays in the air by itself.
+    let mut leaver = Program::at(Source::Shared(now));
+    leaver.get(json!({ "do": "mirror", "unit": "tsubame", "real": { "at": [-63, 16, 15], "heading": 0, "running": true } }));
+    assert_eq!(leaver.get(json!({ "do": "step", "seconds": 1 }))["board"]["units"][0]["remote"], true);
+    drop(leaver);
+    std::thread::sleep(Duration::from_secs(1));
+    let left = &p.get(json!({ "do": "step" }))["board"]["units"][0];
+    assert!(left["remote"] == false && left["mode"] == "hold" && left["flying"] == true, "{left}");
+    assert!(left["at"][2].as_f64().is_some_and(|z| (z - 15.0).abs() < 0.5), "{}", left["at"]);
     drop(host);
     assert!(p.ask(&json!({ "do": "step" })).unwrap_err().contains("closed"));
 }
