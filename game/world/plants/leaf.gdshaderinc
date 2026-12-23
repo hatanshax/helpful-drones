@@ -20,6 +20,8 @@ varying flat vec4 dice;
 varying flat vec2 part;
 varying float sky;
 varying flat float twig;
+// Factor on the colour of the picture.
+varying flat vec3 stain;
 
 void fragment() {
 	if (yields && part.y > 0.0 && !tuft_here(part, dice)) discard;
@@ -41,7 +43,7 @@ void fragment() {
 	LIGHT_VERTEX = VERTEX + outward * aloof;
 	vec2 n = (bump.rg * 2.0 - 1.0) * relief_depth;
 	NORMAL = normalize(TANGENT * n.x + BINORMAL * n.y + outward * sqrt(max(1.0 - dot(n, n), 0.1)));
-	ALBEDO = vary(leaf.rgb, dice, twig);
+	ALBEDO = vary(leaf.rgb * stain, dice, twig);
 	ROUGHNESS = roughness;
 	soak(ALBEDO, ROUGHNESS, wetness, 0.25);
 	SPECULAR = sheen(gloss);

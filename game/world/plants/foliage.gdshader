@@ -14,6 +14,7 @@ void vertex() {
 		dice = COLOR;
 		sky = CUSTOM0.x;
 		twig = CUSTOM0.w;
+		stain = vec3(1.0);
 		mat3 turn = stature(MODEL_MATRIX, COLOR);
 		vec3 at = foot + turn * VERTEX;
 		if (yields && part.y > 0.0) cloth = on_cloth(VERTEX, viewer(turn, foot, INV_VIEW_MATRIX, PROJECTION_MATRIX));

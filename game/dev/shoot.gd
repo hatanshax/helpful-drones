@@ -3,11 +3,13 @@ class_name Shoot extends Node
 ##
 ## The file names a `scenario`, whether to `coach` it, the `language`, the `graphics` level, and `shots`. Each has `out` and one of
 ## `eye` and `look`: a free camera, in metres east, north and above ground;
-## `unit` and `view` (`chase`, `eye` or `stand`): what the player sees;
+## `unit` and `view` (`chase`, `eye` or `stand`): what the player sees, or a free camera `beside` it, in metres ahead, left and up;
 ## `page`: `title`, `pause`, `options`, `controls`, `credits` or `debrief`, after `wait` seconds;
-## `press`: a list of keys to press one after the other, as `Enter` or `Escape`, then a `wait`.
-## Optional: `time` to run ahead to, `speed` to get there with everything drawn on the way, `frames` to wait, `fov`, `thermal`, `map` for the large one, `click` at a point, `hud` off,
-## `hide` for classes of the scene to leave out;
+## `press`: a list of keys to press one after the other, as `Enter` or `Escape`, then a `wait`;
+## `follow`: plays like a novice who knows no more than the keys for the next step and the next vehicle, for so many seconds
+## of the mission or `until` somebody waits to be sorted (`ask`) or it is `over`. The debriefing says how that went.
+## Optional: `orders` to give first, `time` to run ahead to, `speed` to get there with everything drawn on the way, `frames` to wait,
+## `fov`, `thermal`, `map` for the large one, `click` at a point, `hud` off, `hide` for classes of the scene to leave out;
 ## `hear`: instead of a picture, `out` becomes a sound file of so many seconds, of one `bus` or of all;
 ## `census`: also print what is near enough to be drawn, by its triangles.
 
@@ -53,7 +55,10 @@ func _run() -> void:
 	print("opened after %.1f s" % (Time.get_ticks_msec() / 1000.0))
 	var now := 0.0
 	for shot: Dictionary in _plan.shots:
-		if "page" in shot or "press" in shot:
+		if "follow" in shot:
+			await _follow(shot)
+			await get_tree().create_timer(shot.get("wait", 0.0)).timeout
+		elif "page" in shot or "press" in shot:
 			if "page" in shot:
 				_open(shot.page)
 			for key: String in shot.get("press", []):
@@ -61,6 +66,8 @@ func _run() -> void:
 			await get_tree().create_timer(shot.get("wait", 2.0)).timeout
 		else:
 			_desk.session.speed = 0.0
+			for order: Dictionary in shot.get("orders", []):
+				_desk.session.order(order)
 			if shot.get("time", now) > now:
 				if "speed" in shot:
 					await _travel(shot.time, shot.speed)
@@ -88,11 +95,41 @@ func _run() -> void:
 	get_tree().quit()
 
 
+func _follow(shot: Dictionary) -> void:
+	var session := _desk.session
+	session.speed = shot.get("speed", 1.0)
+	var end: float = session.board.time + shot.follow
+	var asks := func(p: Dictionary) -> bool: return p.tag == null and p.responds != null and p.report != null
+	while session.board.time < end and not session.board.over:
+		if shot.get("until", "") == "ask" and session.board.people.any(asks):
+			break
+		var adviser := _desk.adviser
+		if adviser.now and adviser.now.orders and not adviser.busy:
+			await _press("F")
+		elif true in adviser.waiting:
+			await _press("Tab")
+		await get_tree().create_timer(0.3).timeout
+	print("%.0f s, score %s" % [session.board.time, session.board.score])
+	session.speed = 0.0 if session.board.over else 1.0
+
+
 func _travel(time: float, speed: float) -> void:
 	_desk.session.speed = speed
+	var spent := { gpu = PackedFloat32Array(), draw = PackedFloat32Array(), frame = PackedFloat32Array() }
+	var last := Time.get_ticks_usec()
 	while _desk.session.board.get("time", 0.0) < time and not _desk.session.board.get("over", false):
 		await get_tree().process_frame
+		var views := [get_viewport().get_viewport_rid(), _desk.rig.picture.get_viewport_rid()]
+		spent.gpu.append(_cost(get_viewport()) + _cost(_desk.rig.picture))
+		spent.draw.append(RenderingServer.get_frame_setup_time_cpu() + views.map(RenderingServer.viewport_get_measured_render_time_cpu).reduce(func(a: float, b: float) -> float: return a + b))
+		spent.frame.append((Time.get_ticks_usec() - last) / 1000.0)
+		last = Time.get_ticks_usec()
 	_desk.session.speed = 0.0
+	var line := "%d frames on the way, half and all but one in twenty below" % spent.frame.size()
+	for part: String in spent:
+		spent[part].sort()
+		line += "  %s %.1f %.1f" % [part, spent[part][spent[part].size() / 2], spent[part][spent[part].size() * 19 / 20]]
+	print(line)
 
 
 func _aim(shot: Dictionary) -> void:
@@ -101,12 +138,17 @@ func _aim(shot: Dictionary) -> void:
 	for node: Node in _desk.world.find_children("*", "Node3D", true, false):
 		if node.get_script() and node.get_script().get_global_name() in shot.get("hide", []):
 			node.hide()
-	var free: bool = "eye" in shot
+	var free: bool = "eye" in shot or "beside" in shot
 	_desk.rig.free = free
 	_hud.visible = not free and shot.get("hud", true)
 	if free:
 		_camera.fov = shot.get("fov", 60.0)
-		_camera.look_at_from_position(_point(shot.eye), _point(shot.look))
+		if "beside" in shot:
+			var pose: Transform3D = _desk.world.fleet.vehicles[int(shot.unit)].global_transform
+			var way := Vector3(shot.beside[0], shot.beside[2], -shot.beside[1]).rotated(Vector3.UP, pose.basis.get_euler().y)
+			_camera.look_at_from_position(pose.origin + way, pose.origin)
+		else:
+			_camera.look_at_from_position(_point(shot.eye), _point(shot.look))
 		_camera.cull_mask = Rig.EVERYTHING | (HEAT if shot.get("thermal", false) else 0)
 		_camera.make_current()
 	else:

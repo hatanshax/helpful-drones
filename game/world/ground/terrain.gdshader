@@ -1,31 +1,17 @@
 shader_type spatial;
 // The ground: height from a map, materials from the kind of surface, roads from distances so that edges stay sharp.
 
-#include "../common.gdshaderinc"
+#include "ground.gdshaderinc"
 
-uniform sampler2D heights : filter_linear, repeat_disable;
-uniform sampler2D kinds : filter_nearest, repeat_disable;
-uniform sampler2D paint : filter_linear, repeat_disable;
-uniform sampler2D woods : filter_linear, repeat_disable;
-uniform sampler2DArray colours : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray normals : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray arms : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform vec2 origin;
-uniform float cell;
-uniform vec2 count;
 // Share of the asphalt that cracked, 0 to 1.
 uniform float cracked;
-uniform float season;
 
-const int ASPHALT = 0, CRACKED = 1, CONCRETE = 2, SOIL = 3, GRASS = 4, DRY = 5, MUD = 6, GRAVEL = 7, SAND = 8, RUBBLE = 9, FOREST = 10, ROCK = 11;
 const float METRES[12] = { 3.1, 3.0, 3.0, 2.4, 2.0, 2.2, 2.6, 1.6, 2.4, 2.0, 3.0, 5.0 };
 const float BUMP[12] = { 0.7, 1.0, 0.7, 1.0, 0.9, 1.0, 1.1, 1.0, 1.0, 1.1, 1.0, 1.2 };
 
 varying vec3 at;
-
-vec2 map_uv(vec2 xz) {
-	return (vec2(xz.x - origin.x, -xz.y - origin.y) / cell + 0.5) / count;
-}
 
 void vertex() {
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -101,9 +87,9 @@ void fragment() {
 	steep = length(up.xz) / up.y;
 
 	vec2 p = at.xz;
-	float broad = fractal(p * 0.021), mid = fractal(p * 0.17 + 9.0), fine = value_noise(p * 2.3);
 	vec4 road = texture(paint, uv);
-	float wood = texture(woods, uv).r;
+	Lie lie = lie_at(p, texture(woods, uv).r);
+	float broad = lie.broad, mid = lie.mid, fine = lie.fine;
 	bool path = road.a > 0.15 && road.a < 0.5, clear = road.a > 0.85;
 	float edge = road.r + (value_noise(p * 6.0) - 0.5) * (clear ? 0.012 : 0.25);
 
@@ -112,17 +98,14 @@ void fragment() {
 	ivec2 base = ivec2(floor(g));
 	vec2 f = fract(g);
 	f = f * f * (3.0 - 2.0 * f);
-	float ragged = mid + (fine - 0.5) * 0.22, wide = broad * 0.6 + ragged * 0.4;
-	float withered = smoothstep(season + 0.10, season - 0.10, wide);
-	float cliff = smoothstep(-0.14, 0.14, steep - 0.72 - 0.3 * wide);
-	float woody = smoothstep(-0.09, 0.09, wood - 0.10 - 0.25 * ragged);
-	float broken = smoothstep(cracked + 0.05, cracked - 0.05, ragged);
+	float cliff = smoothstep(-0.14, 0.14, steep - lie.sheer);
+	float broken = smoothstep(cracked + 0.05, cracked - 0.05, lie.ragged);
 	float share[12];
 	for (int i = 0; i < 12; i++) share[i] = 0.0;
 	for (int i = 0; i < 4; i++) {
 		ivec2 t = clamp(base + ivec2(i & 1, i >> 1), ivec2(0), ivec2(count) - 1);
 		float weight = ((i & 1) == 0 ? 1.0 - f.x : f.x) * (i < 2 ? 1.0 - f.y : f.y);
-		spread(share, int(texelFetch(kinds, t, 0).r * 255.0 + 0.5), weight, edge, cliff, woody, withered, broken);
+		spread(share, int(texelFetch(kinds, t, 0).r * 255.0 + 0.5), weight, edge, cliff, lie.woody, lie.withered, broken);
 	}
 	// Where the map knows a road exactly it decides alone: asphalt, gutter, and a fringe where the verge creeps in.
 	float gutter = 0.0;
@@ -162,7 +145,7 @@ void fragment() {
 			float blur = max(length(vec2(qx.x, qy.x)), length(vec2(qx.y, qy.y))) * 0.5, sharp = smoothstep(0.30, 0.08, blur);
 			float rim = max(out_.x, out_.y);
 			float beam = smoothstep(-0.012 - blur, 0.012 + blur, rim - 0.41);
-			Look green = look(withered > 0.5 ? DRY : GRASS, q, qx, qy, away);
+			Look green = look(lie.withered > 0.5 ? DRY : GRASS, q, qx, qy, away);
 			// Each square lies in the shade of the beam above it.
 			green.colour *= mix(0.72, 0.45 + 0.55 * smoothstep(-0.41, -0.12, square.y) * smoothstep(0.42, 0.30, out_.x), sharp);
 			w = blend(green, w, mix(0.32, beam, sharp));

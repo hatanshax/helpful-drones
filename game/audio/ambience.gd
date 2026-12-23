@@ -96,7 +96,7 @@ func _survey(ear: Vector3) -> void:
 			var level := _world.water.level(ear + d)
 			if level == -INF:
 				continue
-			var v := _world.water.flow(ear + d)
+			var v := _world.water.current(ear + d).length()
 			var h := ear.y - level
 			# Every ring stands for as much more water as it is farther away.
 			var near := ring * ring / (ring * ring + h * h) / (1.0 + ring * 0.012)

@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://dy0lfto4mc374"
+path="res://.godot/imported/wake.glsl-e3f290246f9a4a1d96e2bebb4fb1432b.res"
+
+[deps]
+
+source_file="res://world/water/wake.glsl"
+dest_files=["res://.godot/imported/wake.glsl-e3f290246f9a4a1d96e2bebb4fb1432b.res"]
+
+[params]
+

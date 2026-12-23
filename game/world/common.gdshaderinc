@@ -1,5 +1,8 @@
 // Shared by every surface: noise, weather, and the thermal camera.
 
+#ifndef COMMON
+#define COMMON
+
 global uniform float wetness;
 
 // Cameras that see heat carry this cull-mask bit.
@@ -43,3 +46,5 @@ void soak(inout vec3 albedo, inout float roughness, float share, float porous) {
 	albedo *= mix(1.0, mix(0.85, 0.52, porous), share);
 	roughness = mix(roughness, min(roughness, mix(0.22, 0.68, porous * porous)), share * 0.85);
 }
+
+#endif

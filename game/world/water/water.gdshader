@@ -18,6 +18,10 @@ uniform float cell;
 uniform vec2 count;
 uniform vec4 ground_grid; // origin and size in metres of the bed map
 uniform float rain;
+// What hulls and rotors do to the water: height and foam, in a window with this corner and one over its width.
+uniform sampler2D wake : filter_linear, repeat_disable;
+uniform vec3 wake_window;
+uniform vec4 washes[4]; // rotors over water: where, how hard they blow on it, and how wide
 
 varying vec3 at;
 varying vec2 flow;
@@ -51,6 +55,14 @@ float bed_at(vec2 xz) {
 	return textureLod(bed, (vec2(xz.x, -xz.y) - ground_grid.xy) / ground_grid.zw, 0.0).r;
 }
 
+vec2 wake_at(vec2 xz) {
+	return textureLod(wake, (xz - wake_window.xy) * wake_window.z, 0.0).ab;
+}
+
+bool has_wake(vec2 xz) {
+	return wake_window.z > 0.0 && all(lessThan(abs((xz - wake_window.xy) * wake_window.z - 0.5), vec2(0.5)));
+}
+
 void vertex() {
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec4 s = water(w.xz);
@@ -59,6 +71,7 @@ void vertex() {
 	swell = clamp((level - bed_at(w.xz)) / 0.8, 0.0, 1.0);
 	float h = 0.0;
 	for (int i = 0; i < 8; i++) h += waves[i].w * sin(dot(waves[i].xy, w.xz) - waves[i].z * clock + phases[i]);
+	if (has_wake(w.xz)) h += wake_at(w.xz).x;
 	filled = s.w;
 	VERTEX.y = level + h * swell * filled - UV.x;
 	at = vec3(w.x, VERTEX.y, w.z);
@@ -107,6 +120,23 @@ vec2 rings(vec2 p, float time) {
 	return sum;
 }
 
+// What rotors do to the water below them: short waves, close together, that run outwards.
+vec2 beaten(vec2 p, float time) {
+	vec2 sum = vec2(0.0);
+	for (int i = 0; i < 4; i++) {
+		vec2 to = p - washes[i].xy;
+		float r = length(to), wide = washes[i].w, near = washes[i].z * smoothstep(wide * 6.0, wide * 0.8, r);
+		if (near < 0.01) continue;
+		vec2 way = to / max(r, 0.1);
+		float beat = time * 1.4, a = fract(beat), b = fract(beat + 0.5);
+		vec2 out_ = way * (0.8 + 1.4 * near) / 1.4;
+		sum += mix(ripple((p - out_ * a) / 0.9), ripple((p - out_ * b) / 0.9 + 0.41), abs(a * 2.0 - 1.0)) * near * 0.85;
+		float bent = value_noise(p * 1.3 + washes[i].xy) * 5.0 + value_noise(p * 3.1 - time * 0.7) * 2.0;
+		sum += way * near * smoothstep(wide * 0.3, wide, r) * (0.13 * sin(r * 17.0 - time * 20.0 + bent) + 0.09 * sin(r * 27.0 - time * 27.0 - bent * 1.3));
+	}
+	return sum;
+}
+
 void fragment() {
 	if (filled < 0.5) discard;
 	float ground = bed_at(at.xz);
@@ -128,6 +158,14 @@ void fragment() {
 	slope += (mix(na, nb, turn_) * 0.6 + mix(ma, mb, turn_)) * vec2(-1.0, 1.0) * rough_water * smoothstep(0.0, 0.12, deep + 0.03);
 	if (rain > 0.0 && d < 80.0) slope += rings(at.xz, clock) * rain * exp(-d * 0.05);
 	slope *= liveliness(at.xz, d);
+	float churned = 0.0;
+	if (has_wake(at.xz)) {
+		const vec2 e = vec2(0.2, 0.0);
+		// Drawn steeper than it is: the shortest of its waves, which catch the eye most, are finer than the window can hold.
+		slope += 1.6 * vec2(wake_at(at.xz + e.xy).x - wake_at(at.xz - e.xy).x, wake_at(at.xz + e.yx).x - wake_at(at.xz - e.yx).x) / (2.0 * e.x) * (1.0 - smoothstep(60.0, 160.0, d) * 0.7);
+		churned = wake_at(at.xz).y;
+	}
+	if (d < 120.0) slope += beaten(at.xz, clock) * (1.0 - smoothstep(30.0, 120.0, d));
 	vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
 	vec3 nv = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	vec3 look = normalize(-VERTEX);
@@ -172,6 +210,7 @@ void fragment() {
 	float shear = length(vec4(textureLod(stream, g + vec2(e.x, 0.0), 0.0).ba - here, textureLod(stream, g + vec2(0.0, e.y), 0.0).ba - here));
 	float froth = smoothstep(1.3, 3.6, speed) * 0.55 + smoothstep(0.35, 1.6, shear) * 0.65 * smoothstep(0.2, 0.9, speed);
 	froth += smoothstep(0.10, 0.0, deep) * 0.16 * muddy + smoothstep(0.35, 0.0, path) * 0.15 * smoothstep(0.5, 1.6, speed);
+	froth = max(froth, min(churned, 1.1));
 	float white = 0.0;
 	if (froth > 0.02) {
 		float lace = mix(texture(foam, pa / 5.5).r, texture(foam, pb / 5.5).r, turn_) * 0.7 + mix(texture(foam, pa / 1.7).r, texture(foam, pb / 1.7).r, turn_) * 0.5;

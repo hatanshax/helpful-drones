@@ -74,11 +74,22 @@ func level(p: Vector3) -> float:
 	return _data.decode_half(i + 2) if _data.decode_half(i) > 0.02 else -INF
 
 
-## How fast it runs there, m/s.
-func flow(p: Vector3) -> float:
-	var x := int((p.x - _grid.get("origin", Vector2.ZERO).x) / _grid.get("cell", 1.0))
-	var y := int((-p.z - _grid.get("origin", Vector2.ZERO).y) / _grid.get("cell", 1.0))
-	if _data.is_empty() or x < 0 or y < 0 or x >= _grid.nx or y >= _grid.ny:
-		return 0.0
+## How it runs there, east and north, m/s.
+func current(p: Vector3) -> Vector2:
+	if _data.is_empty():
+		return Vector2.ZERO
+	var x := int((p.x - _grid.origin.x) / _grid.cell)
+	var y := int((-p.z - _grid.origin.y) / _grid.cell)
+	if x < 0 or y < 0 or x >= _grid.nx or y >= _grid.ny:
+		return Vector2.ZERO
 	var i := (y * int(_grid.nx) + x) * 8
-	return Vector2(_data.decode_half(i + 4), _data.decode_half(i + 6)).length()
+	return Vector2(_data.decode_half(i + 4), _data.decode_half(i + 6))
+
+
+## Takes on the waves and the foam of whatever moves in it.
+func draw(wake: Wake) -> void:
+	if _grid.is_empty():
+		return
+	_material.set_shader_parameter("wake", wake.picture)
+	_material.set_shader_parameter("wake_window", wake.window())
+	_material.set_shader_parameter("washes", wake.washes)

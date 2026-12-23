@@ -4,7 +4,7 @@
 use hd_sim::env::smoke::Vent;
 use hd_sim::ops::{CLIMB, seat_of};
 use hd_sim::people::Work;
-use hd_sim::physics::{Pose, Vec3};
+use hd_sim::physics::{G, Pose, Vec3};
 use hd_sim::scenario::Posture;
 use hd_sim::{Craft, Item, Sim};
 use std::f64::consts::{PI, TAU};
@@ -26,8 +26,9 @@ pub struct Machine {
     pub lamp: bool,
     pub thermal: bool,
     pub broken: bool,
-    /// Metres above whatever is below, and downward push of the rotors in newtons.
+    /// Metres above whatever is below.
     pub height: f64,
+    /// How hard it bears on the air or the water that carries it, N.
     pub push: f64,
     /// Where the winch line ends.
     pub hook: Option<Vec3>,
@@ -253,7 +254,10 @@ fn machine(s: &Sim, k: usize) -> Machine {
             m.flippers = c.lifts(&s.world);
             m.belts = c.belts;
         }
-        Craft::Sea(c) => m.jets = c.jets,
+        Craft::Sea(c) => {
+            m.jets = c.jets;
+            m.push = s.world.body(u.body()).mass() * G;
+        }
     }
     m
 }

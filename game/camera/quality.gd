@@ -4,15 +4,15 @@ class_name Quality extends RefCounted
 const LEVELS := {
 	low = {
 		size = 0.75, edges = Viewport.MSAA_DISABLED, smooth = Viewport.SCREEN_SPACE_AA_FXAA, shadow = 2048, filter = RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW,
-		bounce = false, near_light = false, detail = 2.0,
+		bounce = false, near_light = false, detail = 2.0, turf = 0.0,
 	},
 	medium = {
 		size = 1.0, edges = Viewport.MSAA_2X, smooth = Viewport.SCREEN_SPACE_AA_FXAA, shadow = 3072, filter = RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM,
-		bounce = true, near_light = false, detail = 1.5,
+		bounce = true, near_light = false, detail = 1.5, turf = 0.7,
 	},
 	high = {
 		size = 1.0, edges = Viewport.MSAA_4X, smooth = Viewport.SCREEN_SPACE_AA_SMAA, shadow = 4096, filter = RenderingServer.SHADOW_QUALITY_SOFT_ULTRA,
-		bounce = true, near_light = true, detail = 1.0,
+		bounce = true, near_light = true, detail = 1.0, turf = 1.0,
 	},
 }
 
@@ -38,3 +38,7 @@ static func set_light(level: String, e: Environment) -> void:
 	var q: Dictionary = LEVELS[level]
 	e.sdfgi_enabled = q.bounce
 	e.ssil_enabled = q.near_light
+
+
+static func set_ground(level: String, turf: Turf) -> void:
+	turf.spread(LEVELS[level].turf)

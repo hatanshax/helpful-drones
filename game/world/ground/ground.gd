@@ -5,6 +5,7 @@ const PIECE := 40
 const LEVELS := [[1, 0.0, 110.0], [2, 110.0, 260.0], [5, 260.0, 0.0]]
 const TERRAIN := preload("terrain.gdshader")
 const MARKS := preload("marks.gdshader")
+const LOOKS := "res://assets/surfaces/ground_"
 
 var heights: ImageTexture
 var kinds: ImageTexture
@@ -12,6 +13,8 @@ var kinds: ImageTexture
 var paint: ImageTexture
 var woods: ImageTexture
 var grid: Dictionary
+
+var _season := 0.5
 
 
 func build(scenery: Dictionary) -> void:
@@ -23,19 +26,26 @@ func build(scenery: Dictionary) -> void:
 	var scenario: Dictionary = scenery.scenario
 	var m := ShaderMaterial.new()
 	m.shader = TERRAIN
+	_season = clampf(remap(scenario.weather.celsius, 18.0, 4.0, 0.3, 0.62), 0.25, 0.65)
+	tell(m)
+	m.set_shader_parameter("normals", load(LOOKS + "normal.jpg"))
+	m.set_shader_parameter("arms", load(LOOKS + "arm.webp"))
+	m.set_shader_parameter("cracked", 0.42 if scenario.ground != null else 0.12)
+	_pieces(m)
+	_marks(scenery.marks)
+
+
+## Gives a material what `ground.gdshaderinc` asks for.
+func tell(m: ShaderMaterial) -> void:
 	m.set_shader_parameter("heights", heights)
 	m.set_shader_parameter("kinds", kinds)
 	m.set_shader_parameter("paint", paint)
 	m.set_shader_parameter("woods", woods)
-	for map: Array in [["colours", "colour.webp"], ["normals", "normal.jpg"], ["arms", "arm.webp"]]:
-		m.set_shader_parameter(map[0], load("res://assets/surfaces/ground_" + map[1]))
+	m.set_shader_parameter("colours", load(LOOKS + "colour.webp"))
 	m.set_shader_parameter("origin", grid.origin)
 	m.set_shader_parameter("cell", grid.cell)
 	m.set_shader_parameter("count", Vector2(grid.nx, grid.ny))
-	m.set_shader_parameter("cracked", 0.42 if scenario.ground != null else 0.12)
-	m.set_shader_parameter("season", clampf(remap(scenario.weather.celsius, 18.0, 4.0, 0.3, 0.62), 0.25, 0.65))
-	_pieces(m)
-	_marks(scenery.marks)
+	m.set_shader_parameter("season", _season)
 
 
 func _texture(nx: int, ny: int, format: Image.Format, data: PackedByteArray) -> ImageTexture:

@@ -71,7 +71,7 @@ func _apply() -> void:
 	window.content_scale_factor = settings.read("scale")
 	Quality.set_views(settings.read("graphics"), window, rig.picture)
 	if world.sky:
-		rig.adopt(world.sky.environment, settings.read("graphics"))
+		_dress()
 	if not (OS.is_debug_build() and Shoot.wanted()):
 		window.mode = Window.MODE_FULLSCREEN if settings.read("fullscreen") else Window.MODE_MAXIMIZED
 
@@ -81,8 +81,14 @@ func _open(scenery: Dictionary) -> void:
 	deck.reset(scenery.units, Lesson.is_flown(scenery.scenario))
 	var stand := Enu.point(scenery.scenario.base)
 	rig.stand = stand + Vector3.UP * world.ground.height(stand)
-	rig.adopt(world.sky.environment, settings.read("graphics"))
+	_dress()
 	sound.open(scenery)
+
+
+## Gives the place as much light and grass as the settings allow.
+func _dress() -> void:
+	rig.adopt(world.sky.environment, settings.read("graphics"))
+	Quality.set_ground(settings.read("graphics"), world.turf)
 
 
 func _draw(frame: Dictionary, span: float) -> void:
