@@ -55,8 +55,25 @@ func open(scenery: Dictionary) -> void:
 	if "water" in scenery:
 		var w: Dictionary = scenery.water
 		_material.set_shader_parameter("pool", Vector4(w.origin.x, w.origin.y, w.nx * w.cell, w.ny * w.cell))
-	centre = Enu.flat(scenery.scenario.base)
-	reach = 210.0 if large else 95.0
+	_frame()
+
+
+## Begins with everything the mission is about in the picture, or, when small, as close as that allows.
+func _frame() -> void:
+	var s: Dictionary = _scenery.scenario
+	var places: Array = [s.base] + s.landings + s.units.map(func(u: Dictionary) -> Array: return u.at)
+	for sector: Dictionary in s.sectors:
+		places.append_array(sector.outline)
+	var points := PackedVector2Array(places.map(Enu.flat))
+	for part: Array in _scenery.course:
+		for leg: PackedVector3Array in part:
+			for p in leg:
+				points.append(Enu.flat(Enu.back(p)))
+	var box := _bounds(points)
+	reach = clampf(maxf(box.size.y, box.size.x * size.y / maxf(size.x, 1.0)) * 0.6, 60.0, 300.0)
+	centre = box.get_center()
+	if not large:
+		reach = clampf(reach * 0.6, 40.0, 95.0)
 
 
 func picture(pictures: Dictionary) -> void:
