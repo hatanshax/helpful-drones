@@ -4,6 +4,8 @@
 
 pub mod env;
 pub mod rng;
+pub mod sense;
+pub mod site;
 pub mod surface;
 pub mod vehicle;
 
@@ -19,6 +21,8 @@ pub mod layer {
     /// Stops rays (sight, wind) but not vehicles.
     pub const FOLIAGE: u32 = 1 << 3;
     pub const PERSON: u32 = 1 << 4;
+    /// Too thin for proximity sensors, solid enough to bring an aircraft down.
+    pub const WIRE: u32 = 1 << 5;
     pub const SOLID: u32 = SCENERY | DEBRIS;
 }
 

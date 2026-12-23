@@ -1,7 +1,15 @@
 //! The physical surroundings, none of which knows about vehicles or missions.
 
 pub mod air;
+pub mod fire;
+pub mod quake;
+pub mod radio;
+pub mod smoke;
+pub mod sound;
 pub mod water;
 
 pub use air::{Air, Plume, Weather};
+pub use fire::Fires;
+pub use quake::Quake;
+pub use smoke::Smoke;
 pub use water::Water;
