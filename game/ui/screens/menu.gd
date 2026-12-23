@@ -93,7 +93,9 @@ func _unfold(i: int) -> void:
 		return
 	var m: Dictionary = _missions[i]
 	for j in _list.get_child_count():
-		(_list.get_child(j) as MissionButton).open = j == i
+		var b := _list.get_child(j) as MissionButton
+		b.open = j == i
+		b.focus_neighbor_bottom = NodePath()
 	_list.add_child(_details)
 	_list.move_child(_details, i + 1)
 	var indent := MarginContainer.new()
@@ -102,15 +104,11 @@ func _unfold(i: int) -> void:
 	_details.add_child(indent)
 	var inner := Look.column(16)
 	indent.add_child(inner)
-	var brief := Look.label("\n".join(m.brief.map(func(t: Dictionary) -> String: return Words.pick(t))), 18, Color(Ui.TEXT, 0.88))
-	brief.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	brief.custom_minimum_size.x = WIDE - 64
+	var text := "\n".join(m.brief.map(func(t: Dictionary) -> String: return Words.pick(t)))
+	var brief := Look.label("\n".join(Ui.wrap(text, 18, WIDE - 64)), 18, Color(Ui.TEXT, 0.88))
 	brief.add_theme_constant_override("line_spacing", 7)
 	inner.add_child(brief)
 	inner.add_child(Conditions.new(m))
-	if m.exam != null and m.exam.parts.size() > 1:
-		var names: Array = [Words.say("whole")] + m.exam.parts.map(func(p: Dictionary) -> String: return Words.pick(p.title))
-		inner.add_child(Look.choice(names, _part, func(k: int) -> void: _part = k))
 	var row := Look.row(10)
 	var start := Look.button(Words.say("start" if m.exam == null else "begin"), "play", true)
 	start.pressed.connect(_start.bind(false))
@@ -118,7 +116,16 @@ func _unfold(i: int) -> void:
 	var watch := Look.button(Words.say("watch"), "cap")
 	watch.pressed.connect(_start.bind(true))
 	row.add_child(watch)
+	var below: Control = start
+	if m.exam != null and m.exam.parts.size() > 1:
+		var names: Array = [Words.say("whole")] + m.exam.parts.map(func(p: Dictionary) -> String: return Words.pick(p.title))
+		var parts := Look.choice(names, _part, func(k: int) -> void: _part = k)
+		inner.add_child(parts)
+		below = parts.get_child(0)
 	inner.add_child(row)
+	# Down from the name leads to the button most wanted, not to the one that happens to lie straight below.
+	var head: Control = _list.get_child(i)
+	head.focus_neighbor_bottom = head.get_path_to(below)
 
 
 func back() -> void:

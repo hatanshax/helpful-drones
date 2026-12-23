@@ -167,6 +167,7 @@ const TABLE := {
 	silence = ["静音中", "Silence on site"],
 	call = ["通報", "Call"],
 	# Losses in the debriefing.
+	loss_missed = ["見つけられなかった人", "People not found"],
 	loss_crew_hurt = ["救助隊員の負傷", "Crew member hurt"],
 	loss_harmed = ["機体の喪失", "Vehicle lost"],
 	loss_conflict = ["有人ヘリへの異常接近", "Conflict with the helicopter"],

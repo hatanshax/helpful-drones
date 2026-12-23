@@ -100,6 +100,10 @@ func free_way(from: Vector3, to: Vector3) -> float:
 	return _simulation.free_way(from, to)
 
 
+func free_ways(from: PackedVector3Array, to: PackedVector3Array) -> PackedFloat64Array:
+	return _simulation.free_ways(from, to)
+
+
 ## What a line of sight meets first: `at` and whether it is `water`; empty if nothing.
 func pick(from: Vector3, to: Vector3) -> Dictionary:
 	return _simulation.pick(from, to)

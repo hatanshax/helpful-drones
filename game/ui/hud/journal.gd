@@ -17,10 +17,19 @@ const ICONS := {
 }
 
 var _lines: Array[Dictionary] = []
+## Darkens the corner, so that clock and news can be read against any sky.
+var _shade := GradientTexture2D.new()
+var _depth := 0.0
 
 
 func _init(desk_: Desk) -> void:
 	super(desk_)
+	var fade := Gradient.new()
+	fade.offsets = [0.0, 0.45, 1.0]
+	fade.colors = [Color(Ui.INK, 0.62), Color(Ui.INK, 0.36), Color(Ui.INK, 0.0)]
+	_shade.gradient = fade
+	_shade.fill = GradientTexture2D.FILL_RADIAL
+	_shade.fill_to = Vector2(1.0, 0.0)
 	desk.session.happened.connect(_hear)
 	desk.session.opening.connect(func(_s: String) -> void: _lines.clear())
 
@@ -46,6 +55,8 @@ func _draw() -> void:
 	var now := tick()
 	while _lines and now - _lines[0].born > KEEP:
 		_lines.pop_front()
+	_depth = lerpf(_depth, _lines.size() * STEP, 1.0 - exp(-get_process_delta_time() * 4.0))
+	draw_texture_rect(_shade, Rect2(-position, Vector2(560, 210 + _depth * 1.5)), false)
 	var y := 0.0
 	for i in range(_lines.size() - 1, -1, -1):
 		var l := _lines[i]

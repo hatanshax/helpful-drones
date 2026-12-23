@@ -27,6 +27,8 @@ var _until := 0.0
 var _choice := 0.0
 var _demonstration := false
 var _playing := false
+## A preview is on its way.
+var _ahead := false
 
 
 func _init(desk: Desk, hud: Control, director: Director) -> void:
@@ -93,6 +95,7 @@ func _again() -> void:
 
 func _leave() -> void:
 	_playing = false
+	_ahead = false
 	_until = 0.0
 	_choice = 0.0
 	_hud.hide()
@@ -103,7 +106,6 @@ func _leave() -> void:
 
 
 func _opened(_scenery: Dictionary) -> void:
-	_director.cut()
 	if _playing:
 		_director.active = false
 		_desk.rig.free = false
@@ -114,6 +116,7 @@ func _opened(_scenery: Dictionary) -> void:
 		veil.lift()
 	else:
 		# To where something is going on.
+		_ahead = true
 		_desk.session.skip(PREVIEW, false)
 
 
@@ -123,7 +126,9 @@ func _process(delta: float) -> void:
 		_choice -= delta
 		if _choice <= 0.0:
 			_preview()
-	if menu.visible and board and board.time > PREVIEW - 1.0 and _desk.session.scenario == menu.chosen() and _choice <= 0.0:
+	if _ahead and menu.visible and board and board.time > PREVIEW - 1.0 and _desk.session.scenario == menu.chosen() and _choice <= 0.0:
+		_ahead = false
+		_director.cut()
 		veil.lift()
 	if _playing and board and board.over:
 		_until += delta

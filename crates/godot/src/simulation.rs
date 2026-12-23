@@ -11,7 +11,7 @@ use hd_link::frame::{Act, Figure, Frame, Machine};
 use hd_link::{Host, Line, Operator, Source, State};
 use hd_sim::exam::Trial;
 use hd_sim::order::Order;
-use hd_sim::physics::Terrain;
+use hd_sim::physics::{Terrain, Vec3};
 use hd_sim::view::Board;
 use hd_sim::{Scenario, Sim, layer};
 use std::path::PathBuf;
@@ -268,6 +268,21 @@ impl Simulation {
         let far = way.length().max(1e-6);
         self.boom = Some(host.with(move |s| s.world.ray(a, way / far, far, layer::SOLID, None).map_or(1.0, |h| (h.distance / far).clamp(0.0, 1.0))));
         self.free
+    }
+
+    /// The same for many ways at once, leaves in the way as well. It waits for the answer: for choosing a place to stand.
+    #[func]
+    fn free_ways(&self, from: PackedVector3Array, to: PackedVector3Array) -> PackedFloat64Array {
+        let Some(host) = &self.host else { return PackedFloat64Array::new() };
+        let ways: Vec<_> = from.as_slice().iter().zip(to.as_slice()).map(|(a, b)| (place(*a), place(*b) - place(*a))).collect();
+        let answer = host.with(move |s| {
+            let free = |(a, way): (Vec3, Vec3)| {
+                let far = way.length().max(1e-6);
+                s.world.ray(a, way / far, far, layer::SOLID | layer::FOLIAGE, None).map_or(1.0, |h| (h.distance / far).clamp(0.0, 1.0))
+            };
+            ways.into_iter().map(free).collect::<Vec<f64>>()
+        });
+        answer.recv_timeout(PROMPT).unwrap_or_default().into()
     }
 
     /// What a line of sight meets first: `at`, and whether it is `water`. Empty if it meets nothing.

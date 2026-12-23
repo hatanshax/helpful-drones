@@ -20,6 +20,8 @@ const RADIUS := 8
 static var plain := _font("B612-Regular", "BIZUDPGothic-Regular")
 static var bold := _font("B612-Bold", "BIZUDPGothic-Bold")
 static var _boxes := {}
+## Up to where a line may be broken without harm to the reader.
+static var _phrase := RegEx.create_from_string("[^ 、。！？…」）]+[ 、。！？…」）]*|[ 、。！？…」）]+")
 
 
 static func _font(latin: String, japanese: String) -> Font:
@@ -58,16 +60,27 @@ static func fit(text: String, size: int, width: float, font := plain) -> String:
 	return text + "…"
 
 
-## Breaks text into lines, between words or, in Japanese, between characters.
+## Breaks text into lines: between words, in Japanese behind punctuation, and anywhere in a phrase longer than a line.
 static func wrap(text: String, size: int, width: float, font := plain) -> PackedStringArray:
 	var out := PackedStringArray()
 	for paragraph in text.split("\n"):
-		var p := TextParagraph.new()
-		p.width = width
-		p.add_string(paragraph, font, size)
-		for i in p.get_line_count():
-			var r := p.get_line_range(i)
-			out.append(paragraph.substr(r.x, r.y - r.x).strip_edges())
+		var line := ""
+		for found in _phrase.search_all(paragraph):
+			var phrase := found.get_string()
+			if line and wide(line + phrase.strip_edges(), size, font) > width:
+				out.append(line.strip_edges())
+				line = ""
+			line += phrase
+			if wide(line.strip_edges(), size, font) > width:
+				var p := TextParagraph.new()
+				p.width = width
+				p.add_string(line, font, size)
+				var last := p.get_line_count() - 1
+				for i in last:
+					var r := p.get_line_range(i)
+					out.append(line.substr(r.x, r.y - r.x).strip_edges())
+				line = line.substr(p.get_line_range(last).x)
+		out.append(line.strip_edges())
 	return out
 
 

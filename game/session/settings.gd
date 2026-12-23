@@ -53,7 +53,7 @@ func is_japanese() -> bool:
 ## Keeps the better result; true if this one is.
 func record(scenario: String, total: float) -> bool:
 	var best: Dictionary = read("best").duplicate()
-	if total <= best.get(scenario, -1.0):
+	if total <= best.get(scenario, 0.0):
 		return false
 	best[scenario] = total
 	write("best", best)

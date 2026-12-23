@@ -250,7 +250,6 @@ fn losses(log: &Log) -> Vec<Loss> {
             None => out.push(Loss { what, count: 1, points }),
         }
     }
-    out.sort_by(|a, b| b.points.total_cmp(&a.points));
     out
 }
 
@@ -296,7 +295,14 @@ pub fn score(log: &Log, people: &[Fate], coverage: &[f64], perils: Perils) -> Sc
     let seen = coverage.iter().sum::<f64>() / coverage.len().max(1) as f64;
     let information = (8.0 * seen + 8.0 * (good / n).min(1.0) + 4.0 * (sorted / n).min(1.0) - 2.0 * wrong).clamp(0.0, 20.0);
 
-    let losses = losses(log);
+    // Whoever stays in the tent harms nobody either: safety and procedure count as far as there was work done.
+    let missed = people.iter().filter(|p| p.stage < Stage::Located).count();
+    let done = 1.0 - missed as f64 / n;
+    let mut losses = losses(log);
+    if missed > 0 {
+        losses.push(Loss { what: "missed", count: missed, points: 25.0 * (1.0 - done) });
+    }
+    losses.sort_by(|a, b| b.points.total_cmp(&a.points));
     let safety = (25.0 - losses.iter().map(|l| l.points).sum::<f64>()).max(0.0);
 
     let flights = log.count(|f| matches!(f, Fact::TookOff { .. }));
@@ -307,6 +313,24 @@ pub fn score(log: &Log, people: &[Fate], coverage: &[f64], perils: Perils) -> Sc
     let talked = people.iter().filter(|p| p.stage >= Stage::Contacted).count();
     let sniffed = !perils.leaks || log.count(|f| matches!(f, Fact::Gas { .. })) > 0;
     let sized = !perils.blaze || log.count(|f| matches!(f, Fact::SizedUp { .. })) > 0;
-    let procedure = 5.0 * ratio(careful, flights) + if quiet { 3.0 } else { 0.0 } + 4.0 * talked as f64 / n + if sniffed && sized { 3.0 } else { 0.0 };
+    let kept = 5.0 * ratio(careful, flights) + if quiet { 3.0 } else { 0.0 } + if sniffed && sized { 3.0 } else { 0.0 };
+    let procedure = kept * done + 4.0 * talked as f64 / n;
     Score { lives, information, safety, procedure, total: lives + information + safety + procedure, losses }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fate(stage: Stage) -> Fate {
+        Fate { id: "somebody".into(), stage, vitality: 1.0, start: 1.0, knocks: false }
+    }
+
+    #[test]
+    fn staying_in_the_tent_earns_nothing() {
+        let idle = score(&Log::default(), &[fate(Stage::Unknown), fate(Stage::Unknown)], &[0.0], Perils::default());
+        assert_eq!((idle.total, idle.losses[0].what), (0.0, "missed"));
+        let half = score(&Log::default(), &[fate(Stage::Safe), fate(Stage::Unknown)], &[1.0], Perils::default());
+        assert_eq!((half.lives, half.safety), (20.0, 12.5));
+    }
 }
