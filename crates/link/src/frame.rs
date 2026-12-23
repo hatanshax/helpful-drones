@@ -2,7 +2,7 @@
 //! which only knows what the vehicles report.
 
 use hd_sim::ops::{CLIMB, seat_of};
-use hd_sim::people::{Stage, Work};
+use hd_sim::people::Work;
 use hd_sim::physics::{Pose, Vec3};
 use hd_sim::scenario::Posture;
 use hd_sim::{Craft, Item, Sim};
@@ -30,6 +30,8 @@ pub struct Machine {
     pub push: f64,
     /// Where the winch line ends.
     pub hook: Option<Vec3>,
+    /// Carries something to let down.
+    pub laden: bool,
 }
 
 /// A pose that has a neutral value, for building frames up.
@@ -55,7 +57,8 @@ pub struct Figure {
     /// The boat they sit in, and the crew whose stretcher they lie on.
     pub aboard: Option<usize>,
     pub carried: Option<usize>,
-    pub safe: bool,
+    /// Taken away by the helicopter.
+    pub flown: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,8 +105,9 @@ pub struct Frame {
     pub crews: Vec<Walker>,
     pub parcels: Vec<Parcel>,
     pub flames: Vec<Flame>,
-    /// Crewed helicopter.
+    /// The winch of the crewed helicopter, and its hook while the rope is out.
     pub visitor: Option<Vec3>,
+    pub hook: Option<Vec3>,
     /// Points along the hose stream.
     pub stream: Vec<Vec3>,
     /// Acceleration of the ground, m/s2.
@@ -148,6 +152,7 @@ impl Frame {
             parcels: s.drops.iter().map(|d| Parcel { item: d.item, pose: s.world.body(d.body).frame(), taken: d.taken }).collect(),
             flames: s.fires.fuels.iter().filter(|f| f.power > 1.0).map(|f| Flame { at: f.at, radius: f.radius, power: f.power }).collect(),
             visitor: s.visitor.as_ref().and_then(|v| v.at(s.time)),
+            hook: s.visitor.as_ref().and_then(|v| v.hook(s.time)),
             stream: s.jet.clone(),
             shake: s.quake.as_ref().map_or(Vec3::ZERO, |(q, start)| q.at(s.time - start)),
             wind: s.air.way().extend(0.0) * s.air.mean(10.0),
@@ -185,7 +190,8 @@ impl Frame {
         for (o, a) in out.parcels.iter_mut().zip(&self.parcels) {
             o.pose = between(&a.pose, &o.pose, t);
         }
-        out.visitor = self.visitor.zip(next.visitor).map(|(a, b)| a.lerp(b, t)).or(next.visitor);
+        let mix = |a: Option<Vec3>, b: Option<Vec3>| a.zip(b).map(|(a, b)| a.lerp(b, t)).or(b);
+        (out.visitor, out.hook) = (mix(self.visitor, next.visitor), mix(self.hook, next.hook));
         out
     }
 }
@@ -211,6 +217,7 @@ fn machine(s: &Sim, k: usize) -> Machine {
         broken: u.harm.is_some(),
         height: u.around.height,
         hook: u.winch.map(|w| s.world.body(s.drops[w.drop].body).frame().p),
+        laden: !u.cargo.is_empty(),
         ..Default::default()
     };
     match &u.craft {
@@ -247,6 +254,6 @@ fn figure(s: &Sim, i: usize) -> Figure {
         climb: (p.climb / CLIMB).min(1.0),
         aboard: p.aboard,
         carried: p.crew.filter(|c| matches!(s.crews[*c].work, Work::Carrying { .. })),
-        safe: p.stage == Stage::Safe,
+        flown: p.flown,
     }
 }

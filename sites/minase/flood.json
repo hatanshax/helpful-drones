@@ -73,5 +73,16 @@
     { "kind": "note", "at": 120, "place": [-80, 95], "text": { "ja": "水防団の松井さんが戻らない。最後は橋の北の堤防で作業。", "en": "Mr Matsui of the flood corps has not come back. Last seen on the levee north of the bridge." } },
     { "kind": "helicopter", "at": 720, "warning": 60, "seconds": 120, "line": [[310, 200, 150], [310, -300, 160]], "lift": ["sayuri"] }
   ],
-  "props": []
+  "props": [
+    {"kind": "tent", "at": [-49.5, 36.9], "yaw": 0},
+    {"kind": "desk", "at": [-49.0, 36.9], "yaw": 0},
+    {"kind": "chair", "at": [-49.9, 36.3], "yaw": 0},
+    {"kind": "chair", "at": [-49.9, 37.6], "yaw": 8},
+    {"kind": "flood_light", "at": [-45.6, 39.0], "yaw": -20},
+    {"kind": "generator", "at": [-53.4, 38.4], "yaw": 0},
+    {"kind": "crate", "at": [-46.6, 34.6], "yaw": 5},
+    {"kind": "ambulance", "at": [-58.5, 37.2], "yaw": 0},
+    {"kind": "road_cone", "at": [-28.0, 32.8], "yaw": 10},
+    {"kind": "road_cone", "at": [-28.0, 38.6], "yaw": 50}
+  ]
 }

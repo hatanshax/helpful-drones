@@ -61,6 +61,10 @@ pub struct Visitor {
 
 /// Share of the visit at which the helicopter arrives above people and leaves them again.
 const HOIST: [f64; 2] = [0.35, 0.75];
+/// In between, its winch lets a rescuer down, waits, and has both of them up.
+const WINCH: [f64; 4] = [0.38, 0.50, 0.60, 0.73];
+/// How high it stays, m.
+const HOVER: f64 = 28.0;
 
 impl Visitor {
     pub fn at(&self, time: f64) -> Option<Vec3> {
@@ -72,7 +76,7 @@ impl Visitor {
         Some(match self.over {
             None => self.line[0].lerp(self.line[1], t),
             Some(p) => {
-                let spot = p + Vec3::Z * 28.0;
+                let spot = p + Vec3::Z * HOVER;
                 if t < HOIST[0] {
                     // Fast at first, gentle at the end.
                     self.line[0].lerp(spot, 1.0 - (1.0 - t / HOIST[0]).powi(2))
@@ -85,9 +89,22 @@ impl Visitor {
         })
     }
 
-    /// Whether people are on the hook by now.
-    pub fn hoisting(&self, time: f64) -> bool {
-        self.over.is_some() && time > self.start + self.seconds * (HOIST[1] - 0.02)
+    /// Where the hook hangs while the winch runs, at the height of a rescuer's chest.
+    pub fn hook(&self, time: f64) -> Option<Vec3> {
+        let t = (time - self.start) / self.seconds;
+        let [down, there, up, back] = WINCH;
+        let out = ((t - down) / (there - down)).min((back - t) / (back - up)).clamp(0.0, 1.0);
+        self.over.filter(|_| out > 0.0).map(|p| p + Vec3::Z * (HOVER + (1.35 - HOVER) * out))
+    }
+
+    /// Whether whoever it came for is on the hook.
+    pub fn lifting(&self, time: f64) -> bool {
+        self.over.is_some() && time > self.start + self.seconds * WINCH[2]
+    }
+
+    /// Whether they are on board.
+    pub fn hoisted(&self, time: f64) -> bool {
+        self.over.is_some() && time > self.start + self.seconds * WINCH[3]
     }
 }
 

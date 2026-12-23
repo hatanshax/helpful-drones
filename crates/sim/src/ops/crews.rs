@@ -18,17 +18,22 @@ const REACH: f64 = 4.5;
 const PACK: f64 = 25.0;
 /// Seconds to find and shut a gas valve.
 const VALVE: f64 = 20.0;
+/// Kept clear around a place where gas was noticed, m.
+pub const GAS: f64 = 14.0;
 
-/// How dangerous a place is known to be, from 0 to 1 (no entry).
-fn danger(s: &Sim, p: Vec2, masked: bool) -> f64 {
-    let marked = s.reports.iter().filter(|r| !r.gone && r.mark == Mark::Hazard).map(|r| (r.at.truncate() - p).length()).fold(f64::INFINITY, f64::min);
-    let hazard: f64 = if marked < 5.0 {
-        1.0
-    } else if marked < 8.0 {
-        0.5
-    } else {
-        0.0
-    };
+/// How dangerous a place is known to be, from 0 to 1 (no entry). A crew sent to deal with one report is prepared for that.
+fn danger(s: &Sim, p: Vec2, masked: bool, target: Option<usize>) -> f64 {
+    let hazard = s
+        .reports
+        .iter()
+        .filter(|r| !r.gone && r.mark == Mark::Hazard && Some(r.id) != target)
+        .map(|r| {
+            // Gas spreads well beyond where it was noticed.
+            let (shut, wary) = if r.gas { (GAS, GAS + 4.0) } else { (5.0, 8.0) };
+            let d = (r.at.truncate() - p).length();
+            if d < shut { 1.0 } else { ((wary - d) / (wary - shut)).clamp(0.0, 1.0) * 0.5 }
+        })
+        .fold(0.0, f64::max);
     let heat = s.smoke.as_ref().map_or(0.0, |m| {
         let gas = m.at(p.extend(s.site.now.height(p.x, p.y) + 1.2));
         let flux = s.fires.flux(p.extend(s.site.now.height(p.x, p.y) + 1.0));
@@ -40,8 +45,8 @@ fn danger(s: &Sim, p: Vec2, masked: bool) -> f64 {
 }
 
 /// A walk over known ground, or the ground to survey first.
-pub fn way(s: &Sim, from: Vec2, to: Vec2, reach: f64, masked: bool) -> Result<Vec<Vec2>, Option<Vec2>> {
-    s.twin.route(from, to, reach, s.water.as_ref(), |p| danger(s, p, masked))
+pub fn way(s: &Sim, from: Vec2, to: Vec2, reach: f64, masked: bool, target: Option<usize>) -> Result<Vec<Vec2>, Option<Vec2>> {
+    s.twin.route(from, to, reach, s.water.as_ref(), |p| danger(s, p, masked, target))
 }
 
 /// Finds out for one person after another whether a crew could get there by now, or which ground to survey first.
@@ -57,7 +62,7 @@ pub fn scout(s: &mut Sim, turn: usize) {
     if p.asked == known && !turn.is_multiple_of(24) {
         return;
     }
-    let found = way(s, s.scenario.base, to, REACH, s.crews.iter().any(|c| c.masked));
+    let found = way(s, s.scenario.base, to, REACH, s.crews.iter().any(|c| c.masked), None);
     let p = &mut s.people[i];
     p.asked = known;
     p.open = found.is_ok();
@@ -72,7 +77,7 @@ pub fn send(s: &mut Sim, k: usize, report: usize) -> Result<(), Refusal> {
     let (from, to, masked) = (c.at.truncate(), s.reports[report].at.truncate(), c.masked);
     // Shutting off a leak means going up to the marked hazard itself.
     let reach = if s.reports[report].mark == Mark::Hazard { 6.0 } else { REACH };
-    let path = way(s, from, to, reach, masked).map_err(|look| Refusal::NoRoute { look })?;
+    let path = way(s, from, to, reach, masked, Some(report)).map_err(|look| Refusal::NoRoute { look })?;
     s.crews[k].send(path, Work::Going { report });
     let crew = s.crews[k].id.clone();
     s.log.add(s.time, Some(from), Fact::Sent { crew, report });
@@ -92,7 +97,7 @@ pub fn withdraw(s: &mut Sim, k: usize) {
 /// Home by the shortest way known to be safe.
 fn back(s: &mut Sim, k: usize, work: Work) {
     let c = &s.crews[k];
-    let way = way(s, c.at.truncate(), c.post, 3.0, c.masked).ok();
+    let way = way(s, c.at.truncate(), c.post, 3.0, c.masked, None).ok();
     s.crews[k].turn_back(work, way);
 }
 
@@ -130,8 +135,8 @@ pub fn step(s: &mut Sim, dt: f64) {
                 let (at, yaw) = (c.at, c.yaw);
                 (s.people[person].at, s.people[person].yaw) = (at, yaw);
                 if there {
-                    s.crews[k].work = Work::Standby;
-                    help::deliver(s, person);
+                    s.crews[k].turn_back(Work::Returning, Some(Vec::new()));
+                    help::settle(s, person);
                 }
             }
             Work::Returning => {
@@ -152,14 +157,16 @@ fn march(s: &mut Sim, k: usize, pace: f64, dt: f64) -> bool {
     there
 }
 
-/// Walking into gas nobody has warned about: out again, and everybody else is told.
+/// Smelling gas on the way to something else: out again, and everybody else is told.
 fn smell(s: &mut Sim, k: usize) {
     let at = s.crews[k].at.truncate();
     let inside = s.leaks.iter().any(|l| (l.at - at).length() < l.radius * 0.8);
     let known = matches!(s.crews[k].work, Work::Going { report } if s.reports[report].mark == Mark::Hazard);
     if inside && !known {
         let crew = s.crews[k].id.clone();
-        s.log.add(s.time, Some(at), Fact::GasIgnored { crew });
+        // Reported nearby a while ago, it should have been no surprise.
+        let warned = s.reports.iter().any(|r| !r.gone && r.gas && (r.at.truncate() - at).length() < 2.0 * GAS && s.time - r.time > 10.0);
+        s.log.add(s.time, Some(at), if warned { Fact::GasIgnored { crew } } else { Fact::GasMet { crew } });
         let report = s.report(Mark::Hazard, s.crews[k].at, None);
         s.reports[report].gas = true;
         s.crews[k].hurry = true;
@@ -221,4 +228,6 @@ fn free(s: &mut Sim, k: usize, i: usize, dt: f64) {
         s.log.add(s.time, Some(at), Fact::Progress { person, stage: Stage::Extracting });
     }
     back(s, k, Work::Carrying { person: i });
+    let place = help::seat(s).0;
+    s.crews[k].path.push_back(place);
 }

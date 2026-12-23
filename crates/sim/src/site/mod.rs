@@ -87,7 +87,7 @@ pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Fault
 impl Site {
     /// Reads a bundle. `after` names the terrain left by the disaster; `falls` lists collapsed buildings.
     pub fn load(root: &Path, after: Option<&str>, falls: &HashMap<String, Fall>, ruins: Option<&Path>) -> Result<Self, Fault> {
-        let spec: Spec = read_json(&root.join("site.json"))?;
+        let mut spec: Spec = read_json(&root.join("site.json"))?;
         let g = &spec.grid;
         let count = g.nx * g.ny;
         let ground = |name: &str, kinds: &str| -> Result<Terrain, Fault> {
@@ -119,6 +119,13 @@ impl Site {
             }
             buildings.push(Standing { spec: b, frame, parts, ruin });
         }
+        let buried = |at: Vec2| {
+            buildings.iter().filter(|b| b.ruin.is_some()).any(|b| {
+                let l = b.frame.inv_point(at.extend(0.0)).truncate().abs() - b.spec.size * 0.5;
+                l.max_element() < 1.6
+            })
+        };
+        spec.props.retain(|p| !(props::is_light(&p.kind) && buried(p.at)));
         Ok(Self { spec, root: root.into(), before, now, buildings })
     }
 

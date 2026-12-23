@@ -18,8 +18,9 @@ const HELP: &str = "hd <command> [--sites DIR]
   truth SITE/SCENARIO [S]   list where everyone really is, for scenario authors
   near SITE/SCENARIO X Y    list what stands within three metres of a place
   demo SITE/SCENARIO [SEED] let the coach play the mission and print what happened
-  sweep SITE/SCENARIO N     let the coach play it N times, each time in other gusts, and compare
-  trace SITE/SCENARIO UNIT S [SEED]  as demo, but print where one vehicle is every five seconds up to S";
+  sweep SITE/SCENARIO N [FROM]  let the coach play it N times, each time in other gusts, and compare
+  trace SITE/SCENARIO UNIT S [SEED [FROM EVERY]]
+                            as demo, but print where one vehicle is up to S, every five seconds or as given";
 
 fn main() -> Result<(), Fault> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -50,9 +51,11 @@ fn main() -> Result<(), Fault> {
         ["near", name, x, y] => near(&sites, name, hd_sim::physics::Vec2::new(x.parse()?, y.parse()?)),
         ["demo", name] => demo(&sites, name, None),
         ["demo", name, seed] => demo(&sites, name, Some(seed.parse()?)),
-        ["sweep", name, runs] => sweep::sweep(&sites, name, runs.parse()?),
-        ["trace", name, unit, seconds] => trace(&sites, name, unit, seconds.parse()?, None),
-        ["trace", name, unit, seconds, seed] => trace(&sites, name, unit, seconds.parse()?, Some(seed.parse()?)),
+        ["sweep", name, runs] => sweep::sweep(&sites, name, 0, runs.parse()?),
+        ["sweep", name, runs, first] => sweep::sweep(&sites, name, first.parse()?, runs.parse()?),
+        ["trace", name, unit, seconds] => trace(&sites, name, unit, None, [0.0, 5.0, seconds.parse()?]),
+        ["trace", name, unit, seconds, seed] => trace(&sites, name, unit, Some(seed.parse()?), [0.0, 5.0, seconds.parse()?]),
+        ["trace", name, unit, seconds, seed, from, every] => trace(&sites, name, unit, Some(seed.parse()?), [from.parse()?, every.parse()?, seconds.parse()?]),
         _ => {
             println!("{HELP}");
             Ok(())
@@ -138,20 +141,27 @@ fn open(sites: &std::path::Path, name: &str, seed: Option<u64>) -> Result<Sim, F
     Sim::build(sites, scenario)
 }
 
-fn trace(sites: &std::path::Path, name: &str, unit: &str, seconds: f64, seed: Option<u64>) -> Result<(), Fault> {
+fn trace(sites: &std::path::Path, name: &str, unit: &str, seed: Option<u64>, [from, every, seconds]: [f64; 3]) -> Result<(), Fault> {
     let mut coach = hd_coach::Coach::default();
     let mut sim = open(sites, name, seed)?;
     let k = sim.unit(unit).ok_or_else(|| format!("no unit {unit}"))?;
+    coach.play(&mut sim, from);
     while sim.time < seconds && !sim.over {
-        let until = (sim.time + 5.0).min(seconds);
+        let until = (sim.time + every).min(seconds);
         coach.play(&mut sim, until);
         let b = Board::of(&sim);
         let u = &b.units[k];
         let goal = u.route.first().map_or("-".into(), |p| format!("({:.1}, {:.1}, {:.1})", p.x, p.y, p.z));
         let real = sim.units[k].frame(&sim.world);
+        let met: Vec<String> = sim.world.touches().filter(|t| t.body == sim.units[k].body()).map(|t| format!("{:?} {:.0}", hd_sim::Surface::of(t.surface), t.force)).collect();
+        let machine = match &sim.units[k].craft {
+            hd_sim::unit::Craft::Sea(c) => format!("jets {:4.1} {:4.1} touching {met:?}", c.jets[0], c.jets[1]),
+            hd_sim::unit::Craft::Ground(c) => format!("belts {:4.1} {:4.1} touching {met:?}", c.belts[0], c.belts[1]),
+            hd_sim::unit::Craft::Air(_) => String::new(),
+        };
         let now = coach.advice[k].as_ref().map_or("-".into(), |a| format!("{:?} {}", a.step, a.person.as_ref().or(a.place.as_ref()).map_or("", String::as_str)));
         println!(
-            "{:6.1}  {now:16} ({:6.1}, {:6.1}, {:5.1}) really ({:6.1}, {:6.1}, {:5.1}) nose {:4.2} up {:4.2} facing {:3.0}, {:4.1} m/s, height {:4.1}, {:?}{:?} to {goal}, battery {:.0} %, link {:.2} {:.2}, noise {:.0} dB, hears {:?}, {:?}",
+            "{:6.1}  {now:16} {machine} ({:6.1}, {:6.1}, {:5.1}) really ({:6.1}, {:6.1}, {:5.1}) nose {:4.2} up {:4.2} facing {:3.0}, {:4.1} m/s, height {:4.1}, {:?}{:?} to {goal}, battery {:.0} %, link {:.2} {:.2}, noise {:.0} dB, hears {:?}, {:?}",
             b.time,
             u.at.x,
             u.at.y,

@@ -39,12 +39,31 @@ fn shapes(kind: &str) -> Vec<Solid> {
         "block_wall_debris" => vec![solid([1.0, 0.55, 0.12], [0.0, 0.0, 0.1], Concrete)],
         "barrier" => vec![solid([1.0, 0.3, 0.42], [0.0, 0.0, 0.42], Concrete)],
         "tent" => vec![solid([2.7, 1.8, 0.08], [0.0, 0.0, 2.4], Cloth)],
-        "crate" => vec![solid([0.5, 0.5, 0.5], [0.0, 0.0, 0.5], Wood)],
+        "crate" => vec![solid([0.5, 0.5, 0.5], [0.0, 0.0, 0.5], Metal)],
+        "desk" => vec![solid([0.36, 0.9, 0.36], [0.0, 0.0, 0.36], Metal)],
+        "flood_light" => vec![solid([0.4, 0.4, 0.5], [0.0, 0.0, 0.5], Metal), solid([0.2, 0.55, 0.25], [0.0, 0.0, 2.5], Metal)],
+        "generator" => vec![solid([0.28, 0.4, 0.29], [0.0, 0.0, 0.29], Metal)],
+        "ambulance" => vec![solid([2.8, 0.95, 1.05], [0.0, 0.0, 1.4], Metal)],
+        "fire_engine" => vec![solid([2.8, 0.95, 0.85], [0.0, 0.0, 1.15], Metal), solid([0.75, 0.9, 0.35], [1.9, 0.0, 2.2], Metal)],
+        "aircon" => vec![solid([0.2, 0.42, 0.35], [0.0, 0.0, 0.35], Metal)],
+        "gas_bottles" => vec![solid([0.22, 0.42, 0.68], [0.0, 0.0, 0.68], Metal)],
+        "bicycle" => vec![solid([0.85, 0.12, 0.45], [0.0, 0.0, 0.5], Metal)],
+        "bin" => vec![solid([0.22, 0.24, 0.3], [0.0, 0.0, 0.3], Plastic)],
+        "plant_pots" => vec![solid([0.3, 0.6, 0.16], [0.0, 0.0, 0.16], Concrete)],
+        "post_box" => vec![solid([0.23, 0.23, 0.66], [0.0, 0.0, 0.66], Metal)],
+        "road_cone" => vec![solid([0.12, 0.12, 0.35], [0.0, 0.0, 0.35], Plastic)],
+        "road_mirror" | "sign_shelter" => vec![solid([0.05, 0.05, 1.3], [0.0, 0.0, 1.3], Metal), solid([0.05, 0.38, 0.45], [0.05, 0.0, 2.3], Metal)],
+        "guard_rail" => vec![solid([2.0, 0.08, 0.2], [0.0, 0.0, 0.7], Metal), solid([2.0, 0.05, 0.35], [0.0, 0.05, 0.35], Metal)],
         "step_field" => Vec::new(),
         "shrub" | "shrub_round" => vec![Solid { layer: layer::FOLIAGE, ..solid([0.5, 0.5, 0.5], [0.0, 0.0, 0.5], Foliage) }],
         "small_tree" => vec![solid([0.05, 0.05, 1.0], [0.0, 0.0, 1.0], Wood), Solid { layer: layer::FOLIAGE, ..solid([0.9, 0.9, 1.0], [0.0, 0.0, 2.5], Foliage) }],
         _ => Vec::new(),
     }
+}
+
+/// What stands against a house and goes under with it.
+pub fn is_light(kind: &str) -> bool {
+    matches!(kind, "aircon" | "gas_bottles" | "bicycle" | "bin" | "plant_pots" | "shrub" | "shrub_round")
 }
 
 pub fn install(prop: &Prop, ground: &Terrain, world: &mut World) {

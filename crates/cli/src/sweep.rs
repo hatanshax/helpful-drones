@@ -2,6 +2,7 @@
 
 use hd_coach::Coach;
 use hd_sim::people::Stage;
+use hd_sim::physics::Vec3;
 use hd_sim::site::Fault;
 use hd_sim::{Scenario, Sim};
 use rayon::prelude::*;
@@ -15,22 +16,25 @@ struct Run {
     people: usize,
     /// What went wrong, in the words of the log.
     marred: Vec<String>,
+    /// How far any vehicle leaned at worst, degrees.
+    lean: Vec<(String, f64)>,
 }
 
 /// Lets the coach play the mission once per seed, on as many threads as rayon has (`RAYON_NUM_THREADS`).
-pub fn sweep(sites: &Path, name: &str, runs: u64) -> Result<(), Fault> {
+pub fn sweep(sites: &Path, name: &str, first: u64, runs: u64) -> Result<(), Fault> {
     let scenario = Scenario::read(sites, name)?;
     let mut all = (0..runs)
         .into_par_iter()
         .map(|i| {
             let mut varied = scenario.clone();
-            varied.seed = scenario.seed + i;
+            varied.seed = scenario.seed + first + i;
             play(Sim::build(sites, varied).map_err(|e| e.to_string())?)
         })
         .collect::<Result<Vec<_>, String>>()?;
     all.sort_by_key(|r| r.seed);
     for r in &all {
-        println!("seed {:4}  {:6.2} points  {}/{} safe  {:5.0} s  {}", r.seed, r.total, r.safe, r.people, r.time, r.marred.join(", "));
+        let lean: Vec<String> = r.lean.iter().map(|(id, l)| format!("{id} {l:.0}°")).collect();
+        println!("seed {:4}  {:6.2} points  {}/{} safe  {:5.0} s  {}  {}", r.seed, r.total, r.safe, r.people, r.time, lean.join(" "), r.marred.join(", "));
     }
     let whole = all.iter().filter(|r| r.safe == r.people && r.marred.is_empty()).count();
     let mean = all.iter().map(|r| r.total).sum::<f64>() / all.len().max(1) as f64;
@@ -41,7 +45,14 @@ pub fn sweep(sites: &Path, name: &str, runs: u64) -> Result<(), Fault> {
 
 fn play(mut sim: Sim) -> Result<Run, String> {
     let mut coach = Coach::default();
-    coach.play(&mut sim, 7200.0);
+    let mut lean: Vec<(String, f64)> = sim.units.iter().map(|u| (u.id.clone(), 0.0)).collect();
+    while !sim.over && sim.time < 7200.0 {
+        let next = sim.time + 0.4;
+        coach.play(&mut sim, next);
+        for (u, most) in sim.units.iter().zip(&mut lean) {
+            most.1 = most.1.max((u.frame(&sim.world).q * Vec3::Z).z.clamp(-1.0, 1.0).acos().to_degrees());
+        }
+    }
     let score = sim.score();
     Ok(Run {
         seed: sim.scenario.seed,
@@ -49,6 +60,7 @@ fn play(mut sim: Sim) -> Result<Run, String> {
         total: score.total,
         safe: sim.people.iter().filter(|p| p.stage == Stage::Safe).count(),
         people: sim.people.len(),
+        lean,
         marred: score.losses.iter().map(|l| format!("{} x{}", l.what, l.count)).collect(),
     })
 }

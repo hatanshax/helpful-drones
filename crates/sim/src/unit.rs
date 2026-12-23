@@ -103,6 +103,8 @@ pub enum Harm {
     Drowned,
     Overheated,
     Drained,
+    /// A boat on its back.
+    Capsized,
 }
 
 /// Something heard that is not a machine.
@@ -160,6 +162,8 @@ pub struct Unit {
     pub harm: Option<Harm>,
     /// Hardest knock of the current step, m/s.
     pub knock: f64,
+    /// Seconds a boat has been lying on its side or back.
+    over: f64,
     pub around: Around,
     pub trail: Vec<Vec3>,
     /// Driven by an outside autopilot, which then owns modes and failsafes.
@@ -231,6 +235,7 @@ impl Unit {
             warmth: 25.0,
             harm: None,
             knock: 0.0,
+            over: 0.0,
             around: Around { wind: Vec3::ZERO, density: 1.2, height: 0.0 },
             trail: Vec::new(),
             remote: false,
@@ -520,7 +525,7 @@ impl Unit {
             self.knock = self.knock.max(t.approach);
             struck.push((t.collider, t.approach, t.force));
         }
-        let at = world.body(me).frame().p;
+        let Pose { p: at, q } = world.body(me).frame();
         if let Craft::Air(c) = &mut self.craft {
             let n = c.failed.len();
             for (collider, speed, force) in struck {
@@ -544,10 +549,14 @@ impl Unit {
         {
             self.harm.get_or_insert(Harm::Drowned);
         }
-        if let Craft::Sea(_) = &self.craft
-            && self.knock > 4.5
-        {
-            self.harm.get_or_insert(Harm::Crashed);
+        if let Craft::Sea(_) = &self.craft {
+            self.over = if (q * Vec3::Z).z < 0.2 { self.over + DT } else { 0.0 };
+            if self.over > 4.0 {
+                self.harm.get_or_insert(Harm::Capsized);
+            }
+            if self.knock > 4.5 {
+                self.harm.get_or_insert(Harm::Crashed);
+            }
         }
         if let Some(s) = scene.smoke {
             let gas = s.at(at + Vec3::Z * 0.1).celsius;

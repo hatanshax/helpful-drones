@@ -249,3 +249,58 @@ fn a_boat_works_itself_off_a_roof_just_awash() {
     println!("free and there after {arrived:?} s");
     assert!(arrived.is_some());
 }
+
+fn sunken_car(w: &mut World, at: Vec3) {
+    w.fix(Fixed { hull: Arc::new(Hull::cuboid(Vec3::new(0.75, 1.7, 1.0))), pose: Pose::at(at - Vec3::Z), material: Surface::Metal.material(), layer: layer::SCENERY, tag: 0 });
+}
+
+/// Full ahead over a car roof just awash, across a current: a loaded boat leans, but does not go over. Pinned broadside
+/// against one in a fast stream it does, as real ones do.
+#[test]
+fn a_loaded_boat_survives_a_sunken_car() {
+    let ride = |flow: f64, top: f64, yaw: f64, x: f64| {
+        let current = Vec2::new(0.0, -flow);
+        let (mut w, water) = pool(3.0, current);
+        let air = calm();
+        sunken_car(&mut w, Vec3::new(x, -3.2, top));
+        let mut b = Boat::new(&mut w, Pose::new(Vec3::Z * 0.05, Quat::from_rotation_z(yaw)));
+        b.stow(&mut w, (0..3).map(|n| (hd_sim::ops::seat_of(n) + Vec3::Z * 0.05, 75.0)).collect());
+        let mut helm = Helm::default();
+        helm.x = 1.0;
+        let mut least = 1.0_f64;
+        for _ in 0..(20.0 / DT) as usize {
+            let (f, vel, spin) = (w.body(b.body).frame(), w.body(b.body).vel, w.body(b.body).spin.z);
+            least = least.min((f.q * Vec3::Z).z);
+            helm.boat(&mut b, &w, &Nav { pos: f.p, vel, q: f.q, fix: Fix::Rtk, height: 0.0, touching: true }, spin, current, DT);
+            sail(&mut w, &mut b, &water, &air, DT);
+        }
+        least.acos().to_degrees()
+    };
+    let mut worst = 0.0_f64;
+    for yaw in [-0.5, -0.9, -1.3] {
+        for top in [0.0, -0.05, -0.1] {
+            for x in [1.0, 2.0, 3.0] {
+                worst = worst.max(ride(0.5, top, yaw, x));
+            }
+        }
+    }
+    let pinned = ride(1.5, 0.0, -1.3, 1.0);
+    println!("leans {worst:.0} degrees at most in half a metre per second; pinned in three times that, {pinned:.0}");
+    assert!(worst < 40.0 && pinned > 90.0);
+}
+
+#[test]
+fn a_boat_lies_beside_people_and_not_between_wrecks() {
+    let (mut w, water) = pool(3.0, Vec2::new(0.0, -0.7));
+    // Somebody stands on the second of three cars parked side by side.
+    for x in [-3.0, 0.0, 3.0] {
+        sunken_car(&mut w, Vec3::new(x, 0.0, if x == 0.0 { 0.4 } else { -0.05 }));
+    }
+    let person = Vec2::new(0.0, -1.0);
+    for from in [Vec2::new(-1.5, 9.0), Vec2::new(8.0, -3.0), Vec2::new(1.5, 5.0)] {
+        let at = hd_sim::vehicle::coxswain::berth(&w, &water, person, 1.7, from).expect("room somewhere");
+        println!("from {from:.1}: lies at {at:.1}");
+        // Below the cars in the stream, close enough to step across.
+        assert!(at.y < -2.0 && (at - person).length() < 2.3, "{at}");
+    }
+}

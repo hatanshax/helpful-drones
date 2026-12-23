@@ -7,6 +7,7 @@ use crate::order::{Order, Refusal, Stop};
 use crate::people::Stage;
 use crate::sim::{Report, Sim};
 use crate::unit::{Craft, Item, Model};
+use crate::vehicle::coxswain::berth;
 use crate::vehicle::{Course, Fix, Mode, Nav, Waypoint};
 use hd_physics::{Vec2, Vec3};
 use std::f64::consts::FRAC_PI_2;
@@ -368,7 +369,11 @@ impl Sim {
         let way = match &self.units[k].craft {
             Craft::Air(_) => None,
             Craft::Ground(_) => self.twin.drive(from, to, near, self.water.as_ref(), marked),
-            Craft::Sea(_) => self.water.as_ref().and_then(|w| self.twin.sail(from, to, near, w)),
+            Craft::Sea(_) => self.water.as_ref().and_then(|w| match near {
+                // Close enough to see it all, the boat picks its place itself.
+                Some(r) if r < 4.0 && (to - from).length() < 12.0 => berth(&self.world, w, to, r, from).map(|at| vec![at]).or_else(|| self.twin.sail(from, to, None, w)),
+                _ => self.twin.sail(from, to, near, w),
+            }),
         };
         way.filter(|w| !w.is_empty()).ok_or(Refusal::NoRoute { look: None })
     }

@@ -39,6 +39,9 @@ pub struct Helm {
     /// Where the present leg began.
     from: Option<Vec2>,
     push: f64,
+    /// Seconds for which a tipping boat still comes off what it rode up on, and the jets for that.
+    ease: f64,
+    retreat: f64,
     /// Seconds a robot has been lying on its back or side.
     over: f64,
 }
@@ -56,6 +59,9 @@ struct Hitch {
     /// A boat's attempts to work itself free since it last got on.
     tries: usize,
 }
+
+/// Lean at which a boat is riding up on something that it will not get over, rad.
+const TIPPING: f64 = 0.30;
 
 /// Jets with which a boat works itself free: astern, ahead, and twisting to either side.
 const FREEING: [[f64; 2]; 4] = [[-0.8, -0.8], [0.9, 0.9], [-0.7, 0.9], [0.9, -0.7]];
@@ -120,6 +126,8 @@ impl Default for Helm {
             anchor: None,
             from: None,
             push: 0.0,
+            ease: 0.0,
+            retreat: 0.0,
             over: 0.0,
         }
     }
@@ -296,6 +304,16 @@ impl Helm {
     /// `flow` is the current under the hull.
     pub fn boat(&mut self, b: &mut Boat, world: &World, nav: &Nav, spin: f64, flow: Vec2, dt: f64) {
         let at = nav.pos.truncate();
+        // Whoever pushes on now goes over: the way it came, until it lies flat again.
+        self.ease = (self.ease - dt).max(0.0);
+        if self.ease == 0.0 && b.aboard() > 0.0 && (nav.q * Vec3::Z).angle_between(Vec3::Z) > TIPPING {
+            self.ease = 1.5;
+            self.retreat = if b.jets[0] + b.jets[1] >= 0.0 { -0.9 } else { 0.7 };
+        }
+        if self.ease > 0.0 {
+            b.throttle = [self.retreat; 2];
+            return;
+        }
         if self.course != Course::Retrace {
             self.remember(at);
         }

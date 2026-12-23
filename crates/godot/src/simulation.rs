@@ -401,6 +401,7 @@ fn frame(f: &Frame) -> VarDictionary {
         "parcels" => &f.parcels.iter().map(|p| vdict! { "item" => &to_variant(&serde_json::to_value(p.item).unwrap_or_default()), "pose" => solid(&p.pose), "taken" => p.taken }.to_variant()).collect::<VarArray>(),
         "flames" => &f.flames.iter().map(|p| vdict! { "at" => point(p.at), "radius" => p.radius, "power" => p.power }.to_variant()).collect::<VarArray>(),
         "visitor" => &f.visitor.map_or(Variant::nil(), |p| point(p).to_variant()),
+        "hook" => &f.hook.map_or(Variant::nil(), |p| point(p).to_variant()),
         "stream" => &f.stream.iter().map(|p| point(*p)).collect::<PackedVector3Array>(),
         "shake" => point(f.shake),
         "wind" => point(f.wind),
@@ -423,6 +424,7 @@ fn machine(m: &Machine) -> VarDictionary {
         "height" => m.height,
         "push" => m.push,
         "hook" => &m.hook.map_or(Variant::nil(), |p| point(p).to_variant()),
+        "laden" => m.laden,
     }
 }
 
@@ -437,6 +439,6 @@ fn figure(p: &Figure) -> VarDictionary {
         "climb" => p.climb,
         "aboard" => p.aboard.map_or(-1, |k| k as i64),
         "carried" => p.carried.map_or(-1, |k| k as i64),
-        "safe" => p.safe,
+        "flown" => p.flown,
     }
 }

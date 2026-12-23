@@ -411,7 +411,7 @@ impl Twin {
         let step = |i: usize, j: usize, k: usize| {
             // Garden walls lie just below the surface of a flood.
             let h = open(j).filter(|_| !self.cuts_corner(i, k) && self.fenced[i] & (1 << k) == 0 && self.berth[j] > 0.85)?;
-            let tight = (0..8).filter(|k| self.beside(j, *k).is_none_or(|n| open(n).is_none())).count();
+            let tight = (0..8).filter(|k| self.fenced[j] & (1 << k) != 0 || self.beside(j, *k).is_none_or(|n| open(n).is_none())).count();
             // Pointing up into the stream far enough not to be carried off, what headway is left?
             let way = (self.centre(j) - self.centre(i)).normalize();
             let left = CRUISE * CRUISE - h.flow.perp_dot(way).powi(2);

@@ -1,8 +1,10 @@
 //! The command post's standing duties: sort by urgency, send crews, pull them out in time.
 
+use hd_sim::ops::GAS;
 use hd_sim::order::Order;
 use hd_sim::people::{Stage, Tag, Work};
-use hd_sim::view::{Board, PersonView};
+use hd_sim::physics::Vec2;
+use hd_sim::view::{Board, CrewView, PersonView};
 use std::collections::HashMap;
 
 /// Seconds before strong shaking by which everybody has to be out.
@@ -30,6 +32,15 @@ pub fn waiting(b: &Board) -> Vec<&PersonView> {
 pub fn leaking(b: &Board) -> impl Iterator<Item = usize> + '_ {
     let busy = b.crews.iter().any(|c| matches!(c.work, Work::Closing { .. }));
     b.reports.iter().filter(move |r| r.gas && r.crew.is_none() && !busy).map(|r| r.id)
+}
+
+/// Crews on their way through ground where gas has been found since they left.
+pub fn exposed(b: &Board) -> impl Iterator<Item = &CrewView> {
+    b.crews.iter().filter(|c| {
+        let Work::Going { report } = c.work else { return false };
+        let near = |p: &Vec2| b.reports.iter().any(|r| r.gas && r.id != report && (r.at.truncate() - *p).length() < GAS);
+        c.path.iter().any(near)
+    })
 }
 
 pub struct Post {
@@ -60,18 +71,21 @@ impl Post {
         }
         self.alarm = danger;
         if !danger {
+            out.extend(exposed(b).map(|c| Order::Withdraw { crew: Some(c.id.clone()) }));
             self.send(b, out);
         }
     }
 
     fn send(&mut self, b: &Board, out: &mut Vec<Order>) {
-        let mut free = b.crews.iter().filter(|c| c.free);
+        let mut free: Vec<&CrewView> = b.crews.iter().filter(|c| c.free).collect();
         for report in leaking(b).chain(waiting(b).into_iter().filter_map(|p| p.report)) {
             // A refused order is not repeated every second.
             if self.asked.get(&report).is_some_and(|t| b.time - t < 8.0) {
                 continue;
             }
-            let Some(crew) = free.next() else { return };
+            let Some(place) = b.reports.iter().find(|r| r.id == report).map(|r| r.at.truncate()) else { continue };
+            let Some(i) = (0..free.len()).min_by(|a, c| (free[*a].at - place).length().total_cmp(&(free[*c].at - place).length())) else { return };
+            let crew = free.swap_remove(i);
             self.asked.insert(report, b.time);
             out.push(Order::Send { crew: crew.id.clone(), report });
         }

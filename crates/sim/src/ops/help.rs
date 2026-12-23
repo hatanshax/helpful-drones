@@ -15,6 +15,8 @@ const GREETING: f64 = 5.0;
 const WEIGHT: f64 = 62.0;
 /// Seconds it takes to climb aboard.
 pub const CLIMB: f64 = 3.0;
+/// Where a boat's jets come out.
+const STERN: Vec3 = Vec3::new(-1.2, 0.0, 0.0);
 
 fn say(s: &mut Sim, i: usize, fact: Fact) {
     let at = s.people[i].at.truncate();
@@ -33,7 +35,17 @@ fn advance(s: &mut Sim, i: usize, stage: Stage) {
     }
 }
 
-/// Handed over to medics.
+/// Somebody has them and is bringing them out.
+pub fn take(s: &mut Sim, i: usize) {
+    advance(s, i, Stage::Extracting);
+}
+
+/// Where the next person handed over will be seated.
+pub fn seat(s: &Sim) -> (Vec2, f64) {
+    s.scenario.seat(s.people.iter().filter(|p| p.stage == Stage::Safe && !p.flown).count())
+}
+
+/// Handed over to medics, who look after them where they are.
 pub fn deliver(s: &mut Sim, i: usize) {
     let p = &mut s.people[i];
     (p.crew, p.aboard) = (None, None);
@@ -42,6 +54,14 @@ pub fn deliver(s: &mut Sim, i: usize) {
     let (person, vitality) = (p.spec.id.clone(), p.vitality);
     advance(s, i, Stage::Safe);
     say(s, i, Fact::HandedOver { person, vitality });
+}
+
+/// Handed over at the reception, on a seat or a mat.
+pub fn settle(s: &mut Sim, i: usize) {
+    let (place, yaw) = seat(s);
+    let floor = s.footing(place);
+    (s.people[i].at, s.people[i].yaw) = (place.extend(floor), yaw);
+    deliver(s, i);
 }
 
 /// Conversation through the loudspeaker, and a close look at those who do not answer.
@@ -72,7 +92,9 @@ pub fn talk(s: &mut Sim, dt: f64) {
                     pace = pace.max(if u.airborne() { 0.6 } else { 1.0 });
                 }
             }
-            if !p.conscious() && u.watch.sightings.iter().any(|v| v.person == Some(i) && v.frame[3] - v.frame[1] > 0.16) {
+            // Large enough in the picture, whichever way they lie, to see whether they move and breathe.
+            let close = |f: &[f64; 4]| (f[2] - f[0]).max(f[3] - f[1]) > 0.2;
+            if !p.conscious() && u.watch.sightings.iter().any(|v| v.person == Some(i) && close(&v.frame)) {
                 near = 1.0;
             }
         }
@@ -149,10 +171,11 @@ pub fn walk(s: &mut Sim, dt: f64) {
             if p.told < p.spec.story.len() || !s.ops.fresh("way", i, 0, s.time, 4.0) {
                 continue;
             }
-            match crate::ops::crews::way(s, from, s.scenario.base, 5.0, false) {
+            match crate::ops::crews::way(s, from, s.scenario.base, 5.0, false, None) {
                 Ok(path) => {
+                    let place = seat(s).0;
                     let p = &mut s.people[i];
-                    (p.path, p.posture, p.wants) = (path.into(), Posture::Walking, None);
+                    (p.path, p.posture, p.wants) = (path.into_iter().chain([place]).collect(), Posture::Walking, None);
                     advance(s, i, Stage::Extracting);
                 }
                 Err(look) => (s.people[i].wants, s.people[i].open) = (look, false),
@@ -178,7 +201,7 @@ pub fn walk(s: &mut Sim, dt: f64) {
             }
         }
         if s.people[i].path.is_empty() {
-            deliver(s, i);
+            settle(s, i);
         }
     }
 }
@@ -190,10 +213,14 @@ pub fn board(s: &mut Sim, dt: f64) {
         let id = b.body;
         let frame = s.world.body(id).frame();
         let vel = s.world.body(id).vel;
-        // Ducted jets are safe to approach as long as they only hold the boat in place.
+        // Ducted jets are safe to approach as long as they only hold the boat in place, and from ahead of them always.
         let calm = b.jets.iter().all(|j| j.abs() < 0.65);
         let full = b.aboard() + WEIGHT > crate::vehicle::Boat::PAYLOAD;
         let seated: Vec<usize> = (0..s.people.len()).filter(|i| s.people[*i].aboard == Some(k)).collect();
+        if !seated.is_empty() && (frame.q * Vec3::Z).z < 0.25 {
+            spill(s, k, &seated);
+            continue;
+        }
         for (seat, i) in seated.iter().enumerate() {
             s.people[*i].at = frame.point(seat_of(seat));
         }
@@ -212,7 +239,7 @@ pub fn board(s: &mut Sim, dt: f64) {
             }
             continue;
         }
-        if !calm || full || s.units[k].harm.is_some() {
+        if full || s.units[k].harm.is_some() {
             continue;
         }
         let mut boarded = false;
@@ -220,7 +247,7 @@ pub fn board(s: &mut Sim, dt: f64) {
             let p = &s.people[i];
             // Across to a pole or a car, or down the boarding ladder from a roof edge.
             let local = frame.inv_point(p.at);
-            let beside = local.x.abs() < 2.5 && local.y.abs() < 2.4 && (-1.0..2.6).contains(&local.z);
+            let beside = local.x.abs() < 2.5 && local.y.abs() < 2.4 && (-1.0..2.6).contains(&local.z) && (calm || local.x > 0.0);
             let still = {
                 let flow = if p.posture == Posture::Floating { s.water.as_ref().and_then(|w| w.at(p.at.truncate())).map_or(Vec2::ZERO, |h| h.flow) } else { Vec2::ZERO };
                 (vel.truncate() - flow).length() < 0.7
@@ -235,7 +262,8 @@ pub fn board(s: &mut Sim, dt: f64) {
                 let seat = seated.len();
                 let load = |b: &crate::vehicle::Boat| {
                     let mut l = b.load.clone();
-                    l.push((seat_of(seat) + Vec3::Z * 0.25, WEIGHT));
+                    // Keeping upright as the deck tilts, people weigh on it where they sit.
+                    l.push((seat_of(seat) + Vec3::Z * 0.05, WEIGHT));
                     l
                 };
                 if let Craft::Sea(b) = &mut s.units[k].craft {
@@ -251,6 +279,25 @@ pub fn board(s: &mut Sim, dt: f64) {
     }
 }
 
+/// The boat has turned over. Everybody was given a life jacket on boarding.
+fn spill(s: &mut Sim, k: usize, seated: &[usize]) {
+    let hull = s.units[k].frame(&s.world).p.truncate();
+    for (n, i) in seated.iter().enumerate() {
+        let out = hull + Vec2::from_angle(n as f64 * 2.1) * 1.7;
+        let level = s.water.as_ref().and_then(|w| w.at(out)).map_or(s.site.now.height(out.x, out.y), |w| w.level);
+        let p = &mut s.people[*i];
+        (p.aboard, p.posture, p.stage, p.at) = (None, Posture::Floating, Stage::Supported, out.extend(level));
+        if !p.kit.contains(&Item::LifeBuoy) {
+            p.kit.push(Item::LifeBuoy);
+        }
+        let (unit, person) = (s.units[k].id.clone(), s.people[*i].spec.id.clone());
+        say(s, *i, Fact::Overboard { unit, person });
+    }
+    if let Craft::Sea(b) = &mut s.units[k].craft {
+        b.stow(&mut s.world, Vec::new());
+    }
+}
+
 /// Places on the boat's deck.
 pub fn seat_of(n: usize) -> Vec3 {
     let (row, side) = (n / 2, if n.is_multiple_of(2) { 1.0 } else { -1.0 });
@@ -261,7 +308,8 @@ pub fn seat_of(n: usize) -> Vec3 {
 pub fn harm(s: &mut Sim) {
     let mut found = Vec::new();
     for (k, u) in s.units.iter().enumerate() {
-        let at = u.frame(&s.world).p;
+        let frame = u.frame(&s.world);
+        let at = frame.p;
         for (i, p) in s.people.iter().enumerate() {
             if p.stage == Stage::Safe || p.aboard.is_some() || p.crew.is_some() {
                 continue;
@@ -269,7 +317,9 @@ pub fn harm(s: &mut Sim) {
             let d = at - p.at;
             match &u.craft {
                 Craft::Air(c) if c.flying() && d.truncate().length() < 3.0 && (0.0..7.0).contains(&d.z) => found.push(("wash", k, i)),
-                Craft::Sea(b) if p.posture == Posture::Floating && d.truncate().length() < 1.9 && b.jets.iter().any(|j| j.abs() > 0.35) => found.push(("jet", k, i)),
+                Craft::Sea(b) if p.posture == Posture::Floating && (frame.point(STERN) - p.at).truncate().length() < 1.4 && b.jets.iter().any(|j| j.abs() > 0.35) => {
+                    found.push(("jet", k, i))
+                }
                 _ => {}
             }
         }

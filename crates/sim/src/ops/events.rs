@@ -8,7 +8,7 @@ use crate::scenario::{Event, Posture};
 use crate::sim::{Sim, Visitor};
 use crate::site::props;
 use crate::site::spec::Prop;
-use hd_physics::Vec2;
+use hd_physics::{Vec2, Vec3};
 
 /// Announced shaking.
 #[derive(Clone, Debug)]
@@ -121,14 +121,22 @@ fn fly(s: &mut Sim) {
                 s.note(Some(k), Fact::Conflict { unit });
             }
         }
-        if v.hoisting(s.time) {
+        if v.lifting(s.time) {
             for i in 0..s.people.len() {
-                let q = &s.people[i];
+                let q = &mut s.people[i];
                 // The crew can only pick up those whose place has been reported.
-                if v.lift.contains(&q.spec.id) && q.stage >= Stage::Located && q.stage < Stage::Extracting {
-                    s.people[i].posture = Posture::Sitting;
+                let theirs = v.lift.contains(&q.spec.id) && (Stage::Located..Stage::Safe).contains(&q.stage) && q.crew.is_none() && q.aboard.is_none();
+                if !theirs {
+                    continue;
+                }
+                if let Some(hook) = v.hook(s.time) {
+                    (q.at, q.posture) = (hook - Vec3::Z * 0.9, Posture::Sitting);
+                }
+                q.flown = v.hoisted(s.time);
+                if q.flown {
                     help::deliver(s, i);
-                    s.people[i].at = s.scenario.base.extend(s.site.now.height(s.scenario.base.x, s.scenario.base.y));
+                } else {
+                    help::take(s, i);
                 }
             }
         }

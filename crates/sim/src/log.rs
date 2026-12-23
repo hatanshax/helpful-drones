@@ -119,9 +119,19 @@ pub enum Fact {
         unit: String,
         person: String,
     },
+    /// Thrown out of the boat.
+    Overboard {
+        unit: String,
+        person: String,
+    },
     Gas {
         unit: String,
     },
+    /// A crew noticed gas nobody had found yet, and has turned round.
+    GasMet {
+        crew: String,
+    },
+    /// A crew walked into gas that had been reported.
     GasIgnored {
         crew: String,
     },
@@ -204,6 +214,7 @@ impl Fact {
             Self::Harmed { .. } => ("harmed", 8.0),
             Self::Conflict { .. } => ("conflict", 7.0),
             Self::Bumped { .. } => ("bumped", 5.0),
+            Self::Overboard { .. } => ("overboard", 5.0),
             Self::GasIgnored { .. } => ("gas_ignored", 5.0),
             Self::JetNear { .. } => ("jet_near", 3.0),
             Self::Landed { charge, .. } if *charge < 0.12 => ("landed_empty", 3.0),

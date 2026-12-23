@@ -107,6 +107,19 @@
     { "kind": "tree_trunk", "at": [113.0, 80.5], "yaw": 160 },
     { "kind": "fallen_pole", "at": [53.6, -52.0], "yaw": 20 },
     { "kind": "block_wall_debris", "at": [21.8, -30.0], "yaw": 5 },
-    { "kind": "block_wall_debris", "at": [44.0, -30.0], "yaw": -8 }
+    { "kind": "block_wall_debris", "at": [44.0, -30.0], "yaw": -8 },
+    {"kind": "tent", "at": [92, 21.5], "yaw": 180},
+    {"kind": "desk", "at": [91.5, 21.5], "yaw": 180},
+    {"kind": "chair", "at": [92.4, 20.9], "yaw": 180},
+    {"kind": "chair", "at": [92.4, 22.2], "yaw": 172},
+    {"kind": "flood_light", "at": [87.6, 18.2], "yaw": 170},
+    {"kind": "generator", "at": [96.4, 19.6], "yaw": 90},
+    {"kind": "crate", "at": [89.4, 17.6], "yaw": 4},
+    {"kind": "crate", "at": [90.6, 17.7], "yaw": -3},
+    {"kind": "ambulance", "at": [93.5, 28.3], "yaw": 180},
+    {"kind": "fire_engine", "at": [72.5, 28.4], "yaw": 180},
+    {"kind": "road_cone", "at": [61.4, 17.0], "yaw": 10},
+    {"kind": "road_cone", "at": [61.4, 24.6], "yaw": 50},
+    {"kind": "gas_bottles", "at": [40.0, -31.5], "yaw": -90}
   ]
 }

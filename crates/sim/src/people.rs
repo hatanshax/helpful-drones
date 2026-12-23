@@ -53,6 +53,8 @@ pub struct Person {
     pub kit: Vec<Item>,
     /// Index of the boat carrying them.
     pub aboard: Option<usize>,
+    /// Taken to hospital by the helicopter.
+    pub flown: bool,
     pub crew: Option<usize>,
     /// Smoke inhaled, 1 being incapacitating.
     pub dose: f64,
@@ -91,6 +93,7 @@ impl Person {
             told: 0,
             kit: Vec::new(),
             aboard: None,
+            flown: false,
             crew: None,
             dose: 0.0,
             path: VecDeque::new(),

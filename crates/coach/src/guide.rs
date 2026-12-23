@@ -36,6 +36,8 @@ pub enum Step {
     Inspect,
     Report,
     ReportGas,
+    /// Take a mark off the map that no longer holds.
+    AllClear,
     /// Report where the knocking comes from.
     ReportSound,
     /// Throw a buoy, lower a parcel, after going there.
@@ -124,6 +126,8 @@ fn patience(step: Step, model: Model) -> f64 {
         // Whoever lies under rubble does not hear an aircraft.
         (Step::Meet, Model::Hexa | Model::Quad) => 75.0,
         (Step::Meet, _) => 150.0,
+        // As long as somebody answers, more is said well before that.
+        (Step::Talk, _) => 60.0,
         (Step::Alongside | Step::Aboard, _) => 75.0,
         (Step::Listen, _) => 60.0,
         (Step::Visit, _) => 240.0,
@@ -219,6 +223,9 @@ fn command(b: &Board) -> Option<Advice> {
     if b.shake.is_some_and(|t| t < post::ALARM) {
         return b.crews.iter().any(|c| !c.free).then(|| Advice::new(Step::Withdraw, vec![Order::Withdraw { crew: None }]));
     }
+    if let Some(c) = post::exposed(b).next() {
+        return Some(Advice::new(Step::Withdraw, vec![Order::Withdraw { crew: Some(c.id.clone()) }]).at(c.at.extend(0.0)));
+    }
     if let Some((p, tag, report)) = b.people.iter().filter(|p| p.tag.is_none() && p.stage < Stage::Safe).find_map(|p| Some((p, post::sort(p)?, p.report?))) {
         return Some(Advice::new(Step::Sort, vec![Order::Triage { report, tag }]).about(p));
     }
@@ -241,6 +248,13 @@ fn ready(u: &UnitView) -> Option<Advice> {
 fn report(b: &Board, u: &UnitView) -> Option<Advice> {
     if u.gas > 10.0 && !b.reports.iter().any(|r| r.mark == Mark::Hazard && (r.at - u.at).length() < 20.0) {
         return Some(Advice::new(Step::ReportGas, vec![Order::Pin { mark: Mark::Hazard, at: u.at }]).at(u.at));
+    }
+    // Reported just as the valve was being shut: the detector on the spot says so.
+    if u.model == Model::Crawler
+        && u.gas < 1.0
+        && let Some(r) = b.reports.iter().find(|r| r.mark == Mark::Hazard && !r.gas && (r.at - u.at).length() < 5.0)
+    {
+        return Some(Advice::new(Step::AllClear, vec![Order::Unmark { report: r.id }]).at(r.at));
     }
     let s = u
         .sightings
@@ -454,10 +468,12 @@ fn errand(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
         return Some(Advice { place: Some(s.name.en.clone()), ..Advice::new(Step::Search, orders) });
     }
     let called = |s: &SectorView| b.calls.iter().any(|c| inside(&s.outline, c.at));
-    let open = open().min_by(|a, c| called(c).cmp(&called(a)).then((middle(a) - here).length().total_cmp(&(middle(c) - here).length())))?;
+    let Some(open) = open().min_by(|a, c| called(c).cmp(&called(a)).then((middle(a) - here).length().total_cmp(&(middle(c) - here).length()))) else {
+        return again(b, u);
+    };
     let place = Some(open.name.en.clone());
     if open.seen < 0.6 {
-        return Some(Advice { place, at: Some(middle(open).extend(u.home.z)), ..Advice::new(Step::Search, scan(u, lanes(u, open))) });
+        return Some(Advice { place, at: Some(middle(open).extend(u.home.z)), ..Advice::new(Step::Search, scan(u, lanes(u, open, false))) });
     }
     let gap = open.gap?;
     // From another side than last time: what hides behind a wall shows itself.
@@ -478,10 +494,11 @@ fn reach(s: &SectorView) -> f64 {
     s.outline.iter().map(|p| (*p - m).length()).fold(0.0, f64::max)
 }
 
-/// Back and forth over an area, along its longer side, beginning at the nearest corner.
-fn lanes(u: &UnitView, s: &SectorView) -> Vec<Stop> {
+/// Back and forth over an area, along its longer side or across it, beginning at the nearest corner.
+fn lanes(u: &UnitView, s: &SectorView, crosswise: bool) -> Vec<Stop> {
     let n = s.outline.len();
     let along = (0..n).map(|i| s.outline[(i + 1) % n] - s.outline[i]).max_by(|a, b| a.length().total_cmp(&b.length())).unwrap_or(Vec2::X).normalize_or(Vec2::X);
+    let along = if crosswise { along.perp() } else { along };
     let across = along.perp();
     let span = |d: Vec2| s.outline.iter().map(|p| p.dot(d)).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
     let ((a0, a1), (c0, c1)) = (span(along), span(across));
@@ -499,6 +516,16 @@ fn lanes(u: &UnitView, s: &SectorView) -> Vec<Stop> {
         out.extend(ends.map(|e| stop(u, along * e + across * lane, u.home.z + SEARCH, 8.0)));
     }
     out
+}
+
+/// The second search. One look finds nine out of ten: once everybody known of is being brought in and the mission still
+/// goes on, the area where most may have been missed is flown again, across the first lanes.
+fn again(b: &Board, u: &UnitView) -> Option<Advice> {
+    let settled = b.people.iter().all(|p| p.stage >= Stage::Extracting) && b.ruins.iter().all(|r| r.listened);
+    let s = b.sectors.iter().filter(|s| s.seen < 0.995).min_by(|a, c| a.seen.total_cmp(&c.seen)).filter(|_| settled)?;
+    let mut route = lanes(u, s, true);
+    route.iter_mut().for_each(|p| p.speed = Some(6.0));
+    Some(Advice { place: Some(s.name.en.clone()), at: Some(middle(s).extend(u.home.z)), ..Advice::new(Step::Search, scan(u, route)) })
 }
 
 fn ground(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
@@ -608,17 +635,17 @@ fn sea(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
     let bound = |near: f64| !u.stuck && bound_for(u, p.at.truncate(), near);
     // Whoever is in the water needs an arm's length more: the current throws the bow about.
     let beside = if in_water(p) { 2.1 } else { 1.7 };
-    let spot = p.at.truncate() + away(u, p.at) * if d > 10.0 { 6.0 } else { beside };
     let step = if d < beside + 0.4 {
         Step::Aboard
     } else if d > 10.0 {
+        let spot = p.at.truncate() + away(u, p.at) * 6.0;
         if !bound(8.5) {
             orders.push(Order::Reach { unit: id.clone(), x: spot.x, y: spot.y, z: None, speed: Some(3.2), near: None });
         }
         Step::Fetch
     } else {
         if !bound(beside + 0.6) {
-            orders.push(Order::Reach { unit: id.clone(), x: spot.x, y: spot.y, z: None, speed: Some(0.8), near: None });
+            orders.push(Order::Reach { unit: id.clone(), x: p.at.x, y: p.at.y, z: None, speed: Some(0.8), near: Some(beside) });
         }
         Step::Alongside
     };

@@ -5,6 +5,7 @@ mod events;
 mod help;
 mod watch;
 
+pub use crews::GAS;
 pub use help::{CLIMB, seat_of};
 pub use watch::LISTEN;
 

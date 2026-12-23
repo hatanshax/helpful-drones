@@ -37,8 +37,11 @@ pub struct Scenario {
     pub blaze: Option<Blaze>,
     #[serde(default)]
     pub leaks: Vec<Leak>,
-    /// Command post: antenna, crews, and where people are handed over to medics.
+    /// Command post: antenna and crews.
     pub base: Vec2,
+    /// Where medics take people over; beside the command post if not given.
+    #[serde(default)]
+    pub reception: Option<Vec2>,
     /// Further handover points, such as a landing stage.
     #[serde(default)]
     pub landings: Vec<Vec2>,
@@ -63,6 +66,16 @@ pub struct Scenario {
     pub corrected: bool,
     #[serde(default)]
     pub exam: Option<Exam>,
+}
+
+impl Scenario {
+    /// Place among the medics for the nth person handed over, and which way it faces: rows of four, looking at the command post.
+    pub fn seat(&self, n: usize) -> (Vec2, f64) {
+        let middle = self.reception.unwrap_or(self.base + Vec2::new(7.0, 7.0));
+        let ahead = (self.base - middle).normalize_or(Vec2::X);
+        let (row, place) = ((n / 4) as f64, (n % 4) as f64);
+        (middle + ahead.perp() * (1.1 * (place - 1.5)) - ahead * (1.6 * row), ahead.to_angle())
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

@@ -1,9 +1,11 @@
 //! The boat's judgement a few seconds ahead: pictures where each heading and throttle would take it in this
 //! current, past everything in range, and picks the one that ends nearest to where it wants to be.
 
-use super::boat::Boat;
-use hd_physics::{BodyId, Vec2, Vec3, World, wrap};
-use std::f64::consts::TAU;
+use super::boat::{BEAM, Boat, LENGTH};
+use crate::env::Water;
+use hd_physics::{BodyId, Hull, Pose, Quat, Vec2, Vec3, World, wrap};
+use std::f64::consts::{FRAC_PI_2, TAU};
+use std::sync::Arc;
 
 const BEAMS: usize = 80;
 /// Farthest it ranges, m beyond the hull.
@@ -61,6 +63,25 @@ pub struct Coxswain {
     stream: Vec2,
     shear: Vec2,
     due: f64,
+}
+
+/// Where to lie within reach of a place: clear, deep water for the whole hull and a way out of it, rather below it in
+/// the stream, where nothing is pressed against anything. As near as `near`, or a little farther out.
+pub fn berth(world: &World, water: &Water, to: Vec2, near: f64, from: Vec2) -> Option<Vec2> {
+    let hull = Arc::new(Hull::cuboid(Vec3::new(0.5 * LENGTH + 0.1, 0.5 * BEAM + 0.1, 0.35)));
+    let clear = |at: Vec2, yaw: f64| {
+        water.at(at).is_some_and(|w| w.depth > 0.6 && !world.blocked(&hull, &Pose { p: at.extend(w.level - 0.1), q: Quat::from_rotation_z(yaw) }, crate::layer::SOLID))
+    };
+    let flow = water.at(to).map_or(Vec2::ZERO, |w| w.flow);
+    (0..16)
+        .flat_map(|k| [near, near + 0.4].map(|r| (way(TAU * k as f64 / 16.0), r)))
+        .filter(|(out, r)| {
+            let yaw = if flow.length() > REST.1 { (-flow).to_angle() } else { out.to_angle() + FRAC_PI_2 };
+            [0.0, 1.2, 2.4].iter().all(|on| clear(to + *out * (r + on), yaw))
+        })
+        .map(|(out, r)| (to + out * r, 0.5 * (to + out * r - from).length() - 1.5 * flow.clamp_length_max(1.5).dot(out) + 2.0 * (r - near)))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(at, _)| at)
 }
 
 fn way(yaw: f64) -> Vec2 {

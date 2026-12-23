@@ -49,7 +49,8 @@ fn flood() {
 #[test]
 fn success_does_not_hang_on_the_wind() {
     std::thread::scope(|s| {
-        for (name, seed) in [("minase/quake", 21), ("minase/quake", 26), ("minase/flood", 24), ("minase/flood", 29)] {
+        // Winds that once went wrong.
+        for (name, seed) in [("minase/quake", 26), ("minase/quake", 46), ("minase/quake", 63), ("minase/flood", 29), ("minase/flood", 85), ("minase/flood", 112)] {
             s.spawn(move || succeeds(name, Some(seed), 90.0));
         }
     });
