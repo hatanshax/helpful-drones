@@ -1,6 +1,6 @@
 //! The coach takes every lesson of the training ground with the sticks. If it cannot pass, neither can a pupil.
 
-use hd_coach::Coach;
+use hd_coach::{Coach, Operator};
 use hd_sim::exam::{Fault, Verdict};
 use hd_sim::order::{Order, Refusal};
 use hd_sim::unit::Hands;

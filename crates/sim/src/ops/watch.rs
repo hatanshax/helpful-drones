@@ -36,9 +36,9 @@ pub fn radio(s: &mut Sim, dt: f64) {
 pub fn sight(s: &mut Sim, dt: f64) {
     let targets: Vec<Option<Target>> = s.people.iter().map(|p| (p.stage < Stage::Safe && p.aboard.is_none() && p.crew.is_none()).then(|| p.target())).collect();
     let far = s.scenario.weather.visibility;
-    let Sim { units, people, world, twin, smoke, time, .. } = s;
+    let Sim { units, people, world, twin, smoke, time, ops, .. } = s;
     let smoke = smoke.as_ref();
-    for u in units.iter_mut() {
+    for (k, u) in units.iter_mut().enumerate() {
         let thermal = u.eye.thermal;
         // Koschmieder: contrast falls to 5 % at the meteorological visibility. Heat gets through mist better.
         let fog = if thermal { 1.4 } else { 3.0 } / far;
@@ -50,6 +50,7 @@ pub fn sight(s: &mut Sim, dt: f64) {
                 people[i].sighted = true;
             }
         }
+        ops.clues.look(k, u, world, *time, dt, clear);
         if !u.watching() {
             continue;
         }
@@ -87,6 +88,7 @@ pub fn sound(s: &mut Sim) {
             && let Some(i) = h.person
         {
             found.push((k, i));
+            s.ops.clues.hark(k, u, time, &h);
         }
     }
     for (k, i) in found {

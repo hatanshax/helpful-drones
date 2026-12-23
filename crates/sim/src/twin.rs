@@ -21,8 +21,8 @@ const DETAIL: f64 = 0.055;
 const KERB: f64 = 0.15;
 /// Contrast below which it judges nothing any more.
 const DIM: f64 = 0.15;
-/// Speed a boat keeps in reserve of its best when a way is planned for it, m/s.
-const CRUISE: f64 = 0.85 * crate::vehicle::Boat::SPEED;
+/// Share of what a boat makes at best with which its way is planned: it also has to steer.
+const CRUISE: f64 = 0.85;
 /// Seconds between two looks.
 const LOOK: f64 = 0.2;
 /// Deepest water a rescuer may wade, m.
@@ -596,8 +596,11 @@ impl Twin {
         line.filter_map(|p| self.index(p)).map(|i| self.filled(i).max(self.before[i] as f64 + WIRES)).fold(f64::NEG_INFINITY, f64::max)
     }
 
-    /// A way for a small boat: deep water between the walls, and out of the strongest current.
-    pub fn sail(&self, from: Vec2, to: Vec2, near: Option<f64>, water: &Water) -> Option<Vec<Vec2>> {
+    /// A way for a small boat that makes `pace` through the water: deep water between the walls, and out of the strongest
+    /// current. Through what has been reported as `blocked` only when there is no other way at all.
+    pub fn sail(&self, from: Vec2, to: Vec2, near: Option<f64>, water: &Water, pace: f64, blocked: impl Fn(Vec2) -> bool) -> Option<Vec<Vec2>> {
+        let cruise = CRUISE * pace;
+        let blocked = self.once(blocked);
         let open = |j: usize| {
             let h = water.at(self.centre(j)).filter(|h| h.depth > 0.5 && self.roof[j].is_none())?;
             let t = self.truth[j];
@@ -619,13 +622,17 @@ impl Twin {
             };
             // Pointing up into the stream far enough not to be carried off, what headway is left?
             let way = (self.centre(j) - self.centre(i)).normalize();
-            let left = CRUISE * CRUISE - h.flow.perp_dot(way).powi(2);
+            let left = cruise * cruise - h.flow.perp_dot(way).powi(2);
             let headway = h.flow.dot(way) + left.max(0.0).sqrt();
-            (left > 0.0 && headway > 0.5).then(|| (CRUISE / headway).max(1.0) + 0.12 * tight as f64 + 0.25 * (h.flow.length() / 1.3).powi(2) + 0.6 * lee * h.flow.length())
+            let toll = if blocked(j) { 40.0 } else { 1.0 };
+            (left > 0.0 && headway > 0.5).then(|| toll * ((cruise / headway).max(1.0) + 0.12 * tight as f64 + 0.25 * (h.flow.length() / 1.3).powi(2) + 0.6 * lee * h.flow.length()))
         };
-        let start = (0..self.truth.len())
-            .filter(|i| (self.centre(*i) - from).length() < 7.0 && open(*i).is_some())
-            .min_by(|a, b| (self.centre(*a) - from).length().total_cmp(&(self.centre(*b) - from).length()))?;
+        // The nearest open water, on this side of a wall if there is any.
+        let off = |i: usize| (self.walled(from, self.centre(i)), (self.centre(i) - from).length());
+        let start = (0..self.truth.len()).filter(|i| (self.centre(*i) - from).length() < 7.0 && open(*i).is_some()).min_by(|a, b| {
+            let (a, b) = (off(*a), off(*b));
+            a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
+        })?;
         let mut way = self.lead(start, to, near, step)?;
         if near.is_none() && way.last().is_none_or(|p| (*p - to).length() > 0.5) {
             // The last metres, to a roof edge or a car, are the coxswain's to judge.

@@ -1,7 +1,7 @@
 //! The boat's judgement a few seconds ahead: pictures where each heading and throttle would take it in this
 //! current, past everything in range, and picks the one that ends nearest to where it wants to be.
 
-use super::boat::{BEAM, Boat, LENGTH};
+use super::boat::{BEAM, LENGTH};
 use crate::env::Water;
 use hd_physics::{BodyId, Hull, Pose, Quat, Vec2, Vec3, World, wrap};
 use std::f64::consts::{FRAC_PI_2, TAU};
@@ -50,6 +50,8 @@ pub struct Motion {
     pub vel: Vec2,
     /// Current under the hull.
     pub flow: Vec2,
+    /// The most it makes through the water, m/s.
+    pub pace: f64,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -103,14 +105,14 @@ impl Coxswain {
         self.choice
     }
 
-    /// Ranges for walls, cars and poles above the waterline and just below the keel. The marks are kept relative
+    /// Ranges for walls, cars, poles and people above the waterline and just below the keel. The marks are kept relative
     /// to where the boat believes it is.
     fn scan(&mut self, world: &World, body: BodyId, at: Vec2) {
         let from = world.body(body).frame().p;
         self.marks.clear();
         for k in 0..BEAMS {
             let way = way(TAU * k as f64 / BEAMS as f64);
-            let hits = [0.18, -0.30].map(|z| world.ray(from + Vec3::Z * z, way.extend(0.0), RANGE, crate::layer::SOLID, Some(body)));
+            let hits = [0.18, -0.30].map(|z| super::range(world, body, from + Vec3::Z * z, way.extend(0.0), RANGE));
             if let Some(near) = hits.iter().flatten().map(|h| h.distance).min_by(f64::total_cmp) {
                 self.marks.push(at + way * near);
             }
@@ -121,17 +123,19 @@ impl Coxswain {
         let to = aim.at - now.at;
         let ahead = to.y.atan2(to.x);
         let turns = (0..HEADINGS).map(|k| ahead + TAU * k as f64 / HEADINGS as f64);
-        let mut plans: Vec<(f64, f64)> = turns.flat_map(|yaw| [0.3, 0.65, 1.0].map(|s| (yaw, s * Boat::SPEED))).collect();
+        let mut plans: Vec<(f64, f64)> = turns.flat_map(|yaw| [0.3, 0.65, 1.0].map(|s| (yaw, s * now.pace))).collect();
         plans.extend([(now.yaw, 0.0), (now.yaw, -0.9), (now.yaw + 0.4, -0.9), (now.yaw - 0.4, -0.9), self.choice]);
         // Straight there at a steady pace, allowing for the current: what serves when nothing is in the way.
         for pace in [OUTLOOK, 0.6 * OUTLOOK] {
             let through = (to / pace).clamp_length_max(aim.limit) - now.flow;
-            plans.push((if through.length() > 0.22 { through.y.atan2(through.x) } else { now.yaw }, through.length().min(Boat::SPEED)));
+            plans.push((if through.length() > 0.22 { through.y.atan2(through.x) } else { now.yaw }, through.length().min(now.pace)));
         }
-        // Once there it lies still, bow into the current if there is one, rather than chase every half metre.
+        // Once there it lies still rather than chase every half metre: bow into the current if there is one, and so far
+        // aside that the stream itself carries it onto the spot.
         let rest = (aim.lane.is_none() && to.length() < REST.0).then(|| {
-            let yaw = if now.flow.length() > REST.1 { (-now.flow.y).atan2(-now.flow.x) } else { now.yaw };
-            (yaw, (to / OUTLOOK - now.flow).dot(way(yaw)).clamp(-0.6, Boat::SPEED))
+            let through = to * (2.0 / OUTLOOK) - now.flow;
+            let yaw = if now.flow.length() > REST.1 { through.to_angle() } else { now.yaw };
+            (yaw, through.dot(way(yaw)).clamp(-0.6, now.pace))
         });
         plans.extend(rest);
         let mut best = f64::INFINITY;

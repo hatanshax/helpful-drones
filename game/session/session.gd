@@ -77,9 +77,13 @@ func order(what: Dictionary) -> void:
 	_simulation.order(what)
 
 
-## The next step by the book for a vehicle: `step`, `person`, `place`, `at`, `orders`; empty when it is busy or done.
-func advice(unit: int) -> Dictionary:
-	return _simulation.advice(unit, assisted or coached)
+## The next step by the book for every vehicle: `step`, `person`, `place`, `at`, `orders`, `busy`; empty when it is done.
+func advise() -> Array:
+	return _simulation.advise(assisted or coached)
+
+
+func take(unit: int) -> void:
+	_simulation.take(unit)
 
 
 func _seat() -> void:

@@ -244,7 +244,8 @@ impl Helm {
         let driven = matches!(self.course, Course::Route | Course::Retrace);
         self.hitch.watch(real.p.truncate(), nav.yaw(), driven && (x.abs() > 0.1 || r.abs() > 0.2), dt);
         if driven && self.hitch.back > 0.0 {
-            (x, r) = (-0.5, 0.0);
+            // Backwards, unless it stands on its nose with its tail up on something: then down is ahead.
+            (x, r) = (if (nav.q * Vec3::X).z < -0.5 { 0.5 } else { -0.5 }, 0.0);
             if self.hitch.back == Hitch::BACK {
                 // Just begun: next time it tries the other side.
                 self.side = -self.side;
@@ -279,7 +280,7 @@ impl Helm {
             let flat = Vec3::new(yaw.cos(), yaw.sin(), 0.0);
             let way = (flat - up * flat.dot(up)).normalize_or(flat);
             let aside = up.cross(way);
-            let ray = |s: f64| world.ray(real.p + aside * s + up * 0.22, way, reach, crate::layer::SOLID, Some(body));
+            let ray = |s: f64| super::range(world, body, real.p + aside * s + up * 0.22, way, reach);
             [-0.36, 0.0, 0.36].iter().map(|s| ray(*s).filter(|h| h.normal.z < RAMP).map_or(reach, |h| h.distance)).fold(f64::INFINITY, f64::min)
         };
         if free(want) >= reach {
@@ -420,7 +421,7 @@ impl Helm {
             }
         };
         let vel = nav.vel.truncate();
-        let (goal, want) = self.cox.steer(world, b.body, Motion { at, yaw: nav.yaw(), vel, flow }, aim, dt);
+        let (goal, want) = self.cox.steer(world, b.body, Motion { at, yaw: nav.yaw(), vel, flow, pace: b.pace() }, aim, dt);
         let off = wrap(goal - nav.yaw());
         let ahead = if want < 0.0 { want } else { want * off.cos().max(0.0) };
         let surge = (vel - flow).dot(heading(nav));

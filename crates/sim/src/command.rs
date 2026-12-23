@@ -410,13 +410,16 @@ impl Sim {
         let way = match &self.units[k].craft {
             Craft::Air(_) => None,
             Craft::Ground(_) => self.twin.drive(from, to, near, self.water.as_ref(), |p| self.blocked(p)),
-            Craft::Sea(_) => self.water.as_ref().and_then(|w| match near {
-                // Close enough to see it all, the boat picks its place itself, and goes round a wall that lies between.
-                Some(r) if r < 4.0 && (to - from).length() < 12.0 => match berth(&self.world, w, to, r, from) {
-                    Some(at) if !self.twin.walled(from, at) => Some(vec![at]),
-                    spot => self.twin.sail(from, spot.unwrap_or(to), None, w),
-                },
-                _ => self.twin.sail(from, to, near, w),
+            Craft::Sea(b) => self.water.as_ref().and_then(|w| {
+                let sail = |to: Vec2, near: Option<f64>| self.twin.sail(from, to, near, w, b.pace(), |p| self.blocked(p));
+                match near {
+                    // Close enough to see it all, the boat picks its place itself, and goes round a wall that lies between.
+                    Some(r) if r < 4.0 && (to - from).length() < 12.0 => match berth(&self.world, w, to, r, from) {
+                        Some(at) if !self.twin.walled(from, at) => Some(vec![at]),
+                        spot => sail(spot.unwrap_or(to), None),
+                    },
+                    _ => sail(to, near),
+                }
             }),
         };
         way.filter(|w| !w.is_empty()).ok_or(Refusal::NoRoute { look: None })

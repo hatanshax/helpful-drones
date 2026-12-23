@@ -159,11 +159,41 @@ pub fn supply(s: &mut Sim) {
     }
 }
 
+/// On along somebody's path at a walk. True at its end.
+fn stride(s: &mut Sim, i: usize, dt: f64) -> bool {
+    let mut left = 1.0 * dt;
+    while left > 0.0 {
+        let Some(goal) = s.people[i].path.front().copied() else { break };
+        let to = goal - s.people[i].at.truncate();
+        let d = to.length();
+        let step = d.min(left);
+        let flat = if d > 1e-6 { s.people[i].at.truncate() + to / d * step } else { goal };
+        let z = s.footing(flat);
+        let p = &mut s.people[i];
+        if d > 1e-6 {
+            p.yaw = to.y.atan2(to.x);
+        }
+        p.at = flat.extend(z);
+        left -= step.max(1e-9);
+        if d <= step + 1e-9 {
+            p.path.pop_front();
+        }
+    }
+    s.people[i].path.is_empty()
+}
+
 /// People who can walk set off once they have been told where to go and the way is known to be safe.
 pub fn walk(s: &mut Sim, dt: f64) {
     for i in 0..s.people.len() {
         let p = &s.people[i];
-        if !p.spec.walks || p.spec.pinned > 0.0 || !p.conscious() || p.aboard.is_some() || p.crew.is_some() || p.stage < Stage::Contacted || p.stage == Stage::Safe {
+        if p.stage == Stage::Safe {
+            // Up from the landing to the others.
+            if !p.path.is_empty() && stride(s, i, dt) {
+                (s.people[i].posture, s.people[i].yaw) = (Posture::Sitting, s.scenario.seat(0).1);
+            }
+            continue;
+        }
+        if !p.spec.walks || p.spec.pinned > 0.0 || !p.conscious() || p.aboard.is_some() || p.crew.is_some() || p.stage < Stage::Contacted {
             continue;
         }
         let from = p.at.truncate();
@@ -182,25 +212,7 @@ pub fn walk(s: &mut Sim, dt: f64) {
             }
             continue;
         }
-        let mut left = 1.0 * dt;
-        while left > 0.0 {
-            let Some(goal) = s.people[i].path.front().copied() else { break };
-            let to = goal - s.people[i].at.truncate();
-            let d = to.length();
-            let step = d.min(left);
-            let flat = if d > 1e-6 { s.people[i].at.truncate() + to / d * step } else { goal };
-            let z = s.footing(flat);
-            let p = &mut s.people[i];
-            if d > 1e-6 {
-                p.yaw = to.y.atan2(to.x);
-            }
-            p.at = flat.extend(z);
-            left -= step.max(1e-9);
-            if d <= step + 1e-9 {
-                p.path.pop_front();
-            }
-        }
-        if s.people[i].path.is_empty() {
+        if stride(s, i, dt) {
             settle(s, i);
         }
     }
@@ -226,13 +238,8 @@ pub fn board(s: &mut Sim, dt: f64) {
         }
         let ashore = s.scenario.landings.iter().any(|l| (*l - frame.p.truncate()).length() < 7.0) && vel.length() < 0.5;
         if ashore && !seated.is_empty() {
-            for i in seated {
-                deliver(s, i);
-                let at = s.people[i].at.truncate();
-                // Onto the bank, towards the landing.
-                let to = s.scenario.landings.iter().copied().min_by(|a, b| (*a - at).length().total_cmp(&(*b - at).length())).unwrap_or(at);
-                let spot = to + (at - to).normalize_or(Vec2::X).perp() * (i as f64 * 0.9 - 1.5);
-                s.people[i].at = spot.extend(s.site.now.height(spot.x, spot.y));
+            for (n, i) in seated.into_iter().enumerate() {
+                disembark(s, i, n);
             }
             if let Craft::Sea(b) = &mut s.units[k].craft {
                 b.stow(&mut s.world, Vec::new());
@@ -279,6 +286,23 @@ pub fn board(s: &mut Sim, dt: f64) {
     }
 }
 
+/// The nth of a boatload is helped onto the bank by the medics and up to those who are there already.
+fn disembark(s: &mut Sim, i: usize, n: usize) {
+    let (place, yaw) = seat(s);
+    deliver(s, i);
+    if !s.people[i].conscious() {
+        (s.people[i].at, s.people[i].yaw) = (place.extend(s.footing(place)), yaw);
+        return;
+    }
+    let at = s.people[i].at.truncate();
+    let bank = s.scenario.landings.iter().copied().min_by(|a, b| (*a - at).length().total_cmp(&(*b - at).length())).unwrap_or(at);
+    let spot = bank + (at - bank).normalize_or(Vec2::X).perp() * (n as f64 * 0.9 - 1.0);
+    let path = crate::ops::crews::way(s, spot, place, 1.0, false, None).unwrap_or_default();
+    let floor = s.footing(spot);
+    let p = &mut s.people[i];
+    (p.at, p.posture, p.path) = (spot.extend(floor), Posture::Walking, path.into_iter().chain([place]).collect());
+}
+
 /// The boat has turned over. Everybody was given a life jacket on boarding.
 fn spill(s: &mut Sim, k: usize, seated: &[usize]) {
     let hull = s.units[k].frame(&s.world).p.truncate();
@@ -298,10 +322,10 @@ fn spill(s: &mut Sim, k: usize, seated: &[usize]) {
     }
 }
 
-/// Places on the boat's deck.
+/// Places on the boat's deck: behind the arch first, so that the bow stays up, then in front of it.
 pub fn seat_of(n: usize) -> Vec3 {
     let (row, side) = (n / 2, if n.is_multiple_of(2) { 1.0 } else { -1.0 });
-    Vec3::new(0.55 - 0.75 * row as f64, 0.27 * side, 0.24)
+    Vec3::new(row as f64 - 0.45, 0.27 * side, 0.24)
 }
 
 /// Vehicles doing harm: downwash, jets, tracks.

@@ -6,9 +6,9 @@ use crate::layout::{Batch, FINE, Layout, STRIDE, Strip};
 use godot::builtin::{Aabb, PackedByteArray, PackedFloat32Array, PackedVector2Array, PackedVector3Array, VarArray, VarDictionary, Vector2, Vector3, vdict};
 use godot::prelude::*;
 use half::f16;
-use hd_coach::{Coach, Guide, Post};
+use hd_coach::{Adviser, Coach, Operator, PATIENCE, Post};
 use hd_link::frame::{Act, Figure, Frame, Machine};
-use hd_link::{Host, Line, Operator, Source, State};
+use hd_link::{Host, Line, Source, State};
 use hd_sim::exam::Trial;
 use hd_sim::order::Order;
 use hd_sim::physics::{Terrain, Vec3};
@@ -41,8 +41,6 @@ struct Seen {
 
 /// Longest wait for an answer the player is waiting for, too.
 const PROMPT: Duration = Duration::from_millis(250);
-/// Seconds the player has to sort people before the command post does it.
-const PATIENCE: f64 = 25.0;
 
 #[derive(GodotClass)]
 #[class(base=RefCounted, init)]
@@ -53,7 +51,7 @@ struct Simulation {
     pictures: Option<Receiver<Pictures>>,
     seen: Seen,
     board: Option<Arc<Board>>,
-    guide: Guide,
+    adviser: Adviser,
     boom: Option<Receiver<f64>>,
     #[init(val = 1.0)]
     free: f64,
@@ -86,7 +84,7 @@ impl Simulation {
     #[func]
     fn open(&mut self, sites: GString, name: GString) {
         let (sites, name) = (PathBuf::from(sites.to_string()), name.to_string());
-        self.guide = Guide::default();
+        self.adviser = Adviser::default();
         (self.pictures, self.seen, self.board) = (None, Seen { water: -1.0, smoke: -1.0, ..Default::default() }, None);
         let host = Host::start(move || Sim::open(&sites, &name));
         self.admit(Some(host.line()));
@@ -215,7 +213,7 @@ impl Simulation {
         let plain = |v: serde_json::Result<serde_json::Value>| v.map_or(Variant::nil(), |v| to_variant(&v));
         let turned = host.refused();
         if let Some(board) = &self.board {
-            turned.iter().for_each(|(order, why)| self.guide.refused(board, order, why));
+            turned.iter().for_each(|(order, why)| self.adviser.refused(board, order, why));
         }
         turned.iter().map(|(o, r)| vdict! { "order" => &plain(serde_json::to_value(o)), "refusal" => &plain(serde_json::to_value(r)) }.to_variant()).collect()
     }
@@ -243,16 +241,30 @@ impl Simulation {
         });
     }
 
-    /// The next step by the book for a vehicle: `step`, `person`, `place`, `at` and `orders`; empty when there is none.
+    /// The next step by the book for every vehicle: `step`, `person`, `place`, `at` and `orders`, and whether it is `busy`
+    /// with that already; empty where there is none.
     #[func]
-    fn advice(&mut self, unit: i64, assisted: bool) -> VarDictionary {
-        let Some(board) = &self.board else { return VarDictionary::new() };
-        let Some(a) = usize::try_from(unit).ok().and_then(|k| self.guide.next(board, k, assisted)) else { return VarDictionary::new() };
-        let mut out: VarDictionary = serde_json::to_value(&a).map_or_else(|_| VarDictionary::new(), |v| to_variant(&v).to());
-        if let Some(at) = a.at {
-            out.set("at", point(at));
+    fn advise(&mut self, assisted: bool) -> VarArray {
+        let Some(board) = &self.board else { return VarArray::new() };
+        self.adviser.look(board, assisted);
+        let step = |k: usize| -> Option<VarDictionary> {
+            let a = self.adviser.next(k)?;
+            let mut out: VarDictionary = to_variant(&serde_json::to_value(a).ok()?).to();
+            if let Some(at) = a.at {
+                out.set("at", point(at));
+            }
+            out.set("busy", self.adviser.busy(k));
+            Some(out)
+        };
+        (0..board.units.len()).map(|k| step(k).unwrap_or_default().to_variant()).collect()
+    }
+
+    /// Has a vehicle do its next step.
+    #[func]
+    fn take(&mut self, unit: i64) {
+        if let (Some(host), Ok(k)) = (&self.host, usize::try_from(unit)) {
+            self.adviser.take(k).into_iter().for_each(|order| host.order(order));
         }
-        out
     }
 
     /// How much of the way from one point to another is free, 0 to 1: for a camera on a boom. The answer is that to the

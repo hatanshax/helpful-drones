@@ -27,7 +27,8 @@ pub struct Noise {
 pub const CLEAR: f64 = 3.0;
 /// Tremor of the ground when nothing goes on, dB.
 pub const REST: f64 = 34.0;
-/// The knock of somebody weak, dB.
+/// A knock of ordinary strength, and that of somebody weak, dB.
+const KNOCK: f64 = 74.0;
 const FAINT: f64 = 72.0;
 /// What the way into the rubble costs, and how much more of it from the air, dB.
 const CONTACT: f64 = 12.0;
@@ -55,6 +56,12 @@ pub fn shaken(n: &Noise, foot: Vec3) -> f64 {
 /// How far off even a faint knock stands out from a tremor, m.
 pub fn earshot(tremor: f64) -> f64 {
     10_f64.powf((FAINT - CONTACT - CLEAR - tremor) / 20.0)
+}
+
+/// About how far off somebody knocks who stands out from a tremor by a margin, m. Closer than one can tell it is right
+/// here, and farther than a ruin is wide it is not from under it.
+pub fn range(margin: f64, tremor: f64) -> f64 {
+    10_f64.powf((KNOCK - CONTACT - margin - tremor) / 20.0).clamp(2.0, 13.0)
 }
 
 /// Adds independent noises.

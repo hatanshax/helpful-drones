@@ -3,7 +3,7 @@
 use super::help;
 use crate::env::Quake;
 use crate::log::Fact;
-use crate::people::{Stage, Work};
+use crate::people::{Person, Stage, Work};
 use crate::scenario::{Event, Posture};
 use crate::sim::{Sim, Visitor};
 use crate::site::props;
@@ -19,7 +19,18 @@ pub struct Shake {
     struck: bool,
 }
 
+/// A crewed helicopter that has been here before, and whom it could not take along then.
+pub struct Sortie {
+    seconds: f64,
+    line: [Vec3; 2],
+    lift: Vec<String>,
+}
+
+/// Seconds from calling it once more until it is back.
+const RETURN: f64 = 150.0;
+
 pub fn step(s: &mut Sim) {
+    recall(s);
     while s.events.last().is_some_and(|e| e.0 <= s.time) {
         if let Some((_, event)) = s.events.pop() {
             begin(s, event);
@@ -37,7 +48,8 @@ fn begin(s: &mut Sim, event: Event) {
         }
         Event::Helicopter { at, seconds, line, lift, .. } => {
             s.note(None, Fact::HelicopterDue { seconds: at - s.time });
-            let over = lift.iter().filter_map(|id| s.people.iter().find(|p| p.spec.id == *id)).map(|p| p.at).next();
+            let over = lift.iter().filter_map(|id| s.people.iter().find(|p| p.spec.id == *id)).filter(|p| p.stage < Stage::Safe).map(|p| p.at).next();
+            s.ops.sortie = (!lift.is_empty()).then(|| Sortie { seconds, line, lift: lift.clone() });
             s.visitor = Some(Visitor { line, start: at, seconds, over, lift });
         }
         Event::Note { text, place, .. } => {
@@ -45,6 +57,17 @@ fn begin(s: &mut Sim, event: Event) {
             s.log.add(s.time, place, Fact::Note { text });
         }
     }
+}
+
+/// Whether a helicopter can take somebody: their place has been reported, and nobody else has them.
+fn waits(p: &Person, lift: &[String]) -> bool {
+    lift.contains(&p.spec.id) && (Stage::Located..Stage::Safe).contains(&p.stage) && p.crew.is_none() && p.aboard.is_none()
+}
+
+/// Whoever was found too late for the helicopter is not left behind: it is called once more.
+fn recall(s: &mut Sim) {
+    let Some(Sortie { seconds, line, lift }) = s.ops.sortie.take_if(|k| s.visitor.is_none() && s.people.iter().any(|p| waits(p, &k.lift))) else { return };
+    begin(s, Event::Helicopter { at: s.time + RETURN, warning: RETURN, seconds, line, lift });
 }
 
 fn shake(s: &mut Sim) {
@@ -123,12 +146,10 @@ fn fly(s: &mut Sim) {
         }
         if v.lifting(s.time) {
             for i in 0..s.people.len() {
-                let q = &mut s.people[i];
-                // The crew can only pick up those whose place has been reported.
-                let theirs = v.lift.contains(&q.spec.id) && (Stage::Located..Stage::Safe).contains(&q.stage) && q.crew.is_none() && q.aboard.is_none();
-                if !theirs {
+                if !waits(&s.people[i], &v.lift) {
                     continue;
                 }
+                let q = &mut s.people[i];
                 if let Some(hook) = v.hook(s.time) {
                     (q.at, q.posture) = (hook - Vec3::Z * 0.9, Posture::Sitting);
                 }

@@ -1,6 +1,7 @@
 //! The operation itself, ten times a second: what the vehicles sense, and what comes of it for people.
 
 pub mod blaze;
+pub mod clues;
 pub mod crews;
 mod events;
 mod help;
@@ -11,7 +12,7 @@ pub use help::{CLIMB, seat_of};
 pub use watch::LISTEN;
 
 use crate::exam::{Trial, Verdict};
-use crate::log::Fact;
+use crate::log::{Fact, Mark};
 use crate::people::Stage;
 use crate::sim::Sim;
 use crate::unit::Craft;
@@ -28,6 +29,8 @@ pub struct State {
     pub gaps: Vec<Option<hd_physics::Vec2>>,
     /// Places people have called about.
     pub calls: Vec<(f64, hd_physics::Vec2)>,
+    /// What may be a person and has not been looked into.
+    pub clues: clues::Clues,
     /// Seconds without a break in which a robot would have heard somebody knock in each ruin.
     pub listened: Vec<f64>,
     /// What is known about a building on fire, and for each vehicle with a hose how to fight it.
@@ -39,6 +42,7 @@ pub struct State {
     told: HashMap<(&'static str, usize, usize), f64>,
     /// Shaking to come: start and strength.
     pub(crate) shake: Option<events::Shake>,
+    pub(crate) sortie: Option<events::Sortie>,
     pub(crate) smouldering: bool,
     /// Seconds for which everything has been searched and somebody still been missing.
     vain: f64,
@@ -82,6 +86,7 @@ pub fn tick(s: &mut Sim, dt: f64) {
         blaze::look(s, dt * 2.0);
     }
     watch::sound(s);
+    settle(s);
     watch::gas(s);
     watch::changes(s);
     help::talk(s, dt);
@@ -105,6 +110,13 @@ pub fn tick(s: &mut Sim, dt: f64) {
         blaze::attack(s);
     }
     finish(s);
+}
+
+/// Clues that lead to people whose place is known by now are done with.
+fn settle(s: &mut Sim) {
+    let reported = s.reports.iter().filter(|r| !r.gone && r.mark == Mark::Person).map(|r| r.at);
+    let found = (0..s.people.len()).filter(|i| s.people[*i].stage >= Stage::Located).map(|i| s.placed(i)).chain(reported).collect();
+    s.ops.clues.settle(found);
 }
 
 /// Share of a sector that has to be looked at before it counts as searched.

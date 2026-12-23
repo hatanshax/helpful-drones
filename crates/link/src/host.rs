@@ -1,8 +1,8 @@
 //! Runs a simulation on its own thread, in step with the clock, so that whatever shows it never waits for it.
 
 use crate::Frame;
-use crate::operators::Operator;
 use crate::station::Station;
+use hd_coach::Operator;
 use hd_sim::log::Entry;
 use hd_sim::order::Order;
 use hd_sim::site::Fault;

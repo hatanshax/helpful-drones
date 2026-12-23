@@ -180,6 +180,19 @@ pub struct CallView {
     pub at: Vec2,
 }
 
+/// Something that showed or was heard, may be a person, and has not been looked into yet.
+#[derive(Clone, Debug, Serialize)]
+pub struct ClueView {
+    pub id: usize,
+    /// The vehicle that came across it last, and when.
+    pub unit: String,
+    pub time: f64,
+    pub at: Vec3,
+    /// Knocking heard from below rather than a shape.
+    pub heard: bool,
+    pub confidence: f64,
+}
+
 /// A collapsed house, once somebody has seen it.
 #[derive(Clone, Debug, Serialize)]
 pub struct RuinView {
@@ -300,6 +313,7 @@ pub struct Board {
     pub sectors: Vec<SectorView>,
     pub ruins: Vec<RuinView>,
     pub calls: Vec<CallView>,
+    pub clues: Vec<ClueView>,
     /// Seconds until shaking, negative while it lasts.
     pub shake: Option<f64>,
     /// Seconds until a crewed helicopter arrives, negative while it is here.
@@ -365,6 +379,13 @@ impl Board {
                 .iter()
                 .filter(|c| !s.people.iter().any(|p| p.stage >= Stage::Located && (p.at.truncate() - c.1).length() < 20.0))
                 .map(|c| CallView { time: c.0, at: c.1 })
+                .collect(),
+            clues: s
+                .ops
+                .clues
+                .open()
+                .iter()
+                .map(|c| ClueView { id: c.id, unit: s.units[c.unit].id.clone(), time: c.time, at: c.at, heard: c.heard, confidence: c.confidence })
                 .collect(),
             shake: s.ops.shake.as_ref().map(|k| k.at - s.time),
             helicopter: s.visitor.as_ref().map(|v| v.start - s.time),
@@ -476,12 +497,11 @@ fn person(s: &Sim, i: usize) -> PersonView {
     let report = s.reports.iter().find(|r| !r.gone && r.mark == Mark::Person && r.person == Some(i));
     let met = p.stage >= Stage::Contacted;
     let talked = p.told > 0;
-    let moving = p.stage >= Stage::Extracting;
     PersonView {
         id: p.spec.id.clone(),
         report: report.map(|r| r.id),
         stage: p.stage,
-        at: if moving { p.at } else { report.map_or(p.at, |r| r.at) },
+        at: s.placed(i),
         tag: p.tag,
         name: talked.then(|| p.spec.name.clone()),
         age: talked.then_some(p.spec.age),
@@ -517,6 +537,13 @@ fn afloat(s: &Sim, p: Vec3) -> bool {
 }
 
 impl Sim {
+    /// Where somebody who has been found is on the map: where they were reported, until they are on their way.
+    pub fn placed(&self, i: usize) -> Vec3 {
+        let p = &self.people[i];
+        let report = || self.reports.iter().find(|r| !r.gone && r.mark == Mark::Person && r.person == Some(i));
+        if p.stage >= Stage::Extracting { p.at } else { report().map_or(p.at, |r| r.at) }
+    }
+
     pub fn score(&self) -> Score {
         let fates: Vec<Fate> = self
             .people

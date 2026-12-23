@@ -1,6 +1,6 @@
 //! A simulation and everybody who has a hand in it.
 
-use crate::operators::Operator;
+use hd_coach::Operator;
 use hd_sim::physics::World;
 use hd_sim::unit::Real;
 use hd_sim::view::Board;

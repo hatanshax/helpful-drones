@@ -224,6 +224,30 @@ fn boat_speed_and_drift() {
     assert!((v.y - 1.5).abs() < 0.15);
 }
 
+/// What a way across a stream is planned with has to be true of a full boat as well.
+#[test]
+fn a_loaded_boat_keeps_its_trim_and_makes_its_pace() {
+    let air = calm();
+    for aboard in 0..=4 {
+        let (mut w, mut water) = pool(3.0, Vec2::ZERO);
+        water.ruffle(4.0, Vec2::NEG_X, 5);
+        let mut b = Boat::new(&mut w, Pose::at(Vec3::new(-60.0, 0.0, 0.05)));
+        b.stow(&mut w, (0..aboard).map(|n| (hd_sim::ops::seat_of(n) + Vec3::Z * 0.05, 62.0)).collect());
+        let (mut speed, mut nose, mut n) = (0.0, 0.0, 0.0);
+        for i in 0..(24.0 / DT) as usize {
+            let f = w.body(b.body).frame();
+            let turn = -300.0 * (f.q * Vec3::X).y - 250.0 * w.body(b.body).spin.z;
+            b.thrust(1e4, turn, w.body(b.body).vel.x);
+            sail(&mut w, &mut b, &water, &air, DT);
+            if i as f64 * DT > 12.0 {
+                (speed, nose, n) = (speed + w.body(b.body).vel.x, nose + (f.q * Vec3::X).z, n + 1.0);
+            }
+        }
+        println!("{aboard} aboard: {:.2} m/s, planned with {:.2}, nose up {:.3}", speed / n, b.pace(), nose / n);
+        assert!(speed / n > 0.96 * b.pace() && speed / n < 1.35 * b.pace() && (nose / n).abs() < 0.06);
+    }
+}
+
 #[test]
 fn waves_carry_a_boat_along_and_do_not_draw_it_to_where_they_come_from() {
     let air = calm();

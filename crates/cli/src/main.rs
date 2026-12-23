@@ -3,6 +3,7 @@
 mod prepare;
 mod sweep;
 
+use hd_coach::{Coach, Novice, Operator};
 use hd_link::Source;
 use hd_sim::site::Fault;
 use hd_sim::view::Board;
@@ -10,7 +11,7 @@ use hd_sim::{Scenario, Sim};
 use std::path::PathBuf;
 use std::time::Instant;
 
-const HELP: &str = "drones <command> [--sites DIR]
+const HELP: &str = "drones <command> [--sites DIR] [--novice]
 
   list                      sites and their scenarios
   prepare [SITE/SCENARIO]   work out collapses, floods and smoke ahead of time (all when omitted)
@@ -24,7 +25,25 @@ const HELP: &str = "drones <command> [--sites DIR]
   demo SITE/SCENARIO [SEED] let the coach play the mission and print what happened
   sweep SITE/SCENARIO N [FROM]  let the coach play it N times, each time in other gusts, and compare
   trace SITE/SCENARIO UNIT S [SEED [FROM EVERY]]
-                            as demo, but print where one vehicle is up to S, every five seconds or as given";
+                            as demo, but print where one vehicle is up to S, every five seconds or as given
+
+With --novice, a mission is played by somebody who has one pair of hands, takes their time, and does nothing but the next step.";
+
+/// Who plays.
+#[derive(Clone, Copy)]
+pub enum Player {
+    Coach,
+    Novice,
+}
+
+impl Player {
+    fn sit(self, seed: u64) -> Box<dyn Operator> {
+        match self {
+            Self::Coach => Box::new(Coach::default()),
+            Self::Novice => Box::new(Novice::new(seed)),
+        }
+    }
+}
 
 fn main() -> Result<(), Fault> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -35,6 +54,13 @@ fn main() -> Result<(), Fault> {
             PathBuf::from(dir)
         }
         _ => PathBuf::from(std::env::var("HD_SITES").unwrap_or_else(|_| "sites".into())),
+    };
+    let who = match args.iter().position(|a| a == "--novice") {
+        Some(i) => {
+            args.remove(i);
+            Player::Novice
+        }
+        None => Player::Coach,
     };
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words[..] {
@@ -63,13 +89,13 @@ fn main() -> Result<(), Fault> {
         ["truth", name, seconds] => truth(&sites, name, seconds.parse()?),
         ["near", name, x, y] => near(&sites, name, hd_sim::physics::Vec2::new(x.parse()?, y.parse()?), 0.0),
         ["near", name, x, y, seconds] => near(&sites, name, hd_sim::physics::Vec2::new(x.parse()?, y.parse()?), seconds.parse()?),
-        ["demo", name] => demo(&sites, name, None),
-        ["demo", name, seed] => demo(&sites, name, Some(seed.parse()?)),
-        ["sweep", name, runs] => sweep::sweep(&sites, name, 0, runs.parse()?),
-        ["sweep", name, runs, first] => sweep::sweep(&sites, name, first.parse()?, runs.parse()?),
-        ["trace", name, unit, seconds] => trace(&sites, name, unit, None, [0.0, 5.0, seconds.parse()?]),
-        ["trace", name, unit, seconds, seed] => trace(&sites, name, unit, Some(seed.parse()?), [0.0, 5.0, seconds.parse()?]),
-        ["trace", name, unit, seconds, seed, from, every] => trace(&sites, name, unit, Some(seed.parse()?), [from.parse()?, every.parse()?, seconds.parse()?]),
+        ["demo", name] => demo(&sites, name, None, who),
+        ["demo", name, seed] => demo(&sites, name, Some(seed.parse()?), who),
+        ["sweep", name, runs] => sweep::sweep(&sites, name, 0, runs.parse()?, who),
+        ["sweep", name, runs, first] => sweep::sweep(&sites, name, first.parse()?, runs.parse()?, who),
+        ["trace", name, unit, seconds] => trace(&sites, name, unit, None, [0.0, 5.0, seconds.parse()?], who),
+        ["trace", name, unit, seconds, seed] => trace(&sites, name, unit, Some(seed.parse()?), [0.0, 5.0, seconds.parse()?], who),
+        ["trace", name, unit, seconds, seed, from, every] => trace(&sites, name, unit, Some(seed.parse()?), [from.parse()?, every.parse()?, seconds.parse()?], who),
         _ => {
             println!("{HELP}");
             Ok(())
@@ -165,14 +191,14 @@ fn open(sites: &std::path::Path, name: &str, seed: Option<u64>) -> Result<Sim, F
     Sim::build(sites, scenario)
 }
 
-fn trace(sites: &std::path::Path, name: &str, unit: &str, seed: Option<u64>, [from, every, seconds]: [f64; 3]) -> Result<(), Fault> {
-    let mut coach = hd_coach::Coach::default();
+fn trace(sites: &std::path::Path, name: &str, unit: &str, seed: Option<u64>, [from, every, seconds]: [f64; 3], who: Player) -> Result<(), Fault> {
     let mut sim = open(sites, name, seed)?;
+    let mut player = who.sit(sim.scenario.seed);
     let k = sim.unit(unit).ok_or_else(|| format!("no unit {unit}"))?;
-    coach.play(&mut sim, from);
+    player.play(&mut sim, from);
     while sim.time < seconds && !sim.over {
         let until = (sim.time + every).min(seconds);
-        coach.play(&mut sim, until);
+        player.play(&mut sim, until);
         let b = Board::of(&sim);
         let u = &b.units[k];
         let goal = u.route.first().map_or("-".into(), |p| format!("({:.1}, {:.1}, {:.1})", p.x, p.y, p.z));
@@ -187,7 +213,7 @@ fn trace(sites: &std::path::Path, name: &str, unit: &str, seed: Option<u64>, [fr
             hd_sim::unit::Craft::Ground(c) => format!("belts {:4.1} {:4.1} touching {met:?}", c.belts[0], c.belts[1]),
             hd_sim::unit::Craft::Air(_) => String::new(),
         };
-        let now = coach.advice[k].as_ref().map_or("-".into(), |a| format!("{:?} {}", a.step, a.person.as_ref().or(a.place.as_ref()).map_or("", String::as_str)));
+        let now = player.advice(k).map_or("-".into(), |a| format!("{:?} {}", a.step, a.person.as_ref().or(a.place.as_ref()).map_or("", String::as_str)));
         println!(
             "{:6.1}  {now:16} {machine} ({:6.1}, {:6.1}, {:5.1}) really ({:6.1}, {:6.1}, {:5.1}) nose {:4.2} up {:4.2} facing {:3.0}, {:4.1} m/s, height {:4.1}, {:?}{:?} to {goal}, battery {:.0} %, link {:.2} {:.2}, noise {:.0} dB, hears {:?}, {:?}",
             b.time,
@@ -215,12 +241,12 @@ fn trace(sites: &std::path::Path, name: &str, unit: &str, seed: Option<u64>, [fr
     Ok(())
 }
 
-fn demo(sites: &std::path::Path, name: &str, seed: Option<u64>) -> Result<(), Fault> {
-    let mut coach = hd_coach::Coach::default();
+fn demo(sites: &std::path::Path, name: &str, seed: Option<u64>, who: Player) -> Result<(), Fault> {
     let mut sim = open(sites, name, seed)?;
+    let mut player = who.sit(sim.scenario.seed);
     let clock = Instant::now();
-    coach.play(&mut sim, 3600.0);
-    let mut notes = coach.notes.iter().peekable();
+    player.play(&mut sim, 3600.0);
+    let mut notes = player.notes().iter().peekable();
     for e in &sim.log.entries {
         while let Some((time, note)) = notes.next_if(|r| r.0 <= e.time) {
             println!("{time:7.1}      {note}");

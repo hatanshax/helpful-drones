@@ -72,7 +72,11 @@ fn a_program_flies_a_mission_of_its_own() {
     let seen = p.get(json!({ "do": "chart", "layer": "seen" }));
     let known = seen["values"].as_array().expect("cells").iter().filter(|v| !v.is_null()).count();
     assert!((100..seen["nx"].as_u64().unwrap_or(0) as usize * 70).contains(&known), "{known}");
-    assert_eq!(p.get(json!({ "do": "advice" }))[0]["step"], "search");
+    // What it is advised to do it can order as it stands.
+    let advice = p.get(json!({ "do": "advice" }))[0].take();
+    assert!(advice["step"].is_string() && advice["orders"].as_array().is_some_and(|a| !a.is_empty()), "{advice}");
+    let done = p.get(json!({ "do": "step", "orders": advice["orders"] }));
+    assert!(done["answers"].as_array().is_some_and(|a| a.iter().all(Value::is_null)), "{advice} {}", done["answers"]);
 
     // With somebody else at the controls the mission goes on by itself.
     p.get(json!({ "do": "coach", "on": true }));

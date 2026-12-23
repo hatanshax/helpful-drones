@@ -1,5 +1,6 @@
 //! The command post's standing duties: sort by urgency, send crews, pull them out in time.
 
+use crate::Operator;
 use hd_sim::ops::GAS;
 use hd_sim::order::Order;
 use hd_sim::people::{Stage, Tag, Work};
@@ -56,7 +57,8 @@ impl Post {
         Self { patience, met: HashMap::new(), asked: HashMap::new(), alarm: false }
     }
 
-    pub fn act(&mut self, b: &Board, out: &mut Vec<Order>) {
+    /// What is due now.
+    pub fn duties(&mut self, b: &Board, out: &mut Vec<Order>) {
         for p in b.people.iter().filter(|p| p.stage >= Stage::Contacted && p.stage < Stage::Safe && p.tag.is_none()) {
             let since = *self.met.entry(p.id.clone()).or_insert(b.time);
             if let (Some(tag), Some(report)) = (sort(p), p.report)
@@ -89,5 +91,13 @@ impl Post {
             self.asked.insert(report, b.time);
             out.push(Order::Send { crew: crew.id.clone(), report });
         }
+    }
+}
+
+impl Operator for Post {
+    fn act(&mut self, board: &Board) -> Vec<Order> {
+        let mut out = Vec::new();
+        self.duties(board, &mut out);
+        out
     }
 }

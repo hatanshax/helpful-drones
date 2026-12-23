@@ -1,6 +1,6 @@
 //! The same mission in many winds: how reliably does it work out?
 
-use hd_coach::Coach;
+use crate::Player;
 use hd_sim::people::Stage;
 use hd_sim::physics::Vec3;
 use hd_sim::site::Fault;
@@ -20,15 +20,15 @@ struct Run {
     lean: Vec<(String, f64)>,
 }
 
-/// Lets the coach play the mission once per seed, on as many threads as rayon has (`RAYON_NUM_THREADS`).
-pub fn sweep(sites: &Path, name: &str, first: u64, runs: u64) -> Result<(), Fault> {
+/// Has the mission played once per seed, on as many threads as rayon has (`RAYON_NUM_THREADS`).
+pub fn sweep(sites: &Path, name: &str, first: u64, runs: u64, who: Player) -> Result<(), Fault> {
     let scenario = Scenario::read(sites, name)?;
     let mut all = (0..runs)
         .into_par_iter()
         .map(|i| {
             let mut varied = scenario.clone();
             varied.seed = scenario.seed + first + i;
-            play(Sim::build(sites, varied).map_err(|e| e.to_string())?)
+            play(Sim::build(sites, varied).map_err(|e| e.to_string())?, who)
         })
         .collect::<Result<Vec<_>, String>>()?;
     all.sort_by_key(|r| r.seed);
@@ -43,12 +43,12 @@ pub fn sweep(sites: &Path, name: &str, first: u64, runs: u64) -> Result<(), Faul
     Ok(())
 }
 
-fn play(mut sim: Sim) -> Result<Run, String> {
-    let mut coach = Coach::default();
+fn play(mut sim: Sim, who: Player) -> Result<Run, String> {
+    let mut player = who.sit(sim.scenario.seed);
     let mut lean: Vec<(String, f64)> = sim.units.iter().map(|u| (u.id.clone(), 0.0)).collect();
     while !sim.over && sim.time < 7200.0 {
         let next = sim.time + 0.4;
-        coach.play(&mut sim, next);
+        player.play(&mut sim, next);
         for (u, most) in sim.units.iter().zip(&mut lean) {
             most.1 = most.1.max((u.frame(&sim.world).q * Vec3::Z).z.clamp(-1.0, 1.0).acos().to_degrees());
         }
@@ -57,7 +57,8 @@ fn play(mut sim: Sim) -> Result<Run, String> {
     Ok(Run {
         seed: sim.scenario.seed,
         time: sim.time,
-        total: score.total,
+        // What counts in a test are its marks.
+        total: sim.trial.as_ref().map_or(score.total, |t| t.marks),
         safe: sim.people.iter().filter(|p| p.stage == Stage::Safe).count(),
         people: sim.people.len(),
         lean,

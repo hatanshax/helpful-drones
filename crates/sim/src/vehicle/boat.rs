@@ -18,6 +18,9 @@ const ASTERN: f64 = 0.45;
 /// How far each jet sits from the centreline, m.
 const SPREAD: f64 = 0.32;
 const COLUMNS: (usize, usize) = (12, 5);
+/// Speed at which its bow wave is as long as the hull, m/s, and what making waves costs beyond it, as a share of its weight.
+const HUMP: f64 = 2.525;
+const WAVES: f64 = 0.13;
 
 pub struct Boat {
     pub body: BodyId,
@@ -41,7 +44,7 @@ fn keel(x: f64, y: f64) -> f64 {
 impl Boat {
     pub const MASS: f64 = 85.0;
     pub const PAYLOAD: f64 = 300.0;
-    /// What it makes good through the water with somebody aboard, m/s.
+    /// The most that is ever asked of it through the water, m/s.
     pub const SPEED: f64 = 3.6;
 
     fn definition(load: &[(Vec3, f64)]) -> BodyDef {
@@ -99,9 +102,21 @@ impl Boat {
         self.throttle = [ahead - twist, ahead + twist].map(|f| if f >= 0.0 { (f / most).sqrt().min(1.0) } else { -(f / least).sqrt().min(1.0) });
     }
 
-    /// Roughly what the hull resists at a speed through the water, N.
+    /// Roughly what the hull resists at a speed through the water, N: friction, and the waves it makes with its weight.
     pub fn drag(&self, speed: f64) -> f64 {
-        speed * (17.0 + (12.0 + 0.03 * (Self::MASS + self.aboard())) * speed.abs())
+        let hump = (speed / HUMP).powi(4);
+        speed * (13.5 + 9.5 * speed.abs()) + WAVES * G * (Self::MASS + self.aboard()) * hump / (1.0 + hump) * speed.signum()
+    }
+
+    /// What it makes good through the water with whoever is aboard, m/s, and still has something left to steer with.
+    pub fn pace(&self) -> f64 {
+        let spare = |v: f64| 1.6 * THRUST * (1.0 - v / JET) - self.drag(v);
+        let (mut low, mut high) = (0.0, Self::SPEED);
+        for _ in 0..12 {
+            let v = 0.5 * (low + high);
+            *(if spare(v) > 0.0 { &mut low } else { &mut high }) = v;
+        }
+        high
     }
 
     pub fn aboard(&self) -> f64 {
@@ -146,8 +161,8 @@ impl Boat {
                     // Water presses at right angles to its surface.
                     let mut f = (-swell.slope).extend(1.0) * lift;
                     // Lengthwise: skin friction, plus wave-making in proportion to displacement past the hump.
-                    let hump = (slip.x / (0.5 * (G * LENGTH).sqrt())).powi(4);
-                    let waves = 0.13 * lift * hump / (1.0 + hump) * slip.x.signum();
+                    let hump = (slip.x / HUMP).powi(4);
+                    let waves = WAVES * lift * hump / (1.0 + hump) * slip.x.signum();
                     // Sideways the immersed flank is a bluff plate, shared by the columns across it.
                     let flank = 0.5 * 1000.0 * 1.2 * sunk / BEAM;
                     let side = Vec3::new(

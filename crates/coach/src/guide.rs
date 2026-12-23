@@ -13,7 +13,7 @@ use hd_sim::scenario::Posture;
 use hd_sim::twin::inside;
 use hd_sim::unit::{Item, LOOKOUT, Model};
 use hd_sim::vehicle::{Course, Mode};
-use hd_sim::view::{Board, PersonView, RuinView, SectorView, UnitView};
+use hd_sim::view::{Board, ClueView, PersonView, RuinView, SectorView, UnitView};
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -122,10 +122,10 @@ const OUTSIDE: f64 = 11.0;
 const SILL: f64 = 6.0;
 /// Share of an area that counts as searched.
 const DONE: f64 = 0.9;
+/// How sure a detector has to be of a person before their place is reported without a closer look.
+const SURE: f64 = 0.6;
 /// How close to the middle of a ruin a robot stops to listen, m.
 const EARSHOT: f64 = 13.0;
-/// Level of a knock on concrete as felt one metre away, dB.
-const KNOCK: f64 = 62.0;
 /// Narrow enough to judge someone's condition from the talking height, rad.
 const CLOSE_UP: f64 = 0.30;
 const WIDE: f64 = 0.96;
@@ -147,6 +147,8 @@ fn patience(step: Step, model: Model) -> f64 {
         (Step::Meet, _) => 150.0,
         // As long as somebody answers, more is said well before that.
         (Step::Talk, _) => 60.0,
+        // Something hides it from here: from another side, later.
+        (Step::Inspect, _) => 90.0,
         (Step::Alongside | Step::Aboard, _) => 75.0,
         (Step::Listen, _) => 60.0,
         (Step::Visit, _) => 240.0,
@@ -286,13 +288,19 @@ fn report(b: &Board, u: &UnitView) -> Option<Advice> {
     {
         return Some(Advice::new(Step::AllClear, vec![Order::Unmark { report: r.id }]).at(r.at));
     }
-    let s = u
-        .sightings
-        .iter()
-        .filter(|s| s.confidence > 0.6 && !b.people.iter().any(|p| (p.at - s.at).length() < 5.0) && !b.reports.iter().any(|r| (r.at - s.at).length() < 4.0))
-        .max_by(|a, b| a.confidence.total_cmp(&b.confidence))?;
-    let at = Vec2::new(s.frame[0] + s.frame[2], s.frame[1] + s.frame[3]) * 0.5;
-    Some(Advice::new(Step::Report, vec![Order::Mark { unit: u.id.clone(), mark: Mark::Person, at }]).at(s.at))
+    let new = |at: Vec3| !b.people.iter().any(|p| (p.at - at).length() < 5.0) && !b.reports.iter().any(|r| (r.at - at).length() < 4.0);
+    if let Some(s) = u.sightings.iter().filter(|s| s.confidence > SURE && new(s.at)).max_by(|a, b| a.confidence.total_cmp(&b.confidence)) {
+        let at = Vec2::new(s.frame[0] + s.frame[2], s.frame[1] + s.frame[3]) * 0.5;
+        return Some(Advice::new(Step::Report, vec![Order::Mark { unit: u.id.clone(), mark: Mark::Person, at }]).at(s.at));
+    }
+    // Out of the picture by now, but the recording has them.
+    let c = b.clues.iter().find(|c| !c.heard && c.confidence > SURE && own(b, u, c) && new(c.at))?;
+    Some(Advice::new(Step::Report, vec![Order::Pin { mark: Mark::Person, at: c.at }]).at(c.at))
+}
+
+/// Whether it is for this vehicle to deal with a clue: it came across it, or whichever did is out of action.
+fn own(b: &Board, u: &UnitView, c: &ClueView) -> bool {
+    c.unit == u.id || b.units.iter().any(|o| o.id == c.unit && o.harm.is_some())
 }
 
 /// A faint shape: worth a closer look before anybody is sent there.
@@ -300,14 +308,36 @@ fn inspect(b: &Board, u: &UnitView) -> Option<Advice> {
     let s = u
         .sightings
         .iter()
-        .filter(|s| s.confidence <= 0.6 && s.at.z > -50.0 && !b.people.iter().any(|p| (p.at - s.at).length() < 6.0))
+        .filter(|s| s.confidence <= SURE && s.at.z > -50.0 && !b.people.iter().any(|p| (p.at - s.at).length() < 6.0))
         .max_by(|a, b| a.confidence.total_cmp(&b.confidence))?;
-    let on = u.camera.on.is_some_and(|p| (p - s.at).length() < 2.0) && u.camera.fov < CLOSE_UP * 1.4;
-    let mut orders = if on { Vec::new() } else { watch(u, s.at, CLOSE_UP) };
-    if u.model == Model::Crawler && !bound_for(u, s.at.truncate(), 5.5) {
-        orders.push(Order::Reach { unit: u.id.clone(), x: s.at.x, y: s.at.y, z: None, speed: Some(1.0), near: Some(4.0) });
+    Some(Advice::new(Step::Inspect, approach(u, s.at)).at(s.at))
+}
+
+/// The camera close on something, and a robot near enough to it.
+fn approach(u: &UnitView, at: Vec3) -> Vec<Order> {
+    let on = u.camera.on.is_some_and(|p| (p - at).length() < 2.0) && u.camera.fov < CLOSE_UP * 1.4;
+    let mut orders = if on { Vec::new() } else { watch(u, at, CLOSE_UP) };
+    if u.model == Model::Crawler && !bound_for(u, at.truncate(), 5.5) && (u.at - at).length() > 5.5 {
+        orders.push(Order::Reach { unit: u.id.clone(), x: at.x, y: at.y, z: None, speed: Some(1.0), near: Some(4.0) });
     }
-    Some(Advice::new(Step::Inspect, orders).at(s.at))
+    orders
+}
+
+/// Back to a faint shape that showed in passing: the nearest that no other vehicle is on its way to.
+fn recheck(b: &Board, u: &UnitView, skip: Skip, here: impl Fn(&ClueView) -> bool) -> Option<Advice> {
+    let name = |c: &ClueView| format!("clue {}", c.id);
+    let taken = |c: &ClueView| b.units.iter().any(|o| o.id != u.id && o.harm.is_none() && o.camera.on.is_some_and(|p| (p - c.at).length() < 2.0));
+    let far = |c: &ClueView| (c.at.truncate() - u.at.truncate()).length();
+    let c = b.clues.iter().filter(|c| !c.heard && c.confidence <= SURE && here(c) && !taken(c) && !skip(&name(c))).min_by(|a, c| far(a).total_cmp(&far(c)))?;
+    let mut orders = approach(u, c.at);
+    if u.flying {
+        let spot = c.at.truncate() + away(u, c.at) * 9.0;
+        if !bound_for(u, c.at.truncate(), 11.0) && !(u.route.is_empty() && far(c) < 13.0) {
+            orders.extend(thermal(u, false));
+            orders.push(Order::Go { unit: u.id.clone(), route: vec![stop(u, spot, c.at.z + TALK, 9.0)] });
+        }
+    }
+    Some(Advice { place: Some(name(c)), ..Advice::new(Step::Inspect, orders).at(c.at) })
 }
 
 /// The camera is where it was sent, so what it does not show is not there.
@@ -333,9 +363,15 @@ fn rubble(b: &Board, p: &PersonView) -> bool {
     b.ruins.iter().any(|r| (r.at - p.at.truncate()).length() < 8.0)
 }
 
+/// Whether somebody is a robot's to talk to rather than up on a roof. Who lies in a collapsed house is marked on top of it
+/// when seen from the air, and is down inside all the same.
+fn low(b: &Board, u: &UnitView, p: &PersonView) -> bool {
+    p.at.z - u.at.z < 3.0 || p.posture == Some(Posture::Lying) && rubble(b, p)
+}
+
 /// Whether a robot is with somebody under rubble, or on its way: it is heard there, an aircraft is not.
 fn robot(b: &Board, p: &PersonView) -> bool {
-    let near = |o: &UnitView| p.at.z - o.at.z < 3.0 && ((o.at - p.at).length() < 14.0 || bound_for(o, p.at.truncate(), 12.0));
+    let near = |o: &UnitView| low(b, o, p) && ((o.at - p.at).length() < 14.0 || bound_for(o, p.at.truncate(), 12.0));
     rubble(b, p) && b.units.iter().any(|o| o.model == Model::Crawler && o.harm.is_none() && near(o))
 }
 
@@ -526,6 +562,9 @@ fn errand(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
         let orders = if wide { vec![Order::Look { unit: id.clone(), yaw: 0.0, pitch: -1.15, fov: Some(WIDE), pan: 0.0 }] } else { Vec::new() };
         return Some(Advice { place: Some(s.name.en.clone()), ..Advice::new(Step::Search, orders) });
     }
+    if let Some(a) = recheck(b, u, skip, |c| !roofed(c.at.truncate())) {
+        return Some(a);
+    }
     let called = |s: &SectorView| b.calls.iter().any(|c| inside(&s.outline, c.at));
     let Some(open) = open().min_by(|a, c| called(c).cmp(&called(a)).then((middle(a) - here).length().total_cmp(&(middle(c) - here).length()))) else {
         return again(b, u);
@@ -645,11 +684,12 @@ fn lanes(u: &UnitView, s: &SectorView, crosswise: bool) -> Vec<Stop> {
     out
 }
 
-/// The second search. One look finds nine out of ten: once everybody known of is being brought in and the mission still
-/// goes on, the area where most may have been missed is flown again, across the first lanes.
+/// The second search. One look finds nine out of ten: rather than wait on the ground, an aircraft with nothing else to do
+/// flies the area where most may have been missed once more, across the first lanes. Where a robot has yet to listen, last.
 fn again(b: &Board, u: &UnitView) -> Option<Advice> {
-    let settled = b.people.iter().all(|p| p.stage >= Stage::Extracting) && b.ruins.iter().all(|r| r.listened);
-    let s = b.sectors.iter().filter(|s| s.seen < 0.995 && !s.inside).min_by(|a, c| a.seen.total_cmp(&c.seen)).filter(|_| settled)?;
+    let robot = b.units.iter().any(|o| o.model == Model::Crawler && o.harm.is_none());
+    let hush = |s: &SectorView| robot && b.ruins.iter().any(|r| !r.listened && inside(&s.outline, r.at));
+    let s = b.sectors.iter().filter(|s| s.seen < 0.995 && !s.inside).min_by(|a, c| hush(a).cmp(&hush(c)).then(a.seen.total_cmp(&c.seen)))?;
     let mut route = lanes(u, s, true);
     route.iter_mut().for_each(|p| p.speed = Some(6.0));
     Some(Advice { place: Some(s.name.en.clone()), at: Some(middle(s).extend(u.home.z)), ..Advice::new(Step::Search, scan(u, route)) })
@@ -661,17 +701,13 @@ fn ground(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
     if let Some(a) = ready(u).or_else(|| report(b, u)) {
         return Some(a);
     }
-    // Told once, the map keeps every plan away from there; stuck again beside the mark, only a new plan helps.
-    let marked = |p: Vec3, far: f64| b.reports.iter().any(|r| r.mark == Mark::Blocked && (r.at - p).length() < far);
-    let ahead = (here + Vec2::from_angle((90.0 - u.heading).to_radians()) * 1.6).extend(u.at.z);
-    if u.stuck && !marked(ahead, 3.0) {
-        return Some(Advice::new(Step::Blocked, vec![Order::Pin { mark: Mark::Blocked, at: ahead }, Order::Mode { unit: id.clone(), mode: Mode::Home }]).at(ahead));
+    if let Some(a) = barred(b, u, 1.6, Order::Mode { unit: id.clone(), mode: Mode::Home }) {
+        return Some(a);
     }
-    if u.course == Some(Course::Retrace) && !u.stuck && marked(u.at, 5.0) {
+    if u.course == Some(Course::Retrace) && !u.stuck && marked(b, u.at, 5.0) {
         return Some(Advice::new(Step::Blocked, Vec::new()));
     }
     let bound = |at: Vec2, near: f64| !u.stuck && bound_for(u, at, near);
-    let known = |p: Vec2| b.people.iter().any(|q| (q.at.truncate() - p).length() < 9.0);
     // Whoever has been found is looked after first, then the fire, then everything else.
     if let Some(p) = company(b, u, skip).filter(|p| p.stage == Stage::Located) {
         return Some(meet(u, p));
@@ -679,19 +715,17 @@ fn ground(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
     if let Some(a) = fight(u) {
         return Some(a);
     }
-    if let Some(h) = u.hearing.filter(|h| h.margin > 3.0 && h.knock) {
-        // How far off a knock of ordinary strength would sound like this.
-        let far = 10_f64.powf((KNOCK - h.margin - 34.0) / 20.0).clamp(2.0, 13.0);
-        let at = here + Vec2::from_angle(h.bearing) * far;
-        if !known(at) {
-            let spot = at.extend(u.at.z);
-            return Some(Advice::new(Step::ReportSound, vec![Order::Pin { mark: Mark::Person, at: spot }]).at(spot));
-        }
+    if let Some(c) = b.clues.iter().find(|c| c.heard && own(b, u, c)) {
+        return Some(Advice::new(Step::ReportSound, vec![Order::Pin { mark: Mark::Person, at: c.at }]).at(c.at));
     }
     if let Some(p) = company(b, u, skip) {
         return Some(meet(u, p));
     }
     if let Some(a) = indoors(b, u, skip) {
+        return Some(a);
+    }
+    // Without anybody in the air it looks for itself.
+    if let Some(a) = recheck(b, u, skip, |_| true).filter(|_| !eyes(b)) {
         return Some(a);
     }
     // Where somebody is missed first, then the nearest; but not turning back halfway.
@@ -718,6 +752,20 @@ fn ground(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
     Some(Advice { place, at, ..Advice::new(Step::Visit, orders) })
 }
 
+fn marked(b: &Board, p: Vec3, far: f64) -> bool {
+    b.reports.iter().any(|r| r.mark == Mark::Blocked && (r.at - p).length() < far)
+}
+
+/// A vehicle that gets no further: what is in its way goes on the map, `reach` metres ahead, and it backs out. Told once,
+/// the map keeps every plan away from there; stuck again beside the mark, only a new plan helps.
+fn barred(b: &Board, u: &UnitView, reach: f64, back: Order) -> Option<Advice> {
+    let nose = Vec2::from_angle((90.0 - u.heading).to_radians());
+    // A boat works its way across a stream sideways: what counts is where it wants to go.
+    let way = u.route.first().filter(|_| u.model == Model::Boat).map_or(nose, |p| (p.truncate() - u.at.truncate()).normalize_or(nose));
+    let ahead = (u.at.truncate() + way * reach).extend(u.at.z);
+    (u.stuck && !marked(b, ahead, 3.0)).then(|| Advice::new(Step::Blocked, vec![Order::Pin { mark: Mark::Blocked, at: ahead }, back]).at(ahead))
+}
+
 /// With something left undone and no way to it, the marks that shut every way are lifted: better to try again than to wait.
 fn reopen(b: &Board, u: &UnitView) -> Option<Advice> {
     let shut: Vec<_> = b.reports.iter().filter(|r| r.mark == Mark::Blocked).collect();
@@ -734,7 +782,7 @@ fn company<'a>(b: &'a Board, u: &UnitView, skip: Skip) -> Option<&'a PersonView>
     b.people
         .iter()
         .filter(|p| (p.stage == Stage::Located || p.talking) && !skip(&p.id) && !window(p) && !open(p))
-        .filter(|p| (p.at.truncate() - u.at.truncate()).length() < 60.0 && !in_water(p) && p.at.z - u.at.z < 3.0)
+        .filter(|p| (p.at.truncate() - u.at.truncate()).length() < 60.0 && !in_water(p) && low(b, u, p))
         .min_by(|a, c| (a.at - u.at).length().total_cmp(&(c.at - u.at).length()))
 }
 
@@ -807,8 +855,8 @@ fn indoors(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
     if eyes(b) && b.blaze.as_ref().is_some_and(|f| f.sides.contains(&false) || f.burning && f.hot.is_empty()) && inside(&s.outline, gap) {
         return Some(Advice { place, at, ..Advice::new(Step::Stage, if u.route.is_empty() { Vec::new() } else { vec![Order::Hold { unit: id.clone() }] }) });
     }
-    if let Some(a) = inspect(b, u).filter(|_| !skip(&s.name.en)) {
-        return Some(Advice { place, ..a });
+    if let Some(a) = inspect(b, u).or_else(|| recheck(b, u, skip, |c| own(b, u, c) && inside(&s.outline, c.at.truncate()))) {
+        return Some(a);
     }
     // The smoke stays long after the fire is out, and only heat shows through it.
     let smoky = b.blaze.is_some();
@@ -838,6 +886,9 @@ fn sea(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
     if let Some(a) = ready(u).or_else(|| report(b, u)) {
         return Some(a);
     }
+    if let Some(a) = barred(b, u, 2.5, Order::Hold { unit: id.clone() }) {
+        return Some(a);
+    }
     let boat = |m| m == Model::Boat;
     let waiting = b
         .people
@@ -858,10 +909,6 @@ fn sea(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
     let mut orders = Vec::new();
     if !u.speaker {
         orders.push(Order::Speaker { unit: id.clone(), on: true });
-    }
-    if u.stuck {
-        // The current has changed, or something drifted into the way: plan again from here.
-        orders.push(Order::Hold { unit: id.clone() });
     }
     let bound = |near: f64| !u.stuck && bound_for(u, p.at.truncate(), near);
     // Whoever is in the water needs an arm's length more: the current throws the bow about.

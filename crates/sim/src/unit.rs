@@ -238,6 +238,8 @@ pub struct Hearing {
     pub bearing: f64,
     /// Knocking rather than a voice.
     pub knock: bool,
+    /// About how far off somebody knocks, m, when it was felt through the ground.
+    pub range: Option<f64>,
     #[serde(skip)]
     pub person: Option<usize>,
 }
@@ -856,7 +858,7 @@ impl Unit {
             .max_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(c, margin)| {
                 let d = c.at - at;
-                Hearing { margin, bearing: d.y.atan2(d.x), knock: c.knock, person: Some(c.who) }
+                Hearing { margin, bearing: d.y.atan2(d.x), knock: c.knock, range: (c.knock && still).then(|| sound::range(margin, tremor)), person: Some(c.who) }
             });
     }
 

@@ -1,6 +1,6 @@
 //! The coach plays each mission through the operator's interface. If it cannot finish, neither can a player.
 
-use hd_coach::Coach;
+use hd_coach::{Coach, Novice, Operator};
 use hd_sim::Sim;
 use hd_sim::layer;
 use hd_sim::order::Order;
@@ -15,18 +15,17 @@ fn sites() -> PathBuf {
 }
 
 /// Plays a mission, in other gusts than the scenario's own when a seed is given.
-fn play(name: &str, seed: Option<u64>, seconds: f64) -> Sim {
+fn play(mut who: impl Operator, name: &str, seed: Option<u64>, seconds: f64) -> Sim {
     let mut scenario = hd_sim::Scenario::read(&sites(), name).expect("scenario reads");
     scenario.seed = seed.unwrap_or(scenario.seed);
     let mut sim = Sim::build(&sites(), scenario).expect("scenario loads");
-    let mut coach = Coach::default();
-    coach.play(&mut sim, seconds);
+    who.play(&mut sim, seconds);
     sim
 }
 
 /// Everyone comes home, and well.
-fn succeeds(name: &str, seed: Option<u64>, least: f64) {
-    let sim = play(name, seed, sim_limit(name));
+fn succeeds(who: impl Operator, name: &str, seed: Option<u64>, least: f64) {
+    let sim = play(who, name, seed, sim_limit(name));
     let score = sim.score();
     println!("{score:?} after {:.0} s", sim.time);
     assert!(sim.people.iter().all(|p| p.stage == Stage::Safe), "{name} with seed {seed:?}");
@@ -39,12 +38,12 @@ fn sim_limit(name: &str) -> f64 {
 
 #[test]
 fn quake() {
-    succeeds("minase/quake", None, 94.0);
+    succeeds(Coach::default(), "minase/quake", None, 94.0);
 }
 
 #[test]
 fn flood() {
-    succeeds("minase/flood", None, 94.0);
+    succeeds(Coach::default(), "minase/flood", None, 94.0);
 }
 
 /// The exercise for beginners is no riddle, and all its instructor has to say has its moment.
@@ -58,8 +57,8 @@ fn first_rescue() {
     while !sim.over {
         let until = sim.time + 0.2;
         coach.play(&mut sim, until);
-        for (advice, unit) in coach.advice.iter().zip(&sim.units) {
-            let Some(a) = advice else { continue };
+        for (k, unit) in sim.units.iter().enumerate() {
+            let Some(a) = coach.advice(k) else { continue };
             let step = word(serde_json::to_value(a.step).expect("a word"));
             let kind = match unit.craft {
                 Craft::Air(_) => "air",
@@ -104,7 +103,21 @@ fn success_does_not_hang_on_the_wind() {
         // Winds that once went wrong.
         for (name, seeds) in [("minase/quake", [26, 46, 63].as_slice()), ("minase/flood", &[29, 63, 85, 112, 167])] {
             for seed in seeds {
-                s.spawn(move || succeeds(name, Some(*seed), 90.0));
+                s.spawn(move || succeeds(Coach::default(), name, Some(*seed), 90.0));
+            }
+        }
+    });
+}
+
+/// Somebody with one pair of hands, who takes their time and does no more than the next step for one vehicle after the
+/// other, brings everybody home as well: the guide does not count on being obeyed at once.
+#[test]
+fn novices_manage() {
+    std::thread::scope(|s| {
+        // Beginners who once left somebody behind.
+        for (name, seeds) in [("minase/quake", [11, 43, 96].as_slice()), ("minase/flood", &[25, 31, 41, 64]), ("minase/fire", &[1])] {
+            for seed in seeds {
+                s.spawn(move || succeeds(Novice::new(*seed), name, Some(*seed), 88.0));
             }
         }
     });
@@ -142,7 +155,7 @@ fn an_aircraft_stays_above_a_wooded_slope() {
 
 #[test]
 fn the_same_orders_give_the_same_mission() {
-    let (a, b) = (play("minase/quake", None, 120.0), play("minase/quake", None, 120.0));
+    let [a, b] = [(); 2].map(|()| play(Coach::default(), "minase/quake", None, 120.0));
     let text = |s: &Sim| s.log.entries.iter().map(|e| format!("{e:?}")).collect::<Vec<_>>();
     assert_eq!(text(&a), text(&b));
     for (u, v) in a.units.iter().zip(&b.units) {
