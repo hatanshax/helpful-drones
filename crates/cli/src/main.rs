@@ -14,7 +14,9 @@ const HELP: &str = "hd <command> [--sites DIR]
   prepare [SITE/SCENARIO]   work out collapses, floods and smoke ahead of time (all when omitted)
   pace SITE/SCENARIO        measure how long a simulated second takes
   board SITE/SCENARIO [S]   print the operator's board after S seconds as JSON
-  demo SITE/SCENARIO        let the coach play the mission and print what happened";
+  truth SITE/SCENARIO [S]   list where everyone really is, for scenario authors
+  demo SITE/SCENARIO        let the coach play the mission and print what happened
+  trace SITE/SCENARIO UNIT S  as demo, but print where one vehicle is every five seconds up to S";
 
 fn main() -> Result<(), Fault> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -40,7 +42,10 @@ fn main() -> Result<(), Fault> {
         ["pace", name] => pace(&sites, name),
         ["board", name] => board(&sites, name, 0.0),
         ["board", name, seconds] => board(&sites, name, seconds.parse()?),
+        ["truth", name] => truth(&sites, name, 0.0),
+        ["truth", name, seconds] => truth(&sites, name, seconds.parse()?),
         ["demo", name] => demo(&sites, name),
+        ["trace", name, unit, seconds] => trace(&sites, name, unit, seconds.parse()?),
         _ => {
             println!("{HELP}");
             Ok(())
@@ -68,6 +73,38 @@ fn board(sites: &std::path::Path, name: &str, seconds: f64) -> Result<(), Fault>
     let mut sim = Sim::open(sites, name)?;
     sim.run(seconds);
     println!("{}", serde_json::to_string_pretty(&Board::of(&sim))?);
+    Ok(())
+}
+
+fn truth(sites: &std::path::Path, name: &str, seconds: f64) -> Result<(), Fault> {
+    let mut sim = Sim::open(sites, name)?;
+    sim.run(seconds);
+    let row = |who: &str, p: hd_sim::physics::Vec3| {
+        let ground = sim.site.now.height(p.x, p.y);
+        let water = sim.water.as_ref().and_then(|w| w.at(p.truncate())).map_or("dry".into(), |h| format!("{:.2} m deep to {:.2}, {:.2} m/s towards {:.0}", h.depth, h.level, h.flow.length(), hd_sim::view::compass(h.flow.y.atan2(h.flow.x))));
+        println!("{who:10} ({:7.1}, {:7.1}, {:5.2})  {:5.2} above ground  {water}", p.x, p.y, p.z, p.z - ground);
+    };
+    sim.people.iter().for_each(|p| row(&p.spec.id, p.at));
+    sim.units.iter().for_each(|u| row(&u.id, u.frame(&sim.world).p));
+    sim.crews.iter().for_each(|c| row(&c.id, c.at));
+    Ok(())
+}
+
+fn trace(sites: &std::path::Path, name: &str, unit: &str, seconds: f64) -> Result<(), Fault> {
+    let mut coach = hd_coach::Coach::new(name).ok_or_else(|| format!("no demonstration of {name}"))?;
+    let mut sim = Sim::open(sites, name)?;
+    let k = sim.unit(unit).ok_or_else(|| format!("no unit {unit}"))?;
+    while sim.time < seconds && !sim.over {
+        let until = (sim.time + 5.0).min(seconds);
+        coach.play(&mut sim, until);
+        let b = Board::of(&sim);
+        let u = &b.units[k];
+        let goal = u.route.first().map_or("-".into(), |p| format!("({:.0}, {:.0}, {:.0})", p.x, p.y, p.z));
+        println!(
+            "{:6.1}  ({:6.1}, {:6.1}, {:5.1}) facing {:3.0}, {:4.1} m/s, height {:4.1}, {:?}{:?} to {goal}, battery {:.0} %, link {:.2} {:.2}, {:?}",
+            b.time, u.at.x, u.at.y, u.at.z, u.heading, u.speed, u.height, u.mode, u.course, u.charge * 100.0, u.video, u.control, u.harm
+        );
+    }
     Ok(())
 }
 

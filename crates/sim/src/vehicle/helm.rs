@@ -1,6 +1,7 @@
 //! Steering for the ground robot and the boat: by stick, along a route, or back the way they came.
 
 use super::boat::Boat;
+use super::coxswain::{Aim, Coxswain, Motion, OUTLOOK};
 use super::crawler::Crawler;
 use super::pilot::Nav;
 use hd_physics::{BodyId, Vec2, Vec3, World, wrap};
@@ -30,21 +31,25 @@ pub struct Helm {
     pub auto_flip: bool,
     /// Pinned until it has made no headway for this long, s.
     pub stuck: f64,
+    /// The boat's eye for current and obstacles.
+    pub cox: Coxswain,
     crumbs: Vec<Vec2>,
     anchor: Option<Vec2>,
+    /// Where the present leg began.
+    from: Option<Vec2>,
     push: f64,
 }
 
 impl Default for Helm {
     fn default() -> Self {
-        Self { course: Course::Manual, route: VecDeque::new(), x: 0.0, r: 0.0, speed: 0.8, auto_flip: true, stuck: 0.0, crumbs: Vec::new(), anchor: None, push: 0.0 }
+        Self { course: Course::Manual, route: VecDeque::new(), x: 0.0, r: 0.0, speed: 0.8, auto_flip: true, stuck: 0.0, cox: Coxswain::default(), crumbs: Vec::new(), anchor: None, from: None, push: 0.0 }
     }
 }
 
 impl Helm {
     pub fn set(&mut self, course: Course) {
         self.course = course;
-        self.anchor = None;
+        (self.anchor, self.from) = (None, None);
         self.stuck = 0.0;
         if course != Course::Route {
             self.route.clear();
@@ -63,16 +68,26 @@ impl Helm {
         }
     }
 
-    /// Next point to make for, or `None` when there.
-    fn next(&mut self, at: Vec2, reach: f64) -> Option<Vec2> {
+    /// Next point to make for, or `None` when there: within `reach` of a point on the way, `end` of the last.
+    fn next(&mut self, at: Vec2, reach: f64, end: f64) -> Option<Vec2> {
         if self.course == Course::Retrace {
             while self.crumbs.last().is_some_and(|c| (*c - at).length() < 0.5) {
                 self.crumbs.pop();
             }
             return self.crumbs.last().copied();
         }
-        while self.route.front().is_some_and(|p| (*p - at).length() < reach) {
-            self.route.pop_front();
+        let from = *self.from.get_or_insert(at);
+        while let Some(p) = self.route.front().copied() {
+            let there = (p - at).length();
+            // Swept past a corner, the leg after it is the one to follow once it is the nearer of the two.
+            let past = |q: Vec2| {
+                let far = off(at, p, q);
+                far < 8.0 && far <= off(at, self.from.unwrap_or(from), p)
+            };
+            if !(there < end || self.route.get(1).is_some_and(|q| there < reach || past(*q))) {
+                break;
+            }
+            self.from = self.route.pop_front();
         }
         self.route.front().copied()
     }
@@ -86,7 +101,7 @@ impl Helm {
         match self.course {
             Course::Manual => (x, r) = (self.x * 1.5, -self.r * 1.8),
             Course::Hold => {}
-            Course::Route | Course::Retrace => match self.next(at, 0.45) {
+            Course::Route | Course::Retrace => match self.next(at, 0.45, 0.45) {
                 Some(goal) => {
                     let to = goal - at;
                     let mut off = wrap(to.y.atan2(to.x) - nav.yaw());
@@ -109,42 +124,69 @@ impl Helm {
         }
     }
 
+    /// A point some way further along the route or trail and the direction of the way there,
+    /// so that corners are rounded and lanes are kept to.
+    fn carrot(&self, at: Vec2, reach: f64) -> Option<(Vec2, Option<Vec2>)> {
+        let from = self.from.unwrap_or(at);
+        let trail = self.crumbs.iter().rev().copied();
+        let mut points: Box<dyn Iterator<Item = Vec2>> = if self.course == Course::Retrace { Box::new(trail) } else { Box::new(self.route.iter().copied()) };
+        let first = points.next()?;
+        let leg = first - from;
+        let along = ((at - from).dot(leg) / leg.length_squared().max(1e-6)).clamp(0.0, 1.0);
+        let (mut here, mut next, mut left) = (if self.course == Course::Retrace { at } else { from + leg * along }, first, reach);
+        loop {
+            let step = (next - here).length();
+            if step >= left {
+                return Some((here + (next - here) * (left / step), Some((next - here) / step)));
+            }
+            (here, left) = (next, left - step);
+            match points.next() {
+                Some(p) => next = p,
+                None => return Some((here, None)),
+            }
+        }
+    }
+
     /// `flow` is the current under the hull.
-    pub fn boat(&mut self, b: &mut Boat, nav: &Nav, spin: f64, flow: Vec2, dt: f64) {
+    pub fn boat(&mut self, b: &mut Boat, world: &World, nav: &Nav, spin: f64, flow: Vec2, dt: f64) {
         let at = nav.pos.truncate();
-        self.remember(at);
-        let wish = match self.course {
+        if self.course != Course::Retrace {
+            self.remember(at);
+        }
+        let aim = match self.course {
             Course::Manual => {
                 b.throttle = [(self.x + self.r * 0.7).clamp(-1.0, 1.0), (self.x - self.r * 0.7).clamp(-1.0, 1.0)];
                 return;
             }
-            Course::Hold => {
-                let spot = *self.anchor.get_or_insert(at);
-                ((spot - at) * 0.6).clamp_length_max(1.5)
-            }
-            Course::Route | Course::Retrace => match self.next(at, 2.0) {
-                Some(goal) => {
-                    let to = goal - at;
-                    let last = self.route.len() <= 1 && self.course == Course::Route;
-                    to.normalize_or_zero() * if last { self.speed.min(0.5 * to.length() + 0.2) } else { self.speed }
-                }
-                None => {
+            Course::Hold => Aim { at: *self.anchor.get_or_insert(at), lane: None, limit: 0.8 },
+            Course::Route | Course::Retrace => {
+                if self.next(at, 2.5, 0.8).is_none() {
+                    // Settle on the mark itself, not wherever it came within reach of it.
+                    let mark = self.from.filter(|_| self.course == Course::Route);
                     self.set(Course::Hold);
-                    Vec2::ZERO
+                    self.anchor = mark;
                 }
-            },
+                let (goal, lane) = self.carrot(at, (self.speed * OUTLOOK).max(1.0)).unwrap_or((self.anchor.unwrap_or(at), None));
+                Aim { at: goal, lane, limit: self.speed }
+            }
         };
-        // Velocity through the water that yields the wanted velocity over ground.
-        let through = wish - flow;
-        let surge = (nav.vel.truncate() - flow).dot(heading(nav));
-        let want = through.length();
-        let off = if want > 0.12 { wrap(through.y.atan2(through.x) - nav.yaw()) } else { 0.0 };
-        let turn = (off * 1.1 - spin * 0.9).clamp(-0.7, 0.7);
-        let ahead = want * off.cos().max(0.0);
-        self.push = (self.push + (ahead - surge) * 0.25 * dt).clamp(-0.3, 0.6);
-        let drive = ((ahead - surge) * 0.35 + self.push + 0.05 * ahead * ahead).clamp(-0.4, 1.0);
-        b.throttle = [(drive - turn).clamp(-1.0, 1.0), (drive + turn).clamp(-1.0, 1.0)];
+        let vel = nav.vel.truncate();
+        let (goal, want) = self.cox.steer(world, b.body, Motion { at, yaw: nav.yaw(), vel, flow }, aim, dt);
+        let off = wrap(goal - nav.yaw());
+        let ahead = if want < 0.0 { want } else { want * off.cos().max(0.0) };
+        let surge = (vel - flow).dot(heading(nav));
+        let mass = Boat::MASS + b.aboard();
+        self.push = (self.push + (ahead - surge) * 25.0 * dt).clamp(-40.0, 60.0);
+        let turn = ((off * 1.4).clamp(-1.2, 1.2) - spin) * mass * 1.6;
+        b.thrust((ahead - surge) * mass * 1.2 + b.drag(ahead) + self.push, turn, surge);
     }
+}
+
+/// Distance of a point from the stretch between two others.
+fn off(p: Vec2, a: Vec2, b: Vec2) -> f64 {
+    let leg = b - a;
+    let along = ((p - a).dot(leg) / leg.length_squared().max(1e-6)).clamp(0.0, 1.0);
+    (a + leg * along - p).length()
 }
 
 fn heading(nav: &Nav) -> Vec2 {

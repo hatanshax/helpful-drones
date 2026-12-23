@@ -60,7 +60,7 @@ fn a_river_settles_at_mannings_depth() {
     let mut w = Water::new(Vec2::ZERO, dx, nx, ny, bed);
     let depth: f64 = 1.5;
     let q = depth.powf(5.0 / 3.0) * f64::sqrt(slope) / n;
-    w.inflows.push(Inflow { cells: (0..ny).map(|y| y * nx + 1).collect(), rate: q * ny as f64 * dx });
+    w.inflows.push(Inflow { cells: (0..ny).map(|y| y * nx + 1).collect(), rate: q * ny as f64 * dx, flow: Vec2::ZERO });
     w.sea = (0..ny).map(|y| y * nx + nx - 1).collect();
     w.tide = depth + dx * slope;
     run(&mut w, 1500.0);

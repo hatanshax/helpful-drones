@@ -77,20 +77,22 @@ pub fn go_facing(id: &'static str, point: (f64, f64, f64), speed: f64, heading: 
 fn travel(id: &'static str, route: Vec<Stop>, speed: f64) -> Step {
     let length: f64 = route.windows(2).map(|w| (w[1].x - w[0].x).hypot(w[1].y - w[0].y)).sum();
     let mut asked = f64::NEG_INFINITY;
+    // Points still ahead when the vehicle was last seen on its way.
+    let mut left = route.len();
     Box::new(move |b, t, out| {
         let Some(u) = unit(b, id) else { return true };
         let Some(end) = route.last() else { return true };
         let far = (u.at.x - end.x).hypot(u.at.y - end.y);
         let up = if u.mode.is_some() { (u.at.z - u.home.z - end.z.unwrap_or(0.0)).abs() } else { 0.0 };
-        let near = if u.mode.is_some() { 2.0 } else { 1.6 };
-        if far < near && up < 2.0 && u.speed < 1.5 {
+        if far < 2.0 && up < 2.0 && u.speed < 1.5 {
             return true;
         }
-        // Start, or start again if something else took over.
-        let busy = !u.route.is_empty();
-        if !busy && t - asked > 3.0 {
+        if asked.is_infinite() || (u.route.is_empty() && t - asked > 3.0) {
+            // Start, or carry on if something else took over.
             asked = t;
-            out.push(Order::Go { unit: id.into(), route: route.clone() });
+            out.push(Order::Go { unit: id.into(), route: route[route.len() - left..].to_vec() });
+        } else if !u.route.is_empty() {
+            left = u.route.len().clamp(1, route.len());
         }
         t > 60.0 + (length + 400.0) / speed.max(0.3) * 1.5 || u.harm.is_some()
     })

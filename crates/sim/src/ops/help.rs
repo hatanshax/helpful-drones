@@ -183,7 +183,8 @@ pub fn board(s: &mut Sim, dt: f64) {
         let id = b.body;
         let frame = s.world.body(id).frame();
         let vel = s.world.body(id).vel;
-        let calm = b.jets.iter().all(|j| j.abs() < 0.22);
+        // Ducted jets are safe to approach as long as they only hold the boat in place.
+        let calm = b.jets.iter().all(|j| j.abs() < 0.65);
         let room = ((crate::vehicle::Boat::PAYLOAD - b.aboard()) / WEIGHT) as usize;
         let seated: Vec<usize> = (0..s.people.len()).filter(|i| s.people[*i].aboard == Some(k)).collect();
         for (seat, i) in seated.iter().enumerate() {
@@ -210,9 +211,9 @@ pub fn board(s: &mut Sim, dt: f64) {
         let mut boarded = false;
         for i in 0..s.people.len() {
             let p = &s.people[i];
-            // Reaching up from the deck, or across to a roof edge or a pole.
+            // Across to a pole or a car, or up the boarding ladder to a roof edge.
             let local = frame.inv_point(p.at);
-            let beside = local.x.abs() < 2.3 && local.y.abs() < 1.9 && (-1.0..1.5).contains(&local.z);
+            let beside = local.x.abs() < 2.4 && local.y.abs() < 2.3 && (-1.0..2.3).contains(&local.z);
             let still = {
                 let flow = if p.posture == Posture::Floating { s.water.as_ref().and_then(|w| w.at(p.at.truncate())).map_or(Vec2::ZERO, |h| h.flow) } else { Vec2::ZERO };
                 (vel.truncate() - flow).length() < 0.7
@@ -266,7 +267,8 @@ pub fn harm(s: &mut Sim) {
             }
         }
     }
-    for t in s.world.touches().filter(|t| t.surface == Surface::Skin as u8 && t.other.is_none()) {
+    // Coming to rest against somebody is no blow.
+    for t in s.world.touches().filter(|t| t.surface == Surface::Skin as u8 && t.other.is_none() && t.approach > 0.5) {
         if let Some(k) = s.units.iter().position(|u| u.body() == t.body)
             && let Some(i) = (0..s.people.len()).min_by(|a, b| (s.people[*a].at - t.point).length().total_cmp(&(s.people[*b].at - t.point).length()))
         {

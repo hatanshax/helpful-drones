@@ -489,7 +489,9 @@ pub fn flood(site: &Site, event: Option<&Flood>, scenario: &Scenario, root: &Pat
             }
             match Surface::of(now.surface_at(c.x, c.y)) {
                 Surface::Asphalt | Surface::Concrete => 0.016,
-                Surface::Gravel | Surface::Sand => 0.028,
+                // A natural channel with boulders and willows.
+                Surface::Gravel => 0.040,
+                Surface::Sand => 0.026,
                 Surface::Soil | Surface::Mud => 0.032,
                 _ => 0.045,
             }
@@ -498,7 +500,9 @@ pub fn flood(site: &Site, event: Option<&Flood>, scenario: &Scenario, root: &Pat
     let river = site.spec.river.as_ref().expect("checked by the caller");
     let (lo, hi) = (river.inflow[0].min(river.inflow[1]), river.inflow[0].max(river.inflow[1]));
     let inlet: Vec<usize> = (0..nx * ny).filter(|i| at(*i).cmpge(lo).all() && at(*i).cmple(hi).all()).collect();
-    w.inflows = vec![Inflow { cells: inlet, rate: event.map_or(18.0, |e| e.discharge) }];
+    // Rivers run faster as they rise: speed grows with discharge to the power 0.34 (Leopold & Maddock 1953).
+    let rate = event.map_or(18.0, |e| e.discharge);
+    w.inflows = vec![Inflow { cells: inlet, rate, flow: river.course.normalize() * 0.5 * rate.powf(0.34) }];
     w.sea = (0..nx * ny).filter(|i| at(*i).y < river.shore).collect();
     w.tide = river.tide + event.map_or(0.0, |e| e.tide);
     w.rain = scenario.weather.rain;

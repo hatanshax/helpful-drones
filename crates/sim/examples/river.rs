@@ -1,4 +1,5 @@
-//! Times the water solver on the town's river: `cargo run --release -p hd-sim --example river -- [seconds]`
+//! Follows a scenario's water and writes depth and speed for inspection:
+//! `cargo run --release -p hd-sim --example river -- minase/flood out.f32 [seconds] [discharge]`
 
 use hd_sim::sim::flood;
 use hd_sim::{Scenario, site::Site};
@@ -6,16 +7,20 @@ use std::path::Path;
 use std::time::Instant;
 
 fn main() {
-    let seconds = std::env::args().nth(1).and_then(|s| s.parse().ok()).unwrap_or(60.0);
+    let args: Vec<String> = std::env::args().skip(1).collect();
     let sites = Path::new("sites");
-    let s = Scenario::read(sites, "minase/quake").expect("scenario");
-    let site = Site::load(&sites.join("minase"), s.ground.as_deref(), &Default::default(), None).expect("site");
-    let mut w = flood(&site, None, &s, &sites.join("minase"));
-    let wet = (0..w.nx * w.ny).filter(|i| w.depth_of(*i) > 0.001).count();
-    let clock = Instant::now();
-    let end = w.time + seconds;
-    while w.time < end {
-        w.advance(0.1);
+    let mut s = Scenario::read(sites, &args[0]).expect("scenario");
+    if let (Some(f), Some(t)) = (&mut s.flood, args.get(2)) {
+        f.lead = t.parse().expect("seconds");
+        if let Some(q) = args.get(3) {
+            f.discharge = q.parse().expect("m3/s");
+        }
     }
-    println!("{} cells, {wet} wet: {seconds} s in {:.2} s", w.nx * w.ny, clock.elapsed().as_secs_f64());
+    // An unknown name keeps saved states out of the way.
+    s.id = "trial".into();
+    let site = Site::load(&sites.join(&s.site), s.ground.as_deref(), &Default::default(), None).expect("site");
+    let clock = Instant::now();
+    let w = flood(&site, s.flood.as_ref(), &s, &sites.join(&s.site));
+    println!("{} x {} cells, {:.0} s of water in {:.1} s, {:.0} m3", w.nx, w.ny, w.time, clock.elapsed().as_secs_f64(), w.volume());
+    std::fs::write(&args[1], w.frame().flatten().flat_map(f32::to_le_bytes).collect::<Vec<u8>>()).expect("writable output");
 }

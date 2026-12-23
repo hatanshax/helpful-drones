@@ -144,6 +144,8 @@ pub struct Bridge {
 pub struct River {
     /// Corners of the upstream strip that feeds the channel.
     pub inflow: [Vec2; 2],
+    /// Downstream direction there.
+    pub course: Vec2,
     /// Everything south of this line is sea.
     pub shore: f64,
     pub tide: f64,

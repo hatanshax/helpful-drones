@@ -275,7 +275,7 @@ places = [
 site = dict(
     id="minase", name=dict(ja="水無瀬町", en="Minase"), credit="Fictional town, authored for this project.",
     geo=dict(lat=37.2, lon=136.6, alt=0.0), grid=dict(origin=(-320.0, -320.0), cell=1.0, nx=land.n, ny=land.n),
-    river=dict(inflow=[(-176, 306), (-150, 318)], shore=-262.0, tide=0.0),
+    river=dict(inflow=[(-178, 304), (-148, 318)], course=(0.16, -0.99), shore=-262.0, tide=0.0),
     roads=roads, buildings=buildings, fences=fences, poles=poles, wires=wires, bridges=[bridge], props=props, places=places, trees=trees)
 write(OUT, "site.json", site)
 save(OUT, None, land)

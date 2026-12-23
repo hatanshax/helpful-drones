@@ -1,0 +1,161 @@
+//! The boat's judgement a few seconds ahead: pictures where each heading and throttle would take it in this
+//! current, past everything in range, and picks the one that ends nearest to where it wants to be.
+
+use super::boat::Boat;
+use hd_physics::{BodyId, Vec2, Vec3, World, wrap};
+use std::f64::consts::TAU;
+
+const BEAMS: usize = 80;
+/// Farthest it ranges, m beyond the hull.
+const RANGE: f64 = 9.0;
+/// How far ahead it looks, s, and in how many steps.
+pub const OUTLOOK: f64 = 3.6;
+const STEPS: usize = 9;
+/// Seconds between two looks around.
+const BLINK: f64 = 0.2;
+const HEADINGS: usize = 24;
+/// The hull as two discs along the keel: their offset and radius, m.
+const DISC: (f64, f64) = (0.62, 0.74);
+
+/// Where to go: a point, and the direction of the lane that leads through it unless it is the end.
+#[derive(Clone, Copy, Debug)]
+pub struct Aim {
+    pub at: Vec2,
+    pub lane: Option<Vec2>,
+    /// Most speed over ground, m/s.
+    pub limit: f64,
+}
+
+impl Aim {
+    /// How far off a place is. Leaving the lane weighs more than falling behind in it.
+    fn miss(&self, p: Vec2) -> f64 {
+        let to = self.at - p;
+        match self.lane {
+            Some(lane) => 0.7 * to.dot(lane).abs() + 1.8 * to.perp_dot(lane).abs(),
+            None => to.length(),
+        }
+    }
+}
+
+/// How the boat moves right now.
+#[derive(Clone, Copy, Debug)]
+pub struct Motion {
+    pub at: Vec2,
+    pub yaw: f64,
+    /// Over ground, m/s.
+    pub vel: Vec2,
+    /// Current under the hull.
+    pub flow: Vec2,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Coxswain {
+    /// What the last scan hit.
+    marks: Vec<Vec2>,
+    /// Where the boat expects to be over the next seconds.
+    pub wake: Vec<Vec2>,
+    /// Heading to turn to and speed to make through the water.
+    choice: (f64, f64),
+    stream: Vec2,
+    shear: Vec2,
+    due: f64,
+}
+
+fn way(yaw: f64) -> Vec2 {
+    Vec2::new(yaw.cos(), yaw.sin())
+}
+
+impl Coxswain {
+    /// Heading and speed through the water that serve the aim best.
+    pub fn steer(&mut self, world: &World, body: BodyId, now: Motion, aim: Aim, dt: f64) -> (f64, f64) {
+        // Crossing into a stream, the hull needs a moment to turn: count on the current it will meet by then.
+        self.shear += ((now.flow - self.stream) / dt - self.shear) * (dt / 0.4);
+        self.stream = now.flow;
+        self.due -= dt;
+        if self.due <= 0.0 {
+            self.due = BLINK;
+            self.scan(world, body, now.at);
+            self.decide(now, aim);
+        }
+        self.choice
+    }
+
+    /// Ranges for walls, cars and poles above the waterline and just below the keel. The marks are kept relative
+    /// to where the boat believes it is.
+    fn scan(&mut self, world: &World, body: BodyId, at: Vec2) {
+        let from = world.body(body).frame().p;
+        self.marks.clear();
+        for k in 0..BEAMS {
+            let way = way(TAU * k as f64 / BEAMS as f64);
+            let hits = [0.18, -0.30].map(|z| world.ray(from + Vec3::Z * z, way.extend(0.0), RANGE, crate::layer::SOLID, Some(body)));
+            if let Some(near) = hits.iter().flatten().map(|h| h.distance).min_by(f64::total_cmp) {
+                self.marks.push(at + way * near);
+            }
+        }
+    }
+
+    fn decide(&mut self, now: Motion, aim: Aim) {
+        let to = aim.at - now.at;
+        let ahead = to.y.atan2(to.x);
+        let turns = (0..HEADINGS).map(|k| ahead + TAU * k as f64 / HEADINGS as f64);
+        let mut plans: Vec<(f64, f64)> = turns.flat_map(|yaw| [0.3, 0.65, 1.0].map(|s| (yaw, s * Boat::SPEED))).collect();
+        plans.extend([(now.yaw, 0.0), (now.yaw, -0.9), (now.yaw + 0.4, -0.9), (now.yaw - 0.4, -0.9), self.choice]);
+        // Straight there at a steady pace, allowing for the current: what serves when nothing is in the way.
+        for pace in [OUTLOOK, 0.6 * OUTLOOK] {
+            let through = (to / pace).clamp_length_max(aim.limit) - now.flow;
+            plans.push((if through.length() > 0.22 { through.y.atan2(through.x) } else { now.yaw }, through.length().min(Boat::SPEED)));
+        }
+        let mut best = f64::INFINITY;
+        let mut path = [Vec2::ZERO; STEPS];
+        for plan in plans {
+            let cost = self.weigh(now, plan, aim, &mut path);
+            // Changing one's mind has to pay.
+            let cost = cost + 0.25 * wrap(plan.0 - self.choice.0).abs().min(1.0);
+            if cost < best {
+                best = cost;
+                self.wake.clear();
+                self.wake.extend(path);
+                self.choice = plan;
+            }
+        }
+    }
+
+    /// Plays one plan forward and says how badly it ends.
+    fn weigh(&self, now: Motion, (heading, speed): (f64, f64), aim: Aim, path: &mut [Vec2; STEPS]) -> f64 {
+        let dt = OUTLOOK / STEPS as f64;
+        let (mut at, mut yaw, mut spin) = (now.at, now.yaw, 0.0);
+        let through = now.vel - now.flow;
+        let (mut along, mut aside) = (through.dot(way(yaw)), through.dot(way(yaw).perp()));
+        // Already touching something, only pressing on into it counts as a new collision.
+        let touching = self.room(at, yaw).min(0.0) - 0.03;
+        // Coming alongside is done slowly and close; at speed it wants more room.
+        let berth = 0.2 + 0.16 * aim.limit;
+        let (mut worst, mut sum, mut fast) = (0.0_f64, 0.0, 0.0_f64);
+        for (k, spot) in path.iter_mut().enumerate() {
+            let t = dt * (k + 1) as f64;
+            let off = wrap(heading - yaw);
+            spin += ((off * 1.4).clamp(-1.1, 1.1) - spin) * 0.6;
+            yaw += spin * dt;
+            let pull = if speed < 0.0 { speed } else { speed * off.cos().max(0.0) };
+            along += (pull - along) * 0.32;
+            aside *= 0.55;
+            let vel = now.flow + (self.shear * t.min(1.2)).clamp_length_max(1.0) + way(yaw) * along + way(yaw).perp() * aside;
+            at += vel * dt;
+            *spot = at;
+            fast = fast.max(vel.length());
+            let room = self.room(at, yaw);
+            // Touching is bad, touching soon is worse, and shaving past is not nice either.
+            let harm = if room < touching { 12.0 - 5.0 * t / OUTLOOK } else { 1.6 * (1.0 - room / berth).clamp(0.0, 1.5) };
+            worst = worst.max(harm);
+            sum += harm;
+        }
+        aim.miss(at) + 0.6 * worst + sum / STEPS as f64 + 1.5 * (fast - aim.limit - 0.3).max(0.0) + 0.05 * speed.abs()
+    }
+
+    /// Clear water around the hull, m.
+    fn room(&self, at: Vec2, yaw: f64) -> f64 {
+        let (bow, stern) = (at + way(yaw) * DISC.0, at - way(yaw) * DISC.0);
+        let near = self.marks.iter().map(|m| (*m - bow).length_squared().min((*m - stern).length_squared())).fold(f64::INFINITY, f64::min);
+        near.sqrt() - DISC.1
+    }
+}

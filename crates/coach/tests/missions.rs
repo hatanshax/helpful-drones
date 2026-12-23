@@ -16,13 +16,27 @@ fn play(name: &str, seconds: f64) -> Sim {
     sim
 }
 
-#[test]
-fn quake_everyone_comes_home() {
-    let sim = play("minase/quake", 1500.0);
+/// Everyone comes home, and well.
+fn succeeds(name: &str, least: f64) {
+    let sim = play(name, sim_limit(name));
     let score = sim.score();
     println!("{score:?} after {:.0} s", sim.time);
     assert!(sim.people.iter().all(|p| p.stage == Stage::Safe));
-    assert!(score.total > 88.0, "{score:?}");
+    assert!(score.total > least, "{score:?}");
+}
+
+fn sim_limit(name: &str) -> f64 {
+    hd_sim::Scenario::read(&sites(), name).expect("scenario reads").limit
+}
+
+#[test]
+fn quake() {
+    succeeds("minase/quake", 88.0);
+}
+
+#[test]
+fn flood() {
+    succeeds("minase/flood", 88.0);
 }
 
 #[test]

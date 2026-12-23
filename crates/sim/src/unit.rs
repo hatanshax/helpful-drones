@@ -330,7 +330,7 @@ impl Unit {
             }
             Craft::Sea(c) => {
                 let flow = scene.water.and_then(|w| w.at(truth.p.truncate())).map_or(Vec2::ZERO, |h| h.flow);
-                self.helm.boat(c, &self.nav, spin.z, flow, DT);
+                self.helm.boat(c, world, &self.nav, spin.z, flow, DT);
             }
         }
         self.eye.step(DT);

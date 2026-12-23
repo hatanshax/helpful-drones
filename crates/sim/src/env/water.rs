@@ -1,35 +1,17 @@
 //! Flood water: the shallow-water equations on a grid, solved while the mission runs.
 //!
-//! HLL fluxes with hydrostatic reconstruction (Audusse et al. 2004) keep still water still over any bed
-//! and let fronts wet and dry the ground. Friction is Manning's. Ripples ride on top as a shared formula,
-//! so that the display and the buoyancy agree.
+//! Still water stays still over any bed, and fronts wet and dry the ground. Ripples ride on top as a shared
+//! formula, so that the display and the buoyancy agree.
 
+use super::shallow::{Bank, DRY, Flux, Gain, LANES as TILE, State, cross, quicken, settle};
 use hd_physics::Vec2;
 use rayon::prelude::*;
 use std::f64::consts::TAU;
 
-const G: f32 = 9.80665;
-const DRY: f32 = 1e-3;
-const FASTEST: f32 = 9.0;
 /// Cells worth handing to another thread.
-const BATCH: usize = 6000;
-/// Edge of the tiles that are skipped while they and their neighbours are dry.
-const TILE: usize = 8;
-
-#[derive(Clone, Copy, Debug, Default)]
-struct Cell {
-    h: f32,
-    hu: f32,
-    hv: f32,
-}
-
-#[derive(Clone, Copy, Default)]
-struct Face {
-    mass: f32,
-    /// Normal momentum, already corrected for the bed step, as felt by the lower and upper cell.
-    push: [f32; 2],
-    side: f32,
-}
+const BATCH: usize = 16000;
+/// Seconds between looks at which tiles are wet: less than any front needs to cross one.
+const MUSTER: f64 = 0.4;
 
 /// Water entering at a set rate: a river upstream, a burst main.
 #[derive(Clone, Debug)]
@@ -37,6 +19,8 @@ pub struct Inflow {
     pub cells: Vec<usize>,
     /// m3/s.
     pub rate: f64,
+    /// Velocity it arrives with.
+    pub flow: Vec2,
 }
 
 /// A dyke wearing away: its crest sinks to `sill` over `duration` seconds.
@@ -85,13 +69,17 @@ pub struct Water {
     pub time: f64,
     /// Nothing disturbs the flow, so it stays as it is and only the ripples move.
     pub steady: bool,
-    now: Vec<Cell>,
-    before: Vec<Cell>,
+    now: State,
+    before: State,
+    /// Length of the solver step from `before` to `now`, and how far into it we are.
     span: f64,
     pending: f64,
-    fx: Vec<Face>,
-    fy: Vec<Face>,
-    speeds: Vec<(f32, f32)>,
+    mustered: f64,
+    fx: Flux,
+    fy: Flux,
+    u: Vec<f32>,
+    v: Vec<f32>,
+    /// Tiles with water in or next to them; the others are skipped.
     active: Vec<bool>,
     /// Runs of active cells, row by row.
     spans: Vec<Vec<(usize, usize)>>,
@@ -99,46 +87,10 @@ pub struct Water {
     share: usize,
 }
 
-fn speed_of(c: &Cell) -> (f32, f32) {
-    if c.h < DRY {
-        return (0.0, 0.0);
-    }
-    // Keeps thin films from racing (Kurganov & Petrova 2007).
-    let h4 = c.h.powi(4);
-    let k = std::f32::consts::SQRT_2 * c.h / (h4 + h4.max(1e-6)).sqrt();
-    ((k * c.hu).clamp(-FASTEST, FASTEST), (k * c.hv).clamp(-FASTEST, FASTEST))
-}
-
-/// `u` is the velocity across the face, `v` along it.
-fn face(a: &Cell, ua: f32, va: f32, za: f32, b: &Cell, ub: f32, vb: f32, zb: f32) -> Face {
-    if a.h < DRY && b.h < DRY {
-        return Face::default();
-    }
-    let z = za.max(zb);
-    let (ha, hb) = ((a.h + za - z).max(0.0), (b.h + zb - z).max(0.0));
-    let (pa, pb) = (0.5 * G * ha * ha, 0.5 * G * hb * hb);
-    if ha <= 0.0 && hb <= 0.0 {
-        return Face::default();
-    }
-    let (ca, cb) = ((G * ha).sqrt(), (G * hb).sqrt());
-    let slow = if ha <= 0.0 { ub - 2.0 * cb } else { (ua - ca).min(ub - cb) };
-    let fast = if hb <= 0.0 { ua + 2.0 * ca } else { (ua + ca).max(ub + cb) };
-    let (ma, mb) = (ha * ua, hb * ub);
-    let (mass, push) = if slow >= 0.0 {
-        (ma, ma * ua + pa)
-    } else if fast <= 0.0 {
-        (mb, mb * ub + pb)
-    } else {
-        let w = 1.0 / (fast - slow);
-        ((fast * ma - slow * mb + slow * fast * (hb - ha)) * w, (fast * (ma * ua + pa) - slow * (mb * ub + pb) + slow * fast * (mb - ma)) * w)
-    };
-    Face { mass, push: [push - pa, push - pb], side: mass * if mass > 0.0 { va } else { vb } }
-}
-
 impl Water {
     pub fn new(origin: Vec2, cell: f64, nx: usize, ny: usize, bed: Vec<f32>) -> Self {
         assert_eq!(bed.len(), nx * ny);
-        let dry = vec![Cell::default(); nx * ny];
+        let dry = State::dry(nx * ny);
         Self {
             origin,
             cell,
@@ -156,11 +108,13 @@ impl Water {
             steady: false,
             before: dry.clone(),
             now: dry,
-            span: 0.1,
+            span: 0.0,
             pending: 0.0,
-            fx: vec![Face::default(); (nx + 1) * ny],
-            fy: vec![Face::default(); nx * (ny + 1)],
-            speeds: vec![(0.0, 0.0); nx * ny],
+            mustered: f64::NEG_INFINITY,
+            fx: Flux::still((nx + 1) * ny),
+            fy: Flux::still(nx * (ny + 1)),
+            u: vec![0.0; nx * ny],
+            v: vec![0.0; nx * ny],
             active: vec![false; nx.div_ceil(TILE) * ny.div_ceil(TILE)],
             spans: vec![Vec::new(); ny],
             share: ny,
@@ -172,9 +126,9 @@ impl Water {
         let (nx, ny) = (self.nx, self.ny);
         let (tx, ty) = (nx.div_ceil(TILE), ny.div_ceil(TILE));
         let mut wet = vec![false; tx * ty];
-        for (y, row) in self.now.chunks_exact(nx).enumerate() {
+        for (y, row) in self.now.h.chunks_exact(nx).enumerate() {
             for (x, cells) in row.chunks(TILE).enumerate() {
-                wet[y / TILE * tx + x] |= cells.iter().any(|c| c.h > DRY);
+                wet[y / TILE * tx + x] |= cells.iter().any(|h| *h > DRY);
             }
         }
         for i in self.inflows.iter().flat_map(|q| &q.cells) {
@@ -187,10 +141,11 @@ impl Water {
                 // Whatever last crossed these faces must not go on flowing.
                 for v in y * TILE..((y + 1) * TILE).min(ny) {
                     let (a, b) = (x * TILE, ((x + 1) * TILE).min(nx));
-                    self.fx[v * (nx + 1) + a..=v * (nx + 1) + b].fill(Face::default());
-                    self.fy[v * nx + a..v * nx + b].fill(Face::default());
-                    self.fy[(v + 1) * nx + a..(v + 1) * nx + b].fill(Face::default());
-                    self.speeds[v * nx + a..v * nx + b].fill((0.0, 0.0));
+                    self.fx.stop(v * (nx + 1) + a..v * (nx + 1) + b + 1);
+                    self.fy.stop(v * nx + a..v * nx + b);
+                    self.fy.stop((v + 1) * nx + a..(v + 1) * nx + b);
+                    self.u[v * nx + a..v * nx + b].fill(0.0);
+                    self.v[v * nx + a..v * nx + b].fill(0.0);
                 }
             }
             self.active[t] = near;
@@ -228,7 +183,7 @@ impl Water {
     /// Fill to a level wherever the bed is below it inside the given cells.
     pub fn fill(&mut self, level: f64, cells: impl Iterator<Item = usize>) {
         for i in cells {
-            self.now[i].h = (level as f32 - self.bed[i]).max(0.0);
+            self.now.h[i] = (level as f32 - self.bed[i]).max(0.0);
         }
         self.before.clone_from(&self.now);
     }
@@ -243,101 +198,96 @@ impl Water {
     }
 
     pub fn volume(&self) -> f64 {
-        self.now.iter().map(|c| c.h as f64).sum::<f64>() * self.cell * self.cell
+        self.now.h.iter().map(|h| *h as f64).sum::<f64>() * self.cell * self.cell
     }
 
-    /// Moves time forward, solving in as many stable steps as needed. Returns whether the grid changed.
+    /// Moves time forward. Each solver step is as long as is stable and is worked out as soon as the last one is
+    /// used up, so there is always a later state to blend towards. Returns whether the grid changed.
     pub fn advance(&mut self, dt: f64) -> bool {
         if self.steady {
             return false;
         }
         self.pending += dt;
-        if self.pending < self.span {
-            return false;
+        let due = self.pending >= self.span;
+        while self.pending >= self.span {
+            self.pending -= self.span;
+            self.before.clone_from(&self.now);
+            if self.time >= self.mustered + MUSTER {
+                self.mustered = self.time;
+                self.muster();
+            }
+            self.span = 0.45 * self.cell / self.quicken() as f64;
+            self.solve(self.span);
+            self.time += self.span;
         }
-        self.pending -= self.span;
-        self.before.clone_from(&self.now);
-        self.muster();
+        due
+    }
+
+    /// Works out all velocities. Returns the speed of the fastest wave, m/s.
+    fn quicken(&mut self) -> f32 {
         let nx = self.nx;
-        let mut left = self.span;
-        while left > 1e-9 {
-            let (now, spans) = (&self.now, &self.spans);
-            let fastest = self
-                .speeds
-                .par_chunks_mut(nx)
-                .with_min_len(self.share)
-                .enumerate()
-                .map(|(y, row)| {
-                    let mut most = 0.1_f32;
-                    for x in spans[y].iter().flat_map(|r| r.0..r.1) {
-                        let c = &now[y * nx + x];
-                        row[x] = speed_of(c);
-                        if c.h > DRY {
-                            most = most.max(row[x].0.abs().max(row[x].1.abs()) + (G * c.h).sqrt());
-                        }
-                    }
-                    most
-                })
-                .reduce(|| 0.1, f32::max);
-            let h = (0.45 * self.cell / fastest as f64).min(left);
-            self.solve(h);
-            self.time += h;
-            left -= h;
-        }
-        true
+        let (now, spans) = (&self.now, &self.spans);
+        let rows = self.u.par_chunks_mut(nx).zip(self.v.par_chunks_mut(nx)).with_min_len(self.share).enumerate();
+        let fastest = rows.map(|(y, (u, v))| {
+            let run = |(a, b): (usize, usize)| {
+                let (i, j) = (y * nx + a, y * nx + b);
+                quicken(&now.h[i..j], &now.hu[i..j], &now.hv[i..j], &mut u[a..b], &mut v[a..b])
+            };
+            spans[y].iter().copied().map(run).fold(0.0, f32::max)
+        });
+        // Even still or missing water is looked at again five times a second.
+        fastest.reduce(|| 0.0, f32::max).max(0.45 * self.cell as f32 / 0.2)
     }
 
     /// One stable step, from the speeds just worked out.
     fn solve(&mut self, dt: f64) {
         let (nx, ny) = (self.nx, self.ny);
-        let (now, bed, speeds, spans) = (&self.now, &self.bed, &self.speeds, &self.spans);
-        self.fx.par_chunks_mut(nx + 1).with_min_len(self.share).enumerate().for_each(|(y, row)| {
-            for x in spans[y].iter().flat_map(|r| r.0.max(1)..(r.1 + 1).min(nx)) {
-                let (a, b) = (y * nx + x - 1, y * nx + x);
-                row[x] = face(&now[a], speeds[a].0, speeds[a].1, bed[a], &now[b], speeds[b].0, speeds[b].1, bed[b]);
+        let (now, bed, u, v, spans, share) = (&self.now, &self.bed, &self.u, &self.v, &self.spans, self.share);
+        let bank = |i: usize, j: usize| Bank { h: &now.h[i..j], u: &u[i..j], v: &v[i..j], z: &bed[i..j] };
+        let turned = |i: usize, j: usize| Bank { h: &now.h[i..j], u: &v[i..j], v: &u[i..j], z: &bed[i..j] };
+        self.fx.rows(nx + 1).with_min_len(share).enumerate().for_each(|(y, row)| {
+            let mut row = row;
+            for (a, b) in spans[y].iter().map(|r| (r.0.max(1), (r.1 + 1).min(nx))) {
+                let (i, j) = (y * nx + a, y * nx + b);
+                cross(bank(i - 1, j - 1), bank(i, j), row.each_mut().map(|part| &mut part[a..b]));
             }
         });
-        self.fy.par_chunks_mut(nx).with_min_len(self.share).enumerate().for_each(|(y, row)| {
-            if y > 0 && y < ny {
-                for x in spans[y].iter().flat_map(|r| r.0..r.1) {
-                    let (a, b) = ((y - 1) * nx + x, y * nx + x);
-                    row[x] = face(&now[a], speeds[a].1, speeds[a].0, bed[a], &now[b], speeds[b].1, speeds[b].0, bed[b]);
-                }
+        self.fy.rows(nx).with_min_len(share).enumerate().filter(|(y, _)| *y > 0 && *y < ny).for_each(|(y, row)| {
+            let mut row = row;
+            for (a, b) in spans[y].iter().copied() {
+                let (i, j) = (y * nx + a, y * nx + b);
+                cross(turned(i - nx, j - nx), turned(i, j), row.each_mut().map(|part| &mut part[a..b]));
             }
         });
         let k = (dt / self.cell) as f32;
         let rain = (self.rain / 3.6e6 * dt) as f32;
         let (fx, fy, rough, dt32) = (&self.fx, &self.fy, &self.rough, dt as f32);
-        self.now.par_chunks_mut(nx).with_min_len(self.share).enumerate().for_each(|(y, row)| {
-            for x in spans[y].iter().flat_map(|r| r.0..r.1) {
-                let c = &mut row[x];
-                let (w, e) = (&fx[y * (nx + 1) + x], &fx[y * (nx + 1) + x + 1]);
-                let (s, n) = (&fy[y * nx + x], &fy[(y + 1) * nx + x]);
-                // Outer faces stay zero: `push` is relative to the cell's own pressure, so that is a wall.
-                c.h = (c.h - k * (e.mass - w.mass + n.mass - s.mass)).max(0.0);
-                c.hu -= k * (e.push[0] - w.push[1] + n.side - s.side);
-                c.hv -= k * (n.push[0] - s.push[1] + e.side - w.side);
-                if c.h < DRY {
-                    (c.hu, c.hv) = (0.0, 0.0);
-                } else {
-                    // Rain on open ground drains away; only standing water collects it.
-                    c.h += rain;
-                    let (u, v) = speed_of(c);
-                    let m = rough[y * nx + x];
-                    let drag = G * m * m * (u * u + v * v).sqrt() / (c.h * c.h.cbrt());
-                    (c.hu, c.hv) = (c.h * u / (1.0 + dt32 * drag), c.h * v / (1.0 + dt32 * drag));
-                }
+        let State { h, hu, hv } = &mut self.now;
+        let rows = h.par_chunks_mut(nx).zip(hu.par_chunks_mut(nx).zip(hv.par_chunks_mut(nx))).with_min_len(share).enumerate();
+        rows.for_each(|(y, (h, (hu, hv)))| {
+            for (a, b) in spans[y].iter().copied() {
+                let n = b - a;
+                // Outer faces stay zero: the push is relative to the cell's own pressure, so that is a wall.
+                let (w, s, t) = (y * (nx + 1) + a, y * nx + a, (y + 1) * nx + a);
+                let gain = Gain {
+                    west: [&fx.mass[w..w + n], &fx.high[w..w + n], &fx.side[w..w + n]],
+                    east: [&fx.mass[w + 1..w + 1 + n], &fx.low[w + 1..w + 1 + n], &fx.side[w + 1..w + 1 + n]],
+                    south: [&fy.mass[s..s + n], &fy.high[s..s + n], &fy.side[s..s + n]],
+                    north: [&fy.mass[t..t + n], &fy.low[t..t + n], &fy.side[t..t + n]],
+                };
+                settle([&mut h[a..b], &mut hu[a..b], &mut hv[a..b]], &gain, &rough[s..s + n], k, rain, dt32);
             }
         });
         for q in &self.inflows {
             let add = (q.rate * dt / (q.cells.len() as f64 * self.cell * self.cell)) as f32;
-            for i in &q.cells {
-                self.now[*i].h += add;
+            for i in q.cells.iter().copied() {
+                self.now.h[i] += add;
+                self.now.hu[i] += add * q.flow.x as f32;
+                self.now.hv[i] += add * q.flow.y as f32;
             }
         }
-        for i in &self.sea {
-            let c = &mut self.now[*i];
-            c.h = (self.tide as f32 - self.bed[*i]).max(0.0);
+        for i in self.sea.iter().copied() {
+            self.now.h[i] = (self.tide as f32 - self.bed[i]).max(0.0);
         }
         self.erode();
     }
@@ -357,7 +307,7 @@ impl Water {
         let g = (p - self.origin) / self.cell - 0.5;
         let (x0, y0) = (g.x.floor(), g.y.floor());
         let (fx, fy) = (g.x - x0, g.y - y0);
-        let blend = (self.pending / self.span).clamp(0.0, 1.0);
+        let blend = if self.span > 0.0 { (self.pending / self.span).clamp(0.0, 1.0) } else { 1.0 };
         let (mut level, mut flow, mut sum) = (0.0, Vec2::ZERO, 0.0);
         let mut bed = 0.0;
         for (dx, dy, w) in [(0, 0, (1.0 - fx) * (1.0 - fy)), (1, 0, fx * (1.0 - fy)), (0, 1, (1.0 - fx) * fy), (1, 1, fx * fy)] {
@@ -366,12 +316,12 @@ impl Water {
                 continue;
             }
             let i = y as usize * self.nx + x as usize;
-            let (a, b) = (&self.before[i], &self.now[i]);
-            let h = a.h as f64 + (b.h - a.h) as f64 * blend;
+            let (a, b) = (self.before.h[i], self.now.h[i]);
+            let h = a as f64 + (b - a) as f64 * blend;
             if h < 0.01 {
                 continue;
             }
-            let (u, v) = speed_of(b);
+            let (u, v) = self.now.velocity(i);
             level += w * (h + self.bed[i] as f64);
             bed += w * self.bed[i] as f64;
             flow += Vec2::new(u as f64, v as f64) * w;
@@ -388,23 +338,24 @@ impl Water {
 
     /// Per cell: depth, level, flow east, flow north.
     pub fn frame(&self) -> impl Iterator<Item = [f32; 4]> + '_ {
-        self.now.iter().zip(&self.bed).map(|(c, z)| {
-            let (u, v) = speed_of(c);
-            [c.h, c.h + z, u, v]
+        self.bed.iter().enumerate().map(|(i, z)| {
+            let (u, v) = self.now.velocity(i);
+            [self.now.h[i], self.now.h[i] + z, u, v]
         })
     }
 
     pub fn depth_of(&self, i: usize) -> f64 {
-        self.now[i].h as f64
+        self.now.h[i] as f64
     }
 
     pub fn save(&self) -> Vec<f32> {
-        self.now.iter().flat_map(|c| [c.h, c.hu, c.hv]).collect()
+        let now = &self.now;
+        now.h.iter().zip(&now.hu).zip(&now.hv).flat_map(|((h, hu), hv)| [*h, *hu, *hv]).collect()
     }
 
     pub fn load(&mut self, state: &[f32]) {
-        for (c, s) in self.now.iter_mut().zip(state.chunks_exact(3)) {
-            *c = Cell { h: s[0], hu: s[1], hv: s[2] };
+        for (i, c) in state.chunks_exact(3).enumerate().take(self.bed.len()) {
+            (self.now.h[i], self.now.hu[i], self.now.hv[i]) = (c[0], c[1], c[2]);
         }
         self.before.clone_from(&self.now);
     }

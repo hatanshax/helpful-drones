@@ -4,6 +4,7 @@ pub mod air;
 pub mod fire;
 pub mod quake;
 pub mod radio;
+mod shallow;
 pub mod smoke;
 pub mod sound;
 pub mod water;

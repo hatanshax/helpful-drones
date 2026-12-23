@@ -10,9 +10,13 @@ pub const LENGTH: f64 = 2.6;
 pub const BEAM: f64 = 1.3;
 const DEPTH: f64 = 0.38;
 /// Static thrust of one jet, N.
-const THRUST: f64 = 260.0;
+const THRUST: f64 = 380.0;
 /// Speed at which a jet no longer pushes, m/s.
 const JET: f64 = 7.5;
+/// Reverse buckets turn back less than half of the flow.
+const ASTERN: f64 = 0.45;
+/// How far each jet sits from the centreline, m.
+const SPREAD: f64 = 0.32;
 const COLUMNS: (usize, usize) = (12, 5);
 
 pub struct Boat {
@@ -37,6 +41,8 @@ fn keel(x: f64, y: f64) -> f64 {
 impl Boat {
     pub const MASS: f64 = 85.0;
     pub const PAYLOAD: f64 = 300.0;
+    /// What it makes good through the water with somebody aboard, m/s.
+    pub const SPEED: f64 = 3.6;
 
     fn definition(load: &[(Vec3, f64)]) -> BodyDef {
         let shell = Surface::Plastic.material();
@@ -79,6 +85,23 @@ impl Boat {
     pub fn stow(&mut self, world: &mut World, load: Vec<(Vec3, f64)>) {
         world.body_mut(self.body).refit(Self::definition(&load));
         self.load = load;
+    }
+
+    /// Sets the jets for a push along the keel (N) and a turning moment (N m, counter-clockwise). When both are
+    /// not to be had, turning gets the larger share. `speed` is through the water.
+    pub fn thrust(&mut self, ahead: f64, moment: f64, speed: f64) {
+        let grip = (1.0 - speed / JET).clamp(0.3, 1.0);
+        let (most, least) = (THRUST * grip, -THRUST * ASTERN);
+        let ahead = ahead * 0.5;
+        let share = 1.0 - 0.45 * (ahead / most).clamp(0.0, 1.0);
+        let twist = (moment / (2.0 * SPREAD)).clamp((least - most) * 0.5 * share, (most - least) * 0.5 * share);
+        let ahead = ahead.max(least + twist.abs()).min(most - twist.abs());
+        self.throttle = [ahead - twist, ahead + twist].map(|f| if f >= 0.0 { (f / most).sqrt().min(1.0) } else { -(f / least).sqrt().min(1.0) });
+    }
+
+    /// Roughly what the hull resists at a speed through the water, N.
+    pub fn drag(&self, speed: f64) -> f64 {
+        speed * (17.0 + (12.0 + 0.03 * (Self::MASS + self.aboard())) * speed.abs())
     }
 
     pub fn aboard(&self) -> f64 {
@@ -124,10 +147,12 @@ impl Boat {
                     // Lengthwise: skin friction, plus wave-making in proportion to displacement past the hump.
                     let hump = (slip.x / (0.5 * (9.80665 * LENGTH).sqrt())).powi(4);
                     let waves = 0.13 * lift * hump / (1.0 + hump) * slip.x.signum();
+                    // Sideways the immersed flank is a bluff plate, shared by the columns across it.
+                    let flank = 0.5 * 1000.0 * 1.2 * sunk / BEAM;
                     let side = Vec3::new(
                         -slip.x * area * (5.0 + 3.5 * slip.x.abs()) - waves,
-                        -slip.y * (90.0 * area + 330.0 * area * sunk / 0.12 * slip.y.abs()),
-                        -slip.z * (650.0 * area + 900.0 * area * slip.z.abs()),
+                        -slip.y * area * (30.0 + flank * slip.y.abs()),
+                        -slip.z * area * (650.0 + 900.0 * slip.z.abs()),
                     );
                     f += q * side;
                     body.push(f, arm);
@@ -136,7 +161,7 @@ impl Boat {
             if wet > 0 {
                 self.afloat = true;
                 let stream = (stream / wet as f64).extend(0.0);
-                for (i, y) in [0.32, -0.32].iter().enumerate() {
+                for (i, y) in [SPREAD, -SPREAD].iter().enumerate() {
                     // Water is drawn in near the keel, where it stays immersed.
                     let nozzle = Vec3::new(-LENGTH * 0.5 + 0.12, *y, keel(-1.0, 0.12));
                     let arm = body.arm(nozzle);
@@ -147,8 +172,7 @@ impl Boat {
                     }
                     let speed = (inv * (body.velocity_at(arm) - stream)).x;
                     let jet = self.jets[i];
-                    // Reverse buckets turn back less than half of the flow.
-                    let push = jet * jet.abs() * THRUST * if jet < 0.0 { 0.45 } else { (1.0 - speed / JET).clamp(0.0, 1.0) };
+                    let push = jet * jet.abs() * THRUST * if jet < 0.0 { ASTERN } else { (1.0 - speed / JET).clamp(0.0, 1.0) };
                     body.push(q * Vec3::X * push, arm);
                     spent += jet.abs().powi(3) * THRUST * JET * 0.5 / 0.55;
                 }

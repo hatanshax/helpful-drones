@@ -2,6 +2,7 @@
 
 pub mod battery;
 pub mod boat;
+pub mod coxswain;
 pub mod crawler;
 pub mod helm;
 pub mod pilot;
