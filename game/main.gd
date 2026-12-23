@@ -41,6 +41,8 @@ func _ready() -> void:
 		add_child(part)
 	if OS.is_debug_build() and Shoot.wanted():
 		add_child(Shoot.new(desk, hud, stage))
+	elif OS.is_debug_build() and Tour.wanted():
+		add_child(Tour.new(desk, stage))
 	else:
 		stage.title()
 
@@ -72,7 +74,7 @@ func _apply() -> void:
 	Quality.set_views(settings.read("graphics"), window, rig.picture)
 	if world.sky:
 		_dress()
-	if not (OS.is_debug_build() and Shoot.wanted()):
+	if not (OS.is_debug_build() and (Shoot.wanted() or Tour.wanted())):
 		window.mode = Window.MODE_FULLSCREEN if settings.read("fullscreen") else Window.MODE_MAXIMIZED
 
 

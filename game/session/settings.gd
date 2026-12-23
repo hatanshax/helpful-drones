@@ -33,12 +33,15 @@ func read(name: String) -> Variant:
 func write(name: String, value: Variant) -> void:
 	if value == read(name):
 		return
-	_file.set_value("player", name, value)
-	_file.save(FILE)
+	if _lent:
+		_lent[name] = value
+	else:
+		_file.set_value("player", name, value)
+		_file.save(FILE)
 	changed.emit(name)
 
 
-## Other choices for this run only, for tools.
+## Other choices for this run only, for tools: nothing they do is kept.
 func lend(choices: Dictionary) -> void:
 	_lent = choices
 	for name: String in choices:

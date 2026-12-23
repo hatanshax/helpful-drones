@@ -57,5 +57,5 @@ static func label(action: String, pad: bool) -> String:
 	if key in NAMES:
 		return NAMES[key]
 	# Letters move about between keyboards.
-	var printed := DisplayServer.keyboard_get_keycode_from_physical(key)
+	var printed := key if DisplayServer.get_name() == "headless" else DisplayServer.keyboard_get_keycode_from_physical(key)
 	return NAMES.get(printed, OS.get_keycode_string(printed))

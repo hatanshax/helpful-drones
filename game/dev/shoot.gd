@@ -7,7 +7,8 @@ class_name Shoot extends Node
 ## `page`: `title`, `pause`, `options`, `controls`, `credits` or `debrief`, after `wait` seconds;
 ## `press`: a list of keys to press one after the other, as `Enter` or `Escape`, then a `wait`;
 ## `follow`: plays like a novice who knows no more than the keys for the next step and the next vehicle, for so many seconds
-## of the mission or `until` somebody waits to be sorted (`ask`) or it is `over`. The debriefing says how that went.
+## of the mission or `until` somebody waits to be sorted (`ask`) or it is `over`. The debriefing says how that went, and with `tell`
+## every step and every fact is printed on the way.
 ## Optional: `orders` to give first, `time` to run ahead to, `speed` to get there with everything drawn on the way, `frames` to wait,
 ## `fov`, `thermal`, `map` for the large one, `click` at a point, `hud` off, `hide` for classes of the scene to leave out;
 ## `hear`: instead of a picture, `out` becomes a sound file of so many seconds, of one `bus` or of all;
@@ -20,6 +21,7 @@ var _hud: Control
 var _stage: Stage
 var _plan: Dictionary
 var _camera := Camera3D.new()
+var _hands := Hands.new()
 
 
 static func wanted() -> bool:
@@ -42,6 +44,7 @@ func _ready() -> void:
 	_camera.near = 0.05
 	_camera.far = 4000.0
 	add_child(_camera)
+	add_child(_hands)
 	_desk.session.failed.connect(func(_why: String) -> void: get_tree().quit(1))
 	if _plan.shots[0].get("page", "") == "title":
 		_stage.title()
@@ -62,7 +65,7 @@ func _run() -> void:
 			if "page" in shot:
 				_open(shot.page)
 			for key: String in shot.get("press", []):
-				await _press(key)
+				await _hands.press(key)
 			await get_tree().create_timer(shot.get("wait", 2.0)).timeout
 		else:
 			_desk.session.speed = 0.0
@@ -78,7 +81,7 @@ func _run() -> void:
 		for i in int(shot.get("frames", 12)):
 			await get_tree().process_frame
 		if "click" in shot:
-			_click(Vector2(shot.click[0], shot.click[1]))
+			_hands.click(Vector2(shot.click[0], shot.click[1]))
 			for i in 6:
 				await get_tree().process_frame
 		if "hear" in shot:
@@ -98,16 +101,21 @@ func _run() -> void:
 func _follow(shot: Dictionary) -> void:
 	var session := _desk.session
 	session.speed = shot.get("speed", 1.0)
+	var tell: bool = shot.get("tell", false)
+	var say := func(what: String) -> void: print("%7.1f  %s" % [session.board.time, what])
+	if tell:
+		session.happened.connect(func(f: Dictionary) -> void: say.call("%s %s" % [f.what, f]))
+		session.refused.connect(func(o: Dictionary, why: Dictionary) -> void: say.call("refused %s %s" % [o, why]))
 	var end: float = session.board.time + shot.follow
 	var asks := func(p: Dictionary) -> bool: return p.tag == null and p.responds != null and p.report != null
 	while session.board.time < end and not session.board.over:
 		if shot.get("until", "") == "ask" and session.board.people.any(asks):
 			break
-		var adviser := _desk.adviser
-		if adviser.now and adviser.now.orders and not adviser.busy:
-			await _press("F")
-		elif true in adviser.waiting:
-			await _press("Tab")
+		var key := Hands.next(_desk.adviser)
+		if key:
+			if tell:
+				say.call("%s  %s  %s" % [key, _desk.deck.units[_desk.deck.unit].id, "" if key == "Tab" else str(_desk.adviser.now)])
+			await _hands.press(key)
 		await get_tree().create_timer(0.3).timeout
 	print("%.0f s, score %s" % [session.board.time, session.board.score])
 	session.speed = 0.0 if session.board.over else 1.0
@@ -164,26 +172,6 @@ func _open(page: String) -> void:
 		"options": _stage.pause.asked_settings.emit()
 		"controls": _stage.pause.asked_controls.emit()
 		"credits": _stage.menu.asked_credits.emit()
-
-
-func _press(key: String) -> void:
-	for down: bool in [true, false]:
-		var e := InputEventKey.new()
-		e.keycode = OS.find_keycode_from_string(key)
-		e.physical_keycode = e.keycode
-		e.pressed = down
-		Input.parse_input_event(e)
-		await get_tree().create_timer(0.08).timeout
-
-
-func _click(at: Vector2) -> void:
-	for down: bool in [true, false]:
-		var e := InputEventMouseButton.new()
-		e.button_index = MOUSE_BUTTON_LEFT
-		e.pressed = down
-		e.position = get_viewport().get_screen_transform() * at
-		e.global_position = e.position
-		Input.parse_input_event(e)
 
 
 func _record(shot: Dictionary) -> void:
