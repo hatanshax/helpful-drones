@@ -1,0 +1,3 @@
+The skies, the textures of ground and walls, the plants and some things of the town are made from assets of Poly Haven
+(https://polyhaven.com), cut, recoloured and rebuilt for this game. They are in the public domain under CC0 1.0
+(https://creativecommons.org/publicdomain/zero/1.0/).

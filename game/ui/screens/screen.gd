@@ -19,6 +19,8 @@ func _init() -> void:
 	_shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	add_child(_shade)
 	add_child(body)
+	resized.connect(_fit)
+	body.minimum_size_changed.connect(_fit)
 	hide()
 
 
@@ -35,6 +37,13 @@ func open() -> void:
 	var first := find_next_valid_focus()
 	if first:
 		first.grab_focus()
+
+
+## Makes the page smaller where it would not fit into the window, with the same margin on both sides.
+func _fit() -> void:
+	var room := size - body.position * 2.0
+	var need := body.get_combined_minimum_size()
+	body.scale = Vector2.ONE * clampf(minf(room.x / maxf(need.x, 1.0), room.y / maxf(need.y, 1.0)), 0.3, 1.0)
 
 
 ## Puts the content into `body`.

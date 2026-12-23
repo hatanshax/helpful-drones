@@ -28,6 +28,13 @@ func tick() -> float:
 	return Time.get_ticks_msec() / 1000.0
 
 
+## The icon of what somebody put on the map.
+static func icon(report: Dictionary) -> String:
+	if report.gas:
+		return "gas"
+	return { blocked = "blocked", clear = "check", person = "person" }.get(report.mark, "hazard")
+
+
 ## Rises and falls once a second, for what must not be missed.
 func pulse() -> float:
 	return 0.5 + 0.5 * sin(tick() * TAU)

@@ -120,10 +120,8 @@ func _draw_over() -> void:
 	for c: Dictionary in b.calls:
 		Glyph.pin(_over, "call", on_screen(Enu.flat(c.at)), 20, Ui.AMBER)
 	for r: Dictionary in b.reports:
-		if r.mark != "person":
-			Glyph.pin(_over, "blocked" if r.mark == "blocked" else ("check" if r.mark == "clear" else "hazard"), on_screen(Enu.flat(r.at)), 20, Ui.AMBER)
-		elif r.person == null:
-			Glyph.pin(_over, "person", on_screen(Enu.flat(r.at)), 20, Ui.DIM)
+		if r.person == null:
+			Glyph.pin(_over, icon(r), on_screen(Enu.flat(r.at)), 20, Ui.DIM if r.mark == "person" else Ui.AMBER)
 	for p: Dictionary in desk.roster.people():
 		if p.stage != "safe":
 			var at := on_screen(Enu.flat(p.at))

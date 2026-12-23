@@ -13,13 +13,14 @@ var menu: Menu
 var pause := Pause.new()
 var options: Options
 var controls: Controls
+var credits := Credits.new()
 var debrief := Debrief.new()
 var veil := Veil.new()
 
 var _desk: Desk
 var _hud: Control
 var _director: Director
-## What to go back to from settings and controls.
+## What to go back to from settings, controls and credits.
 var _under: Screen
 var _speed := 1.0
 var _until := 0.0
@@ -38,14 +39,15 @@ func _init(desk: Desk, hud: Control, director: Director) -> void:
 
 
 func _ready() -> void:
-	for part: Control in [veil, menu, pause, debrief, options, controls]:
+	for part: Control in [veil, menu, pause, debrief, options, controls, credits]:
 		add_child(part)
 	menu.looked_at.connect(func(_s: String) -> void: _choice = 0.5)
 	menu.started.connect(play)
 	for page: Screen in [menu, pause]:
 		page.asked_settings.connect(_turn_to.bind(options, page))
 		page.asked_controls.connect(_turn_to.bind(controls, page))
-	for page: Screen in [options, controls]:
+	menu.asked_credits.connect(_turn_to.bind(credits, menu))
+	for page: Screen in [options, controls, credits]:
 		page.closed.connect(func() -> void: _under.open() if _under else _resume())
 	pause.resumed.connect(_resume)
 	pause.restarted.connect(_again)
@@ -96,7 +98,7 @@ func _leave() -> void:
 	_hud.hide()
 	_desk.pilot.active = false
 	_desk.rig.free = true
-	for page: Screen in [menu, pause, debrief, options, controls]:
+	for page: Screen in [menu, pause, debrief, options, controls, credits]:
 		page.hide()
 
 

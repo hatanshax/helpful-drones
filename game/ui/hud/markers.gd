@@ -23,9 +23,9 @@ func _draw() -> void:
 		_mark(_ground(c.at) + Vector3.UP * 3.0, "call", Ui.AMBER, u, "", "")
 	for r: Dictionary in b.reports:
 		if r.mark != "person":
-			_mark(Enu.point(r.at) + Vector3.UP * 0.8, "blocked" if r.mark == "blocked" else ("check" if r.mark == "clear" else "hazard"), Ui.AMBER, u, "report", r.id)
+			_mark(Enu.point(r.at) + Vector3.UP * 0.8, icon(r), Ui.AMBER, u, "report", r.id)
 		elif r.person == null:
-			_mark(Enu.point(r.at) + Vector3.UP * 1.4, "person", Ui.DIM, u, "report", r.id)
+			_mark(Enu.point(r.at) + Vector3.UP * 1.4, icon(r), Ui.DIM, u, "report", r.id)
 	for i in b.units.size():
 		if i != desk.deck.unit:
 			_mark(_unit(i), b.units[i].model, Ui.OWN, u, "unit", i)
@@ -63,7 +63,7 @@ func _ground(p: Array) -> Vector3:
 	return at
 
 
-func _mark(at: Vector3, icon: String, colour: Color, u: Dictionary, kind: String, id: Variant, strong := false) -> void:
+func _mark(at: Vector3, sign_: String, colour: Color, u: Dictionary, kind: String, id: Variant, strong := false) -> void:
 	if _camera.is_position_behind(at):
 		return
 	var v := _camera.unproject_position(at)
@@ -75,7 +75,7 @@ func _mark(at: Vector3, icon: String, colour: Color, u: Dictionary, kind: String
 	var s := (30.0 if strong else 23.0) * (1.0 if kind else 0.88)
 	var top := v - Vector2(0, s * 0.5 + 8.0)
 	draw_line(top + Vector2(0, s * 0.5), v, Color(colour, show * 0.8), 2.0, true)
-	Glyph.pin(self, icon, top, s, Color(colour, show))
+	Glyph.pin(self, sign_, top, s, Color(colour, show))
 	if far > 25.0 or strong:
 		Ui.cast(self, top + Vector2(0, -s * 0.5 - 6.0), Ui.metres(far), 14, Color(Ui.TEXT, show * 0.9), 0.5)
 	if kind:

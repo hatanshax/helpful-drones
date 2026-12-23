@@ -4,7 +4,8 @@ class_name Shoot extends Node
 ## The file names a `scenario`, whether to `coach` it, the `language`, the `graphics` level, and `shots`. Each has `out` and one of
 ## `eye` and `look`: a free camera, in metres east, north and above ground;
 ## `unit` and `view` (`chase` or `eye`): what the player sees;
-## `page`: `title`, `pause`, `options`, `controls` or `debrief`, after `wait` seconds.
+## `page`: `title`, `pause`, `options`, `controls`, `credits` or `debrief`, after `wait` seconds;
+## `press`: a list of keys to press one after the other, as `Enter` or `Escape`, then a `wait`.
 ## Optional: `time` to run ahead to, `frames` to wait, `fov`, `thermal`, `map` for the large one, `click` at a point, `hud` off;
 ## `hear`: instead of a picture, `out` becomes a sound file of so many seconds, of one `bus` or of all;
 ## `census`: also print what is near enough to be drawn, by its triangles.
@@ -31,7 +32,7 @@ func _init(desk: Desk, hud: Control, stage: Stage) -> void:
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	_plan = JSON.parse_string(FileAccess.get_file_as_string(args[args.find("--shoot") + 1]))
-	_desk.settings.lend({ language = _plan.get("language", "ja"), graphics = _plan.get("graphics", "high"), fullscreen = false })
+	_desk.settings.lend({ language = _plan.get("language", "ja"), graphics = _plan.get("graphics", "high"), scale = _plan.get("scale", 1.0), fullscreen = false })
 	for view: Viewport in [get_viewport(), _desk.rig.picture]:
 		RenderingServer.viewport_set_measure_render_time(view.get_viewport_rid(), true)
 	get_window().mode = Window.MODE_WINDOWED
@@ -51,8 +52,11 @@ func _run() -> void:
 	print("opened after %.1f s" % (Time.get_ticks_msec() / 1000.0))
 	var now := 0.0
 	for shot: Dictionary in _plan.shots:
-		if "page" in shot:
-			_open(shot.page)
+		if "page" in shot or "press" in shot:
+			if "page" in shot:
+				_open(shot.page)
+			for key: String in shot.get("press", []):
+				await _press(key)
 			await get_tree().create_timer(shot.get("wait", 2.0)).timeout
 		else:
 			_desk.session.speed = 0.0
@@ -103,6 +107,17 @@ func _open(page: String) -> void:
 		"pause": _desk.pilot.asked_menu.emit()
 		"options": _stage.pause.asked_settings.emit()
 		"controls": _stage.pause.asked_controls.emit()
+		"credits": _stage.menu.asked_credits.emit()
+
+
+func _press(key: String) -> void:
+	for down: bool in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = OS.find_keycode_from_string(key)
+		e.physical_keycode = e.keycode
+		e.pressed = down
+		Input.parse_input_event(e)
+		await get_tree().create_timer(0.08).timeout
 
 
 func _click(at: Vector2) -> void:

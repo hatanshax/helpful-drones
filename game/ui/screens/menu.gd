@@ -6,6 +6,7 @@ signal looked_at(scenario: String)
 signal started(scenario: String, demonstration: bool)
 signal asked_settings
 signal asked_controls
+signal asked_credits
 
 const WIDE := 620.0
 
@@ -51,7 +52,7 @@ func fill() -> void:
 		_list.add_child(b)
 	_unfold(_chosen)
 	var foot := Look.row(6)
-	for item: Array in [["settings", "gear", asked_settings.emit], ["controls", "pad", asked_controls.emit], ["quit", "exit", get_tree().quit]]:
+	for item: Array in [["settings", "gear", asked_settings.emit], ["controls", "pad", asked_controls.emit], ["credits", "star", asked_credits.emit], ["quit", "exit", get_tree().quit]]:
 		var b := Look.button(Words.say(item[0]), item[1])
 		b.add_theme_font_size_override("font_size", 17)
 		b.add_theme_constant_override("icon_max_width", 22)
