@@ -1,5 +1,76 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# helpful-drones
+# Helpful Drones
+
+[日本語](README.ja.md)
+
+After an earthquake, in a flood, in a burning warehouse: find the people and bring them out, with drones, a tracked robot and an unmanned boat.
+A game, a school for operators and a test bench for those who build such machines, all on one simulation.
+
+![The boat comes alongside somebody on the roof of a sunken truck](docs/pictures/flood.jpg)
+
+| ![](docs/pictures/town.jpg) | ![](docs/pictures/quake.jpg) | ![](docs/pictures/thermal.jpg) |
+|---|---|---|
+
+## Play
+
+    make play
+
+This takes a current [Rust](https://rustup.rs), [Godot 4.8](https://godotengine.org/download) on the path as `godot`, and a graphics card with Vulkan.
+`make dist` packs versions for Linux and Windows that need nothing installed.
+
+**F** does the next step by the book, **Tab** turns to the next vehicle. Those two keys finish every mission; steer by hand, with keyboard,
+mouse or gamepad, whenever you want to do better. The game speaks English and Japanese.
+
+| | |
+|---|---|
+| **Minase** | an earthquake, a flood and a warehouse fire in one small town |
+| **Training ground** | a first rescue, driving over rubble, handling a boat, and the flying tests for Japan's second- and first-class licence |
+| **Fukushima Robot Test Field** | an exercise with air, land and water at once, on an unofficial model of the real place |
+
+| | |
+|---|---|
+| **Tobi**, six rotors | searches wide areas, carries 6 kg |
+| **Tsubame**, four rotors | small and quick, flies the tests |
+| **Mogura**, tracks and flippers | goes under collapsed roofs, listens, pulls a hose into the fire |
+| **Kawauso**, two water jets | takes three people off roofs and out of the current |
+
+## Learn
+
+Vehicles have to be checked before they start, batteries last as long as real ones, radio fades behind walls, satellites are lost indoors, and
+crews only walk where somebody has looked first. An instructor explains each step when it comes up, **Watch a demonstration** shows how it is
+done, and the debriefing says what cost lives, time and points.
+
+## Develop
+
+Programs see what a player sees and give the same orders.
+
+```python
+from helpful_drones import Simulator
+
+with Simulator() as sim, sim.open("minase/quake", seed=7) as mission:
+    tobi = mission["tobi"]
+    tobi.check()
+    tobi.take_off(height=30)
+    mission.wait(lambda: tobi.state.height > 29)
+    tobi.reach(40, 60, 30)
+```
+
+The same door is open to [reinforcement learning](python/examples/learn.py), to unmodified [ArduPilot firmware](docs/programs.md#ardupilot), to a
+[real vehicle](docs/programs.md#a-real-vehicle-in-the-simulation) whose twin searches the simulated town, and to programs that join a running game. The
+simulation runs without a display, on this computer or [any other with Docker](docs/programs.md#somewhere-else).
+
+    python3 tools/sites/real.py takayama 36.1408 137.2590 --ja 高山 --en Takayama
+
+turns [any place on the map](docs/sites.md) into one to rehearse in.
+
+## How real it is
+
+Flight times, speeds, water, smoke, radio and falling houses are worked out, not scripted, and tested against theory and published figures.
+[What is checked, and what is left out](docs/realism.md). It is no certified training device.
+
+## Work on it
+
+`make check` runs all there is to check, on this computer. [AGENTS.md](AGENTS.md) says what is where and which rules keep it working.
 
 Created in [T3 Code](https://t3.codes).
