@@ -41,6 +41,7 @@ func build(site: Dictionary, water: OpenWater) -> void:
 	_material.set_shader_parameter("middle", centre)
 	_material.set_shader_parameter("reach", site.far.reach)
 	_material.set_shader_parameter("edge", rings[0])
+	_material.set_shader_parameter("flush", site.far.flush)
 	_material.set_shader_parameter("colours", load("res://assets/surfaces/ground_colour.webp"))
 	water.dress(_material)
 	material_override = _material
@@ -64,7 +65,7 @@ static func corner(i: int, side: int) -> Vector2:
 	return Vector2(-1, -t)
 
 
-## Of the open sea and of the river where it enters the site.
+## Of the open sea, if there is any, and of the river where it enters the site.
 func set_levels(sea: float, river: float) -> void:
-	_material.set_shader_parameter("levels", Vector2(sea, river))
+	_material.set_shader_parameter("levels", Vector2(maxf(sea, -1000.0), maxf(river, -1000.0)))
 

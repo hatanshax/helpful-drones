@@ -104,13 +104,22 @@ func _draw(frame: Dictionary, span: float) -> void:
 
 ## With `-- --listen [HOST:]PORT`, programs may join the mission that is on.
 func _listen() -> void:
-	var args := OS.get_cmdline_user_args()
-	var i := args.find("--listen")
-	if i >= 0 and i + 1 < args.size():
-		print("programs may call at ", session.listen(args[i + 1]))
+	var where := _told("--listen")
+	if where:
+		print("programs may call at ", session.listen(where))
 
 
-## Beside the program, or in the source tree when run from there.
+## Where `-- --sites DIR` or HD_SITES says, as for the command line tool. Otherwise beside the program, or in the source tree when
+## run from there.
 func _sites() -> String:
+	var told := _told("--sites", OS.get_environment("HD_SITES"))
 	var beside := OS.get_executable_path().get_base_dir().path_join("sites")
+	if told:
+		return told
 	return beside if DirAccess.dir_exists_absolute(beside) else ProjectSettings.globalize_path("res://").path_join("../sites").simplify_path()
+
+
+static func _told(option: String, otherwise := "") -> String:
+	var args := OS.get_cmdline_user_args()
+	var i := args.find(option)
+	return args[i + 1] if i >= 0 and i + 1 < args.size() else otherwise

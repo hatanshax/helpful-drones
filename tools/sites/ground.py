@@ -68,7 +68,8 @@ class Land:
 
     def at(self, x, y, z=None):
         z = self.z if z is None else z
-        return ndimage.map_coordinates(z, [(np.asarray(y) + self.half) / self.cell, (np.asarray(x) + self.half) / self.cell], order=1, mode="nearest")
+        x, y = np.broadcast_arrays(np.asarray(x, float), np.asarray(y, float))
+        return ndimage.map_coordinates(z, [(y.ravel() + self.half) / self.cell, (x.ravel() + self.half) / self.cell], order=1, mode="nearest").reshape(x.shape)
 
     def pave(self, line, width, surface, level=None, skirt=4.0, soften=14):
         """Cuts a road: level across, gently graded along."""

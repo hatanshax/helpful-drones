@@ -55,26 +55,35 @@ func _texture(nx: int, ny: int, format: Image.Format, data: PackedByteArray) -> 
 func _pieces(material: ShaderMaterial) -> void:
 	var size: float = PIECE * grid.cell
 	var meshes := LEVELS.map(func(l: Array) -> Mesh: return square(size, PIECE / l[0], 2.0))
-	var values: PackedFloat32Array = grid.heights
 	for j in (grid.ny - 1) / PIECE:
 		for i in (grid.nx - 1) / PIECE:
-			var low := INF
-			var high := -INF
-			for y in range(j * PIECE, (j + 1) * PIECE + 1, 4):
-				for x in range(i * PIECE, (i + 1) * PIECE + 1, 4):
-					var h := values[y * grid.nx + x]
-					low = minf(low, h)
-					high = maxf(high, h)
+			var middle := Vector3(grid.origin.x + (i + 0.5) * size, 0.0, -(grid.origin.y + (j + 0.5) * size))
+			var bounds := around(middle, size, 3.0, 3.0)
 			for k in LEVELS.size():
 				var node := MeshInstance3D.new()
 				node.mesh = meshes[k]
 				node.material_override = material
-				node.position = Vector3(grid.origin.x + (i + 0.5) * size, 0.0, -(grid.origin.y + (j + 0.5) * size))
-				node.custom_aabb = AABB(Vector3(-size * 0.5, low - 3.0, -size * 0.5), Vector3(size, high - low + 6.0, size))
+				node.position = middle
+				node.custom_aabb = bounds
 				node.visibility_range_begin = LEVELS[k][1]
 				node.visibility_range_end = LEVELS[k][2]
 				node.gi_mode = GeometryInstance3D.GI_MODE_STATIC if k == 0 else GeometryInstance3D.GI_MODE_DISABLED
 				add_child(node)
+
+
+## What a square piece of land takes up as seen from its middle, with some room below and above.
+func around(middle: Vector3, size: float, below: float, above: float) -> AABB:
+	var values: PackedFloat32Array = grid.heights
+	var low := INF
+	var high := -INF
+	var from := Vector2i(((Vector2(middle.x, -middle.z) - Vector2.ONE * size * 0.5 - Vector2(grid.origin)) / grid.cell).round())
+	var n := roundi(size / grid.cell)
+	for y in range(maxi(from.y, 0), mini(from.y + n + 1, grid.ny), 4):
+		for x in range(maxi(from.x, 0), mini(from.x + n + 1, grid.nx), 4):
+			var h := values[y * grid.nx + x]
+			low = minf(low, h)
+			high = maxf(high, h)
+	return AABB(Vector3(-size * 0.5, low - below, -size * 0.5), Vector3(size, high - low + below + above, size))
 
 
 ## A square of `n` by `n` cells; the outermost ring hangs down by `skirt` to hide seams between levels.

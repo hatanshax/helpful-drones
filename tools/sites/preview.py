@@ -10,11 +10,11 @@ KINDS = np.array([[70, 70, 74], [150, 150, 148], [120, 95, 65], [105, 140, 75], 
 TREES = dict(cedar=(30, 70, 35), oak=(60, 105, 40), pine=(20, 60, 50))
 
 
-def save(path, land, buildings=(), trees=None, poles=(), slabs=(), lines=(), props=(), level=0.2):
+def save(path, land, buildings=(), trees=None, poles=(), slabs=(), lines=(), props=(), level=0.2, wet=None):
     gy, gx = np.gradient(land.z)
     shade = np.clip(0.75 + 0.9 * (-gx * 0.6 + gy * 0.5), 0.35, 1.3)
     rgb = np.clip(KINDS[land.kind] * shade[..., None], 0, 255)
-    rgb[land.z < level] = (60, 95, 120)
+    rgb[land.z < level if wet is None else wet] = (60, 95, 120)
     image = Image.fromarray(rgb[::-1].astype(np.uint8)).resize((land.n * SCALE, land.n * SCALE), Image.NEAREST)
     draw = ImageDraw.Draw(image)
     to = lambda p: ((p[0] + land.half) * SCALE, (land.half - p[1]) * SCALE)  # noqa: E731

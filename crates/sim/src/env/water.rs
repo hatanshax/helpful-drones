@@ -73,6 +73,9 @@ pub struct Water {
     /// Cells held at sea level.
     pub sea: Vec<usize>,
     pub tide: f64,
+    /// Cells from which water runs off the map, over land that goes on falling this steeply.
+    pub edge: Vec<usize>,
+    pub fall: f64,
     pub breaches: Vec<Breach>,
     pub ripples: Vec<Ripple>,
     /// mm/h of rain falling on the grid.
@@ -112,6 +115,8 @@ impl Water {
             inflows: Vec::new(),
             sea: Vec::new(),
             tide: 0.0,
+            edge: Vec::new(),
+            fall: 0.0,
             breaches: Vec::new(),
             ripples: Vec::new(),
             rain: 0.0,
@@ -198,10 +203,50 @@ impl Water {
 
     /// Fill to a level wherever the bed is below it inside the given cells.
     pub fn fill(&mut self, level: f64, cells: impl Iterator<Item = usize>) {
-        for i in cells {
+        self.pour(cells.map(|i| (i, level)));
+    }
+
+    /// The same with a level for each cell.
+    pub fn pour(&mut self, cells: impl Iterator<Item = (usize, f64)>) {
+        for (i, level) in cells {
             self.now.h[i] = (level as f32 - self.bed[i]).max(0.0);
         }
         self.before.clone_from(&self.now);
+    }
+
+    /// Lets water run off the grid, over land that goes on falling this steeply, everywhere but where the river comes from.
+    pub fn drain(&mut self, fall: f64, course: Vec2) {
+        let (nx, ny) = (self.nx, self.ny);
+        let side = |at: usize, last: usize| (at == last) as i32 as f64 - (at == 0) as i32 as f64;
+        let outward = |i: usize| Vec2::new(side(i % nx, nx - 1), side(i / nx, ny - 1)).normalize();
+        self.fall = fall;
+        self.edge = self.rim().filter(|i| outward(*i).dot(course) > -0.5).collect();
+    }
+
+    /// The cells along the outside of the grid.
+    pub fn rim(&self) -> impl Iterator<Item = usize> + use<> {
+        let (nx, ny) = (self.nx, self.ny);
+        (0..nx * ny).filter(move |i| i % nx == 0 || i % nx == nx - 1 || i / nx == 0 || i / nx == ny - 1)
+    }
+
+    /// Where water at a level gets to from outside the grid.
+    pub fn reached(&self, level: f64) -> Vec<usize> {
+        let (nx, ny, low) = (self.nx, self.ny, |i: usize| (self.bed[i] as f64) < level);
+        let mut open: Vec<usize> = self.rim().filter(|i| low(*i)).collect();
+        let mut known = vec![false; nx * ny];
+        open.iter().for_each(|i| known[*i] = true);
+        let mut out = Vec::new();
+        while let Some(i) = open.pop() {
+            out.push(i);
+            let (x, y) = (i % nx, i / nx);
+            for (there, j) in [(x > 0, i.wrapping_sub(1)), (x + 1 < nx, i + 1), (y > 0, i.wrapping_sub(nx)), (y + 1 < ny, i + nx)] {
+                if there && !known[j] && low(j) {
+                    known[j] = true;
+                    open.push(j);
+                }
+            }
+        }
+        out
     }
 
     pub fn index(&self, p: Vec2) -> Option<usize> {
@@ -302,8 +347,19 @@ impl Water {
                 self.now.hv[i] += add * q.flow.y as f32;
             }
         }
+        // Past the edge it goes on as fast as Manning's formula has it for what stays behind.
+        let steep = (self.fall as f32).sqrt();
+        for i in self.edge.iter().copied() {
+            let share = |h: f32| 1.0 / (1.0 + k * h.powf(2.0 / 3.0) * steep / self.rough[i]);
+            let h = self.now.h[i];
+            self.now.keep(i, share(h * share(h)));
+        }
         for i in self.sea.iter().copied() {
-            self.now.h[i] = (self.tide as f32 - self.bed[i]).max(0.0);
+            let held = (self.tide as f32 - self.bed[i]).max(0.0);
+            if self.now.h[i] > held {
+                self.now.keep(i, held / self.now.h[i]);
+            }
+            self.now.h[i] = held;
         }
         self.erode();
     }

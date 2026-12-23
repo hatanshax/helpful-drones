@@ -31,7 +31,7 @@ float surface(vec2 xz) {
 }
 
 vec3 mean(int layer) {
-	return textureLod(colours, vec3(0.5, 0.5, float(layer)), 20.0).rgb;
+	return textureLod(colours, vec3(0.5, 0.5, float(layer)), 20.0).rgb * TONE[layer];
 }
 
 // How large this species grows here; zero for not at all.

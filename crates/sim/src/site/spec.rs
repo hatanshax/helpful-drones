@@ -134,7 +134,7 @@ pub struct Bridge {
     pub width: f64,
     /// Elevation of the deck.
     pub level: f64,
-    /// Piers, as x coordinates along the deck.
+    /// How far along the deck its piers stand, from the first end.
     #[serde(default)]
     pub piers: Vec<f64>,
 }
@@ -177,14 +177,28 @@ impl Gallery {
     }
 }
 
-/// Open water, a sea or a lake, and the river that runs into it.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// Water in the open: a sea or a lake, the river that runs into it, ponds and canals.
+///
+/// What stands or slides by on an ordinary day may lie in `water.f32`: the elevation of its surface at every sample of the
+/// ground, NaN where there is none.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Waters {
-    /// It covers everything south of this line that lies low enough.
-    pub shore: f64,
+    /// A sea or lake covers everything south of this line that lies low enough.
+    pub shore: Option<f64>,
+    /// The sea comes in over the edges of the map wherever the ground there is lower than the tide.
+    pub coast: bool,
     pub tide: f64,
-    #[serde(default)]
     pub river: Option<River>,
+    /// How steeply the land goes on falling past the edges of the map, m/km, so that water runs off there. If zero, they are walls.
+    pub fall: f64,
+}
+
+impl Waters {
+    /// Level of the open water, if there is any.
+    pub fn sea(&self) -> Option<f64> {
+        (self.shore.is_some() || self.coast).then_some(self.tide)
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -193,6 +207,13 @@ pub struct River {
     pub inflow: [Vec2; 2],
     /// Downstream direction there.
     pub course: Vec2,
+    /// Its discharge on an ordinary day, m3/s.
+    #[serde(default = "calm")]
+    pub calm: f64,
+}
+
+fn calm() -> f64 {
+    18.0
 }
 
 /// A plain solid block: a ramp, a step, a wall, a landing stage.
@@ -283,6 +304,9 @@ pub struct Far {
     pub side: usize,
     /// Half the width of the picture.
     pub reach: f64,
+    /// The heights are those of the water's surface where there is any, as surveys give them, not those of its bed.
+    #[serde(default)]
+    pub flush: bool,
     #[serde(default, skip_serializing)]
     pub houses: Vec<Outlier>,
     /// By species: x, y, z, scale, yaw.

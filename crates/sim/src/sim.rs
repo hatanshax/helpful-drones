@@ -586,24 +586,43 @@ pub fn flood(site: &Site, event: Option<&Flood>, scenario: &Scenario, root: &Pat
             }
         })
         .collect();
+    let between = |a: Vec2, b: Vec2| (0..nx * ny).filter(move |i| at(*i).cmpge(a.min(b)).all() && at(*i).cmple(a.max(b)).all());
     let waters = site.spec.waters.as_ref().expect("checked by the caller");
     if let Some(river) = &waters.river {
-        let (lo, hi) = (river.inflow[0].min(river.inflow[1]), river.inflow[0].max(river.inflow[1]));
-        let inlet: Vec<usize> = (0..nx * ny).filter(|i| at(*i).cmpge(lo).all() && at(*i).cmple(hi).all()).collect();
         // Rivers run faster as they rise: speed grows with discharge to the power 0.34 (Leopold & Maddock 1953).
-        let rate = event.map_or(18.0, |e| e.discharge);
-        w.inflows = vec![Inflow { cells: inlet, rate, flow: river.course.normalize() * 0.5 * rate.powf(0.34) }];
+        let rate = event.map_or(river.calm, |e| e.discharge);
+        w.inflows = vec![Inflow { cells: between(river.inflow[0], river.inflow[1]).collect(), rate, flow: river.course.normalize() * 0.5 * rate.powf(0.34) }];
     }
-    w.sea = (0..nx * ny).filter(|i| at(*i).y < waters.shore).collect();
+    if let Some(level) = read_state(&root.join("water.f32"), g.nx * g.ny) {
+        // A cell is wet if most of the samples around its middle are.
+        w.pour((0..nx * ny).filter_map(|i| {
+            let m = ((at(i) - g.origin) / g.cell).round().as_ivec2();
+            let near = (-1..=1).flat_map(|y| (-1..=1).map(move |x| (m.x + x, m.y + y))).filter(|(x, y)| *x < g.nx as i32 && *y < g.ny as i32);
+            let wet: Vec<f64> = near.map(|(x, y)| level[y as usize * g.nx + x as usize] as f64).filter(|z| !z.is_nan()).collect();
+            (wet.len() >= 5).then(|| (i, wet.iter().sum::<f64>() / wet.len() as f64))
+        }));
+    }
     w.tide = waters.tide + event.map_or(0.0, |e| e.tide);
+    if let Some(shore) = waters.shore {
+        w.sea = (0..nx * ny).filter(|i| at(*i).y < shore).collect();
+        w.fill(w.tide, (0..nx * ny).filter(|i| at(*i).y < shore + 40.0));
+    } else if waters.coast {
+        w.sea = w.reached(w.tide);
+        w.fill(w.tide, w.sea.clone().into_iter());
+    }
+    if waters.fall > 0.0 {
+        w.drain(waters.fall * 1e-3, waters.river.as_ref().map_or(Vec2::ZERO, |r| r.course.normalize()));
+    }
     w.rain = scenario.weather.rain;
-    w.fill(w.tide, (0..nx * ny).filter(|i| at(*i).y < waters.shore + 40.0).collect::<Vec<_>>().into_iter());
     if let Some(b) = event.and_then(|e| e.breach.as_ref()) {
-        let (lo, hi) = (b.from.min(b.to), b.from.max(b.to));
-        let cells = (0..nx * ny).filter(|i| at(*i).cmpge(lo).all() && at(*i).cmple(hi).all()).map(|i| (i, w.bed[i])).filter(|c| c.1 as f64 > b.sill).collect();
+        let cells = between(b.from, b.to).map(|i| (i, w.bed[i])).filter(|c| c.1 as f64 > b.sill).collect();
         w.breaches.push(Breach { start: b.start, duration: b.duration, sill: b.sill, cells });
     }
     w.ruffle(scenario.weather.wind, Air::new(scenario.weather.clone(), 0).way(), scenario.seed);
+    w.steady = event.is_none() && waters.river.is_none();
+    if w.steady {
+        return w;
+    }
     let lead = event.map_or(1500.0, |e| e.lead);
     match read_state(&Prepared::water(root, scenario), nx * ny * 3) {
         Some(state) => {

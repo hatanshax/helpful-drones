@@ -239,11 +239,10 @@ fn bridge(b: &Bridge, ground: &Terrain) -> Vec<Piece> {
             put(Skin::Aluminium, PLAIN, Vec3::new(0.03, 0.03, 0.13), Vec3::new(x, s * (wide - 0.12), 0.93));
         }
     }
-    for x in &b.piers {
-        let y = b.ends[0].y + d.y * (x - b.ends[0].x) / d.x;
-        let foot = ground.height(*x, y) - 1.0;
+    for at in b.piers.iter().map(|t| b.ends[0] + d.normalize() * *t) {
+        let foot = ground.height(at.x, at.y) - 1.0;
         let h = b.level - 1.45 - foot;
-        let stone = |tint: f32, half: Vec3, z: f64| Piece::new(Shape::Box, Finish::Skin(Skin::Concrete), [tint; 3], half).at(Pose::new(Vec3::new(*x, y, z), turn));
+        let stone = |tint: f32, half: Vec3, z: f64| Piece::new(Shape::Box, Finish::Skin(Skin::Concrete), [tint; 3], half).at(Pose::new(at.extend(z), turn));
         out.push(stone(0.90, Vec3::new(0.7, b.width * 0.36, h * 0.5), foot + h * 0.5));
         out.push(stone(0.95, Vec3::new(0.95, b.width * 0.47, 0.35), b.level - 1.4));
     }

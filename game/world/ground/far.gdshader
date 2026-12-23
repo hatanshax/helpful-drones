@@ -9,7 +9,8 @@ uniform sampler2D cover : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2DArray colours : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec2 middle;
 uniform float reach;
-uniform vec2 levels;
+uniform vec2 levels; // of the sea and of the river; the heights may be those of the water already
+uniform bool flush;
 uniform float edge; // half a side of the site, m; for some way beyond it real trees stand
 
 varying vec3 at;
@@ -19,13 +20,9 @@ vec2 where(vec2 xz) {
 	return (vec2(xz.x - middle.x, xz.y + middle.y) / reach) * 0.5 + 0.5;
 }
 
-float water_level(vec2 xz) {
-	return mix(levels.x, levels.y, smoothstep(-700.0, -300.0, -xz.y - 600.0 * step(0.0, xz.y)));
-}
-
 void vertex() {
 	float shore = (textureLod(cover, where(VERTEX.xz), 0.0).r - 0.5) * 256.0;
-	level = -VERTEX.z < -200.0 ? levels.x : levels.y;
+	level = flush ? max(levels.x, VERTEX.y) : (VERTEX.z > 200.0 ? levels.x : levels.y);
 	if (shore < 4.0) VERTEX.y = max(VERTEX.y, level - max(shore, 0.0) * 0.4);
 	at = VERTEX;
 }
@@ -113,7 +110,7 @@ void fragment() {
 			colour = mix(colour, stone, cliff);
 			bump = normalize(mix(bump, up + (vec3(beds, gully, ledge) - 0.5) * 0.9 * exp(-d * 0.0022), cliff));
 		}
-		colour = mix(colour, vec3(0.32, 0.27, 0.19), smoothstep(16.0, 5.0, shore) * smoothstep(4.0, 2.0, at.y));
+		colour = mix(colour, vec3(0.32, 0.27, 0.19), smoothstep(16.0, 5.0, shore) * smoothstep(4.0, 2.0, at.y - levels.x));
 		soak(colour, rough, wetness * 0.7, 1.0);
 	}
 	ALBEDO = colour;

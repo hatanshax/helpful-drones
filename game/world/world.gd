@@ -23,6 +23,9 @@ var blaze: Blaze
 
 ## How much the ground gives off when something blows on it.
 var _dry := 0.0
+## Level of the open sea, and where a river comes in.
+var _sea := -INF
+var _inflow := Vector3.INF
 
 
 func build(scenery: Dictionary) -> void:
@@ -57,13 +60,17 @@ func build(scenery: Dictionary) -> void:
 	ground.build(scenery)
 	turf.build(ground)
 	open_water = OpenWater.new(scenery, sky, ground)
-	water.build(scenery, open_water)
+	water.build(scenery, open_water, ground)
 	far.build(scenery.site, open_water)
+	_sea = -INF
+	_inflow = Vector3.INF
 	var waters: Variant = scenery.site.waters
 	if waters != null:
-		var flood: Variant = scenery.scenario.flood
-		var sea: float = waters.tide if flood == null else flood.tide
-		far.set_levels(sea, sea if waters.river == null else 2.4 if flood == null else 5.4)
+		if waters.shore != null or waters.coast:
+			_sea = waters.tide + (0.0 if scenery.scenario.flood == null else scenery.scenario.flood.tide)
+		if waters.river != null:
+			_inflow = (Enu.point(waters.river.inflow[0]) + Enu.point(waters.river.inflow[1])) * 0.5
+	far.set_levels(_sea, _sea)
 	wires.build(scenery.wires)
 	var dark := 1.0 - clampf(sky.day.get_luminance() * 1.6, 0.0, 1.0)
 	masonry.light(0.0 if scenery.scenario.ground != null else 0.03 + 0.35 * dark, sky.day)
@@ -111,6 +118,8 @@ func draw(frame: Dictionary, span: float, cameras: Array[Camera3D]) -> void:
 func picture(pictures: Dictionary) -> void:
 	if "water" in pictures:
 		water.update(pictures.water)
+		if _inflow.is_finite():
+			far.set_levels(_sea, water.level(_inflow))
 	if "smoke" in pictures:
 		blaze.update(pictures.smoke)
 	if "debris" in pictures:

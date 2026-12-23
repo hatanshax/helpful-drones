@@ -132,7 +132,7 @@ impl Site {
         };
         spec.props.retain(|p| !(props::is_light(&p.kind) && buried(p.at)));
         spec.sweep(|at| (now.height(at.x, at.y) - before.height(at.x, at.y)).abs() > SWEPT);
-        let sea = spec.waters.as_ref().map_or(f64::NEG_INFINITY, |w| w.tide);
+        let sea = spec.waters.as_ref().and_then(|w| w.sea()).unwrap_or(f64::NEG_INFINITY);
         Ok(Self { spec, root: root.into(), before, now, sea, buildings })
     }
 

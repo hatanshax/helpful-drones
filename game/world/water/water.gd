@@ -13,7 +13,7 @@ var _data := PackedByteArray()
 var _material := ShaderMaterial.new()
 
 
-func build(scenery: Dictionary, open: OpenWater) -> void:
+func build(scenery: Dictionary, open: OpenWater, ground: Ground) -> void:
 	if not "water" in scenery:
 		return
 	_grid = scenery.water
@@ -27,20 +27,22 @@ func build(scenery: Dictionary, open: OpenWater) -> void:
 	m.set_shader_parameter("count", Vector2(_grid.nx, _grid.ny))
 	m.set_shader_parameter("rain", clampf(scenery.scenario.weather.rain / 14.0, 0.0, 1.0))
 	open.dress(m)
-	_pieces()
+	_pieces(ground)
 
 
-func _pieces() -> void:
+func _pieces(ground: Ground) -> void:
 	var meshes := LEVELS.map(func(l: Array) -> Mesh: return Ground.square(PIECE, l[0], 0.0))
 	var wide: float = _grid.nx * _grid.cell
 	for j in ceili(wide / PIECE):
 		for i in ceili(wide / PIECE):
+			var middle := Vector3(_grid.origin.x + (i + 0.5) * PIECE, 0.0, -(_grid.origin.y + (j + 0.5) * PIECE))
+			var bounds := ground.around(middle, PIECE, 1.0, 12.0)
 			for k in LEVELS.size():
 				var node := MeshInstance3D.new()
 				node.mesh = meshes[k]
 				node.material_override = _material
-				node.position = Vector3(_grid.origin.x + (i + 0.5) * PIECE, 0.0, -(_grid.origin.y + (j + 0.5) * PIECE))
-				node.custom_aabb = AABB(Vector3(-PIECE * 0.5, -8.0, -PIECE * 0.5), Vector3(PIECE, 24.0, PIECE))
+				node.position = middle
+				node.custom_aabb = bounds
 				node.visibility_range_begin = LEVELS[k][1]
 				node.visibility_range_end = LEVELS[k][2]
 				node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

@@ -30,7 +30,8 @@ pub fn prepare(sites: &Path, name: &str) -> Result<(), Fault> {
         })?;
     }
     let site = Site::load(&root, s.ground.as_deref(), &s.falls, Some(&folder))?;
-    if site.spec.waters.is_some() {
+    // Still water needs no working out.
+    if site.spec.waters.as_ref().is_some_and(|w| w.river.is_some() || s.flood.is_some()) {
         let water = flood(&site, s.flood.as_ref(), &s, &root);
         write_state(&Prepared::water(&root, &s), &water.save())?;
     }

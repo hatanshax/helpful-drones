@@ -64,6 +64,7 @@ Look look(int layer, vec2 p, vec2 dx, vec2 dy, float away) {
 		o.colour = mix(o.colour, broad, wide * 0.65);
 		o.normal = normalize(mix(o.normal, vec3(0, 0, 1), wide * 0.5));
 	}
+	o.colour *= TONE[layer];
 	return o;
 }
 

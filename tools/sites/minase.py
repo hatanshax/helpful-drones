@@ -307,7 +307,7 @@ for k in range(5):
     props.append(dict(kind="guard_rail", at=(px, float(np.interp(px, trunk[:, 0], trunk[:, 1])) - 4.0), yaw=0))
 
 # The bridge deck and piers are a fixed structure.
-bridge = dict(ends=[(-150, 35.6), (-83, 36)], width=9.0, level=float(deck), piers=[-134, -117, -100])
+bridge = dict(ends=[(-150, 35.6), (-83, 36)], width=9.0, level=float(deck), piers=[16, 33, 50])
 
 places = [
     dict(name=dict(ja="水無瀬小学校（指揮所）", en="Elementary school (command post)"), at=(64, 200, yard_level)),

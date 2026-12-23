@@ -27,6 +27,13 @@ impl State {
         Self { h: vec![0.0; n], hu: vec![0.0; n], hv: vec![0.0; n] }
     }
 
+    /// Leaves a share of the water. What goes takes its momentum along, or it would pull at what follows.
+    pub fn keep(&mut self, i: usize, share: f32) {
+        self.h[i] *= share;
+        self.hu[i] *= share;
+        self.hv[i] *= share;
+    }
+
     pub fn velocity(&self, i: usize) -> (f32, f32) {
         let one = |v: &[f32]| f32x8::splat(v[i]);
         let (u, v) = velocity(one(&self.h), one(&self.hu), one(&self.hv));

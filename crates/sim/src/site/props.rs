@@ -186,11 +186,10 @@ fn bridge(b: &Bridge, ground: &Terrain, world: &mut World) {
     for side in [-1.0, 1.0] {
         put(Vec3::new(long, 0.08, 0.55), mid + turn * Vec3::new(0.0, side * (b.width * 0.5 - 0.1), 0.55));
     }
-    for x in &b.piers {
-        let y = b.ends[0].y + d.y * (x - b.ends[0].x) / d.x;
-        let foot = ground.height(*x, y) - 1.0;
+    for at in b.piers.iter().map(|t| b.ends[0] + d.normalize() * *t) {
+        let foot = ground.height(at.x, at.y) - 1.0;
         let h = b.level - 1.0 - foot;
-        put(Vec3::new(0.7, b.width * 0.36, h * 0.5), Vec3::new(*x, y, foot + h * 0.5));
+        put(Vec3::new(0.7, b.width * 0.36, h * 0.5), at.extend(foot + h * 0.5));
     }
 }
 

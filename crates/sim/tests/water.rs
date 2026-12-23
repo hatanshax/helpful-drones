@@ -56,15 +56,56 @@ fn dam_break_matches_ritter() {
 fn a_river_settles_at_mannings_depth() {
     // q = h^(5/3) sqrt(S) / n
     let (nx, ny, dx, slope, n) = (300, 5, 2.0, 0.002, 0.03);
-    let bed: Vec<f32> = (0..nx * ny).map(|i| ((nx - i % nx) as f64 * dx * slope) as f32).collect();
-    let mut w = Water::new(Vec2::ZERO, dx, nx, ny, bed);
     let depth: f64 = 1.5;
     let q = depth.powf(5.0 / 3.0) * f64::sqrt(slope) / n;
-    w.inflows.push(Inflow { cells: (0..ny).map(|y| y * nx + 1).collect(), rate: q * ny as f64 * dx, flow: Vec2::ZERO });
-    w.sea = (0..ny).map(|y| y * nx + nx - 1).collect();
-    w.tide = depth + dx * slope;
-    run(&mut w, 1500.0);
-    let mid = w.at(Vec2::new(nx as f64 * dx * 0.5, ny as f64 * dx * 0.5)).unwrap();
-    println!("depth {:.3} m, speed {:.3} m/s; Manning gives {depth} and {:.3}", mid.depth, mid.flow.x, q / depth);
-    assert!((mid.depth / depth - 1.0).abs() < 0.04 && (mid.flow.x / (q / depth) - 1.0).abs() < 0.05);
+    let mouth = |w: &mut Water| {
+        w.sea = (0..ny).map(|y| y * nx + nx - 1).collect();
+        w.tide = depth + dx * slope;
+    };
+    let on = |w: &mut Water| {
+        w.edge = (0..ny).map(|y| y * nx + nx - 1).collect();
+        w.fall = slope;
+    };
+    // Whether it ends in the sea or runs on past the edge of the map.
+    for (way, end) in [("into the sea", &mouth as &dyn Fn(&mut Water)), ("off the map", &on)] {
+        let bed: Vec<f32> = (0..nx * ny).map(|i| ((nx - i % nx) as f64 * dx * slope) as f32).collect();
+        let mut w = Water::new(Vec2::ZERO, dx, nx, ny, bed);
+        w.inflows.push(Inflow { cells: (0..ny).map(|y| y * nx + 1).collect(), rate: q * ny as f64 * dx, flow: Vec2::ZERO });
+        end(&mut w);
+        run(&mut w, 1500.0);
+        for x in [0.5, 0.95] {
+            let here = w.at(Vec2::new(nx as f64 * dx * x, ny as f64 * dx * 0.5)).unwrap();
+            println!("{way}, {:.0} m along: depth {:.3} m, speed {:.3} m/s; Manning gives {depth} and {:.3}", nx as f64 * dx * x, here.depth, here.flow.x, q / depth);
+            assert!((here.depth / depth - 1.0).abs() < 0.04 && (here.flow.x / (q / depth) - 1.0).abs() < 0.05);
+        }
+    }
+}
+
+#[test]
+fn what_flows_in_upstream_leaves_downstream() {
+    // A channel wider than the strip that feeds it, running east between low banks.
+    let (nx, ny, dx) = (150, 21, 2.0);
+    let bed: Vec<f32> = (0..nx * ny).map(|i| (nx - i % nx) as f32 * 0.01 + if (5..16).contains(&(i / nx)) { 0.0 } else { 4.0 }).collect();
+    let mut w = Water::new(Vec2::ZERO, dx, nx, ny, bed);
+    w.inflows.push(Inflow { cells: (8..13).map(|y| y * nx).collect(), rate: 60.0, flow: Vec2::X * 2.0 });
+    w.drain(0.005, Vec2::X);
+    run(&mut w, 900.0);
+    let cells = w.frame();
+    for x in [20, 75, 140] {
+        let through: f64 = (0..ny).map(|y| cells[y * nx + x]).map(|c| (c[0] * c[2]) as f64 * dx).sum();
+        println!("{:.0} m along: {through:.1} of 60 m3/s", x as f64 * dx);
+        assert!((through / 60.0 - 1.0).abs() < 0.03);
+    }
+}
+
+#[test]
+fn the_sea_comes_in_only_where_it_can() {
+    // Two hollows below the tide: a bay that is open to the west, and one behind a bank.
+    let (nx, ny) = (20, 10);
+    let bed: Vec<f32> = (0..nx * ny).map(|i| if i / nx == 5 && i % nx != 10 { -1.0 } else { 2.0 }).collect();
+    let mut w = Water::new(Vec2::ZERO, 2.0, nx, ny, bed);
+    w.bed[5 * nx + 19] = 2.0;
+    let mut sea = w.reached(0.0);
+    sea.sort_unstable();
+    assert_eq!(sea, (0..10).map(|x| 5 * nx + x).collect::<Vec<_>>());
 }
