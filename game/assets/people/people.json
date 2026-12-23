@@ -1,0 +1,40 @@
+{"around": {
+  "buoy": 0.5,
+  "post": 0.31,
+  "depth": 1.02,
+  "side": 0.32,
+  "deck": 0.23
+}, "clips": {
+  "stand": {"loops": true, "seconds": {"f": 11.67, "m": 11.67}},
+  "stand_nervous": {"loops": true, "seconds": {"f": 13.5, "m": 11.03}},
+  "wave": {"loops": true, "seconds": {"f": 1.8, "m": 2.87}},
+  "sit": {"loops": true, "seconds": {"f": 9.0, "m": 9.0}},
+  "crouch": {"loops": true, "seconds": {"f": 9.93, "m": 6.87}},
+  "lie": {"loops": true, "seconds": {"f": 8.0, "m": 8.0}},
+  "lie_still": {"loops": true, "seconds": {"f": 6.0, "m": 6.0}},
+  "float": {"loops": true, "seconds": {"f": 6.4, "m": 6.4}},
+  "float_buoy": {"loops": true, "seconds": {"f": 6.0, "m": 6.0}},
+  "cling": {"loops": true, "seconds": {"f": 6.0, "m": 6.0}},
+  "walk": {"loops": true, "seconds": {"f": 1.2, "m": 1.2}, "speed": {"f": 1.214, "m": 1.012}},
+  "walk_hurt": {"loops": true, "seconds": {"f": 1.53, "m": 1.53}, "speed": {"f": 0.849, "m": 0.823}},
+  "run": {"loops": true, "seconds": {"f": 0.73, "m": 0.73}, "speed": {"f": 2.742, "m": 2.639}},
+  "kneel": {"loops": true, "seconds": {"f": 5.0, "m": 5.0}},
+  "carry": {"loops": true, "seconds": {"f": 1.3, "m": 1.3}, "speed": {"f": 0.877, "m": 0.731}},
+  "sit_boat": {"loops": true, "seconds": {"f": 6.0, "m": 6.0}},
+  "climb": {"loops": false, "seconds": {"f": 3.0, "m": 3.0}},
+  "talk": {"loops": true, "seconds": {"f": 12.13, "m": 12.13}}
+}, "people": {
+  "elder_f": {"build": "f", "size": 0.8636, "height": 1.49, "triangles": [8406, 1320]},
+  "woman_a": {"build": "f", "size": 0.9153, "height": 1.58, "triangles": [8648, 1319]},
+  "woman_b": {"build": "f", "size": 0.9053, "height": 1.57, "triangles": [8014, 1320]},
+  "man_a": {"build": "m", "size": 0.9358, "height": 1.68, "triangles": [6842, 1119]},
+  "man_b": {"build": "m", "size": 0.9439, "height": 1.73, "triangles": [6746, 1219]},
+  "child": {"build": "m", "size": 0.672, "height": 1.22, "triangles": [6660, 1120]},
+  "rescuer_a": {"build": "m", "size": 0.9608, "height": 1.77, "triangles": [7446, 1360]},
+  "rescuer_b": {"build": "m", "size": 0.9575, "height": 1.77, "triangles": [7386, 1359]},
+  "masked": {"build": "m", "size": 0.9575, "height": 1.78, "triangles": [9907, 1617]},
+  "medic": {"build": "f", "size": 0.9293, "height": 1.61, "triangles": [7540, 1318]}
+}, "props": {
+  "stretcher": {"triangles": 1080},
+  "buoy": {"triangles": 1999}
+}}

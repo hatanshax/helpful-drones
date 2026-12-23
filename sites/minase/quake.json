@@ -6,7 +6,7 @@
     { "ja": "中町で複数の家屋が倒壊。余震の警報が出たら、隊を必ず退避させること。", "en": "Several houses are down in Nakamachi. When an aftershock is announced, pull the crews out." }
   ],
   "seed": 7,
-  "weather": { "wind": 2.6, "gust": 5.2, "from": 320, "rain": 0, "celsius": 4, "visibility": 2400, "hour": 7.4, "sky": "misty" },
+  "weather": { "wind": 2.6, "gust": 5.2, "from": 320, "rain": 0, "celsius": 4, "visibility": 12000, "hour": 9.2, "sky": "morning" },
   "ground": "quake",
   "falls": {
     "h34": { "lean": [0.3, 0.7], "whole": 0.35, "seed": 7, "voids": [{ "at": [2.2, 0.4], "half": [1.15, 0.6] }], "crawlway": [[0.6, -6.0], [0.6, 0.4], [2.2, 0.4]] },

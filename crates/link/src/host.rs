@@ -40,6 +40,7 @@ enum Message {
     Seat(Box<dyn Operator>),
     Stand,
     Pilot(Option<Box<dyn Autopilot>>),
+    Skip(f64, Sender<()>),
 }
 
 struct Shared {
@@ -142,6 +143,13 @@ impl Host {
         let _ = self.tell.send(Message::Pilot(autopilot));
     }
 
+    /// Runs ahead as fast as it can, with everybody at the controls. The answer comes when it is there.
+    pub fn skip(&self, seconds: f64) -> Receiver<()> {
+        let (answer, wait) = channel();
+        let _ = self.tell.send(Message::Skip(seconds, answer));
+        wait
+    }
+
     /// The newest board, about ten a second.
     pub fn board(&self) -> Option<Arc<Board>> {
         lock(&self.shared.board).clone()
@@ -179,12 +187,44 @@ impl Drop for Host {
     }
 }
 
-fn run(mut sim: Sim, shared: &Shared, hear: &Receiver<Message>) {
-    let mut operator: Option<Box<dyn Operator>> = None;
-    let mut autopilot: Option<Box<dyn Autopilot>> = None;
+/// The simulation and everybody who has a hand in it.
+struct Station {
+    sim: Sim,
+    operator: Option<Box<dyn Operator>>,
+    autopilot: Option<Box<dyn Autopilot>>,
+    /// When the operator looks at the board next.
+    review: f64,
+}
+
+impl Station {
+    fn step(&mut self) {
+        let sim = &mut self.sim;
+        if let Some(who) = self.operator.as_mut().filter(|_| sim.time >= self.review) {
+            self.review = sim.time + 0.1;
+            let board = Board::of(sim);
+            for order in who.act(&board) {
+                let answer = sim.order(order.clone());
+                who.told(&order, &answer, sim.time);
+            }
+        }
+        match &mut self.autopilot {
+            Some(who) => {
+                let mut time = sim.time;
+                sim.step_with(|world, units, h| {
+                    time += h;
+                    who.exchange(world, units, time, h);
+                });
+            }
+            None => sim.step(),
+        }
+    }
+}
+
+fn run(sim: Sim, shared: &Shared, hear: &Receiver<Message>) {
     let mut last = Instant::now();
     let (mut owed, mut told, mut since) = (0.0_f64, 0, (Instant::now(), sim.time));
-    let (mut review, mut posted) = (sim.time, Instant::now());
+    let mut posted = Instant::now();
+    let mut station = Station { review: sim.time, sim, operator: None, autopilot: None };
     let publish = |sim: &Sim| {
         let mut frames = lock(&shared.frames);
         if frames.len() == KEPT {
@@ -192,8 +232,8 @@ fn run(mut sim: Sim, shared: &Shared, hear: &Receiver<Message>) {
         }
         frames.push_back(Arc::new(Frame::of(sim)));
     };
-    publish(&sim);
-    *lock(&shared.board) = Some(Arc::new(Board::of(&sim)));
+    publish(&station.sim);
+    *lock(&shared.board) = Some(Arc::new(Board::of(&station.sim)));
     *lock(&shared.state) = State::Running;
 
     while !shared.stop.load(Relaxed) {
@@ -201,12 +241,22 @@ fn run(mut sim: Sim, shared: &Shared, hear: &Receiver<Message>) {
         let speed = f64::from_bits(shared.speed.load(Relaxed));
         let due = if speed > 0.0 { ((DT - owed) / speed).clamp(0.0, 0.02) } else { 0.02 };
         let mut message = hear.recv_timeout(Duration::from_secs_f64(due));
+        let mut stepped = false;
         loop {
             match message {
-                Ok(Message::Job(job)) => job(&mut sim),
-                Ok(Message::Seat(who)) => operator = Some(who),
-                Ok(Message::Stand) => operator = None,
-                Ok(Message::Pilot(who)) => autopilot = who,
+                Ok(Message::Job(job)) => job(&mut station.sim),
+                Ok(Message::Seat(who)) => station.operator = Some(who),
+                Ok(Message::Stand) => station.operator = None,
+                Ok(Message::Pilot(who)) => station.autopilot = who,
+                Ok(Message::Skip(seconds, answer)) => {
+                    let until = station.sim.time + seconds;
+                    while station.sim.time < until && !shared.stop.load(Relaxed) {
+                        station.step();
+                    }
+                    (stepped, last, owed) = (true, Instant::now(), 0.0);
+                    lock(&shared.frames).clear();
+                    let _ = answer.send(());
+                }
                 Err(RecvTimeoutError::Timeout) => break,
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -216,32 +266,15 @@ fn run(mut sim: Sim, shared: &Shared, hear: &Receiver<Message>) {
         let now = Instant::now();
         owed = (owed + (now - last).as_secs_f64() * speed).min(ARREARS * speed.max(1.0));
         last = now;
-        let mut stepped = false;
         // Hand out a picture at least every hundredth of a second, however fast time runs.
         while owed >= DT && now.elapsed().as_secs_f64() < 0.012 {
-            if let Some(who) = operator.as_mut().filter(|_| sim.time >= review) {
-                review = sim.time + 0.1;
-                let board = Board::of(&sim);
-                for order in who.act(&board) {
-                    let answer = sim.order(order.clone());
-                    who.told(&order, &answer, sim.time);
-                }
-            }
-            match &mut autopilot {
-                Some(who) => {
-                    let mut time = sim.time;
-                    sim.step_with(|world, units, h| {
-                        time += h;
-                        who.exchange(world, units, time, h);
-                    });
-                }
-                None => sim.step(),
-            }
+            station.step();
             owed -= DT;
             stepped = true;
         }
+        let sim = &station.sim;
         if stepped {
-            publish(&sim);
+            publish(sim);
         }
         let news = sim.since(told);
         if !news.is_empty() {
@@ -250,7 +283,7 @@ fn run(mut sim: Sim, shared: &Shared, hear: &Receiver<Message>) {
         }
         if posted.elapsed().as_secs_f64() > 0.09 {
             posted = now;
-            *lock(&shared.board) = Some(Arc::new(Board::of(&sim)));
+            *lock(&shared.board) = Some(Arc::new(Board::of(sim)));
         }
         let span = since.0.elapsed().as_secs_f64();
         if span > 1.0 {

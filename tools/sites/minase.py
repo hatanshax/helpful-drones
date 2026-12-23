@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 from scipy import ndimage
+from scipy.spatial import cKDTree
 
 sys.path.insert(0, str(Path(__file__).parent))
 import far  # noqa: E402
@@ -222,6 +223,12 @@ trees = dict(cedar=[], oak=[], pine=[])
 for px, py in scatter(rng, land, 2300, 4.3, hillside):
     r, c = int(round(py + 320)), int(round(px + 320))
     trees["cedar" if stand[r, c] > -0.12 else "oak"].append(tree(px, py))
+# The woods close up between the first trees. They have their own dice, so that nothing else moves when they change.
+dice = np.random.default_rng(23)
+standing = cKDTree([t[:2] for t in trees["cedar"] + trees["oak"]])
+for px, py in scatter(dice, land, 6500, 2.9, lambda a, b: hillside(a, b) and standing.query((a, b))[0] > 2.9):
+    r, c = int(round(py + 320)), int(round(px + 320))
+    trees["cedar" if stand[r, c] > -0.12 else "oak"].append([px, py, float(dice.uniform(0.6, 1.1)), float(dice.uniform(0, 360))])
 trees["pine"] = [tree(*p) for p in scatter(rng, land, 46, 6, lambda a, b: free(a, b) and on_river[int(b + 320), int(a + 320)] > 48, ((-90, 10), (-238, -222)))]
 trees["oak"] += [tree(*p) for p in scatter(rng, land, 14, 7, lambda a, b: free(a, b, 4), ((14, 112), (163, 172)))]
 trees["oak"] += [tree(*p) for p in scatter(rng, land, 16, 5, lambda a, b: math.hypot(a - 214, b - 66) > 11, ((196, 232), (52, 82)))]
@@ -337,7 +344,7 @@ px, py = outside.uniform(-620, 620, (2, 60000))
 gx = (landform(px + 3, py) - landform(px - 3, py)) / 6
 gy = (landform(px, py + 3) - landform(px, py - 3)) / 6
 keep = (np.maximum(np.abs(px), np.abs(py)) > 323) & (np.hypot(gx, gy) > 0.17) & (shore(px, py) > 14)
-keep &= outside.random(len(px)) < np.interp(np.maximum(np.abs(px), np.abs(py)), [320, 420, 620], [0.55, 0.30, 0.10])
+keep &= outside.random(len(px)) < np.interp(np.maximum(np.abs(px), np.abs(py)), [320, 420, 620], [0.95, 0.55, 0.22])
 species = noise(px, py, 70, 2)
 for a, b, k in zip(px[keep], py[keep], species[keep]):
     round_["trees"]["cedar" if k > -0.12 else "oak"].append([a, b, on(a, b), float(outside.uniform(0.85, 1.35)), float(outside.uniform(0, 360))])

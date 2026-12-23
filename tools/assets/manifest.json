@@ -3,15 +3,16 @@
     "skies": {
       "resolution": "8k",
       "light_resolution": "1k",
-      "ids": ["kloofendal_misty_morning_puresky", "kloofendal_overcast_puresky", "kloofendal_48d_partly_cloudy_puresky", "qwantani_dusk_2_puresky"]
+      "ids": ["kloofendal_misty_morning_puresky", "kloofendal_overcast_puresky", "kloofendal_48d_partly_cloudy_puresky", "qwantani_dusk_2_puresky", "qwantani_morning_puresky"]
     },
     "surfaces": {
-      "2k": ["asphalt_02", "worn_asphalt", "brown_mud", "brown_mud_leaves_01", "leafy_grass", "forest_leaves_02", "forest_ground_04", "rock_face_03", "concrete_floor_worn_001", "rubble", "gravel_road"],
+      "2k": ["asphalt_02", "worn_asphalt", "brown_mud", "brown_mud_leaves_01", "leafy_grass", "forest_leaves_02", "forest_ground_04", "rock_face_03", "concrete_floor_worn_001", "rubble", "gravel_road",
+             "asphalt_04", "park_dirt", "withered_grass", "gravel_floor_02", "coast_sand_01", "rock_ground_02", "marble_cliff_05", "forrest_ground_01"],
       "1k": ["cracked_concrete", "concrete_wall_008", "rebar_reinforced_concrete", "concrete_debris", "concrete_block_wall", "excavated_soil_wall", "burned_ground_01",
              "grey_roof_tiles_02", "clay_roof_tiles", "roof_tiles_14", "bitumen", "beige_wall_001", "plastered_wall_04", "yellow_plaster", "white_plaster_02", "grey_plaster_02", "clay_plaster",
              "exterior_wall_cladding", "exterior_wall_cladding_03", "corrugated_iron", "rusty_corrugated_iron", "box_profile_metal_sheet", "rectangular_facade_tiles",
              "japanese_wooden_wall", "japanese_cedar_planks", "hinoki_planks", "old_planks_02", "rough_wood", "plywood", "tatami_mat", "wood_floor",
-             "metal_plate_02", "rusty_metal_02", "painted_metal_shutter", "rubberized_track", "pavement_02", "container_side", "tarred_gravel"]
+             "metal_plate_02", "rusty_metal_02", "painted_metal_shutter", "rubberized_track", "pavement_02", "container_side", "tarred_gravel", "rough_linen"]
     },
     "models": {
       "1k": ["tree_small_02", "island_tree_01", "island_tree_02", "pine_tree_01", "fir_tree_01", "fir_sapling_medium", "pine_sapling_medium", "shrub_01", "shrub_02", "shrub_03", "shrub_04",

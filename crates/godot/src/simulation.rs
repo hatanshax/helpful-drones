@@ -137,7 +137,7 @@ impl Simulation {
         let Some(Ok((layout, mut d))) = self.host.as_ref().map(|h| h.with(|s| (Layout::of(s), about(s))).recv()) else { return VarDictionary::new() };
         let mut out = d.dictionary();
         out.set("batches", &batches(&layout.batches));
-        out.set("paint", &vdict! { "nx" => layout.fine[0] as i64, "ny" => layout.fine[1] as i64, "cell" => FINE, "data" => &PackedByteArray::from(layout.paint) });
+        out.set("paint", &vdict! { "nx" => layout.fine[0] as i64, "ny" => layout.fine[1] as i64, "cell" => FINE, "data" => &layout.paint.iter().flatten().flat_map(|v| v.to_le_bytes()).collect::<PackedByteArray>() });
         out.set("woods", &PackedByteArray::from(layout.woods));
         out.set("marks", &strip(&layout.marks));
         out.set("wires", &strip(&layout.wires));
@@ -173,17 +173,18 @@ impl Simulation {
         out
     }
 
-    /// What the control station knows. The same dictionary comes back until there is a newer one.
+    /// What the control station knows: a new dictionary each time, so ask only when [`Self::renewed`].
     #[func]
     fn board(&mut self) -> VarDictionary {
         let Some(board) = self.host.as_ref().and_then(Host::board) else { return VarDictionary::new() };
         self.board = Some(board.clone());
         serde_json::to_value(&*board).map_or_else(|_| VarDictionary::new(), |v| to_variant(&v).to())
     }
-    /// Simulated time of the newest board; negative when there is none.
+
+    /// Whether there is a newer board than the one last handed out. Orders change it even while time stands still.
     #[func]
-    fn board_time(&self) -> f64 {
-        self.host.as_ref().and_then(Host::board).map_or(-1.0, |b| b.time)
+    fn renewed(&self) -> bool {
+        self.host.as_ref().and_then(Host::board).is_some_and(|new| self.board.as_ref().is_none_or(|old| !Arc::ptr_eq(&new, old)))
     }
 
     #[func]
@@ -270,11 +271,11 @@ impl Simulation {
         self.free
     }
 
-    /// Runs ahead without drawing, for tests and pictures.
+    /// Runs ahead without drawing, together with whoever is at the controls.
     #[func]
     fn skip(&self, seconds: f64) {
         if let Some(h) = &self.host {
-            let _ = h.with(move |s| s.run(seconds)).recv();
+            let _ = h.skip(seconds).recv();
         }
     }
 }
@@ -380,7 +381,7 @@ fn frame(f: &Frame) -> VarDictionary {
         "people" => &f.people.iter().map(|p| figure(p).to_variant()).collect::<VarArray>(),
         "crews" => &f.crews.iter().map(|c| vdict! { "at" => point(c.at), "yaw" => c.yaw, "act" => match c.act {
             Act::Stand => "stand", Act::Walk => "walk", Act::Run => "run", Act::Kneel => "kneel", Act::Carry => "carry", Act::Down => "down",
-        } }.to_variant()).collect::<VarArray>(),
+        }, "on" => &c.on.map_or(Variant::nil(), |p| point(p).to_variant()) }.to_variant()).collect::<VarArray>(),
         "parcels" => &f.parcels.iter().map(|p| vdict! { "item" => &to_variant(&serde_json::to_value(p.item).unwrap_or_default()), "pose" => solid(&p.pose), "taken" => p.taken }.to_variant()).collect::<VarArray>(),
         "flames" => &f.flames.iter().map(|p| vdict! { "at" => point(p.at), "radius" => p.radius, "power" => p.power }.to_variant()).collect::<VarArray>(),
         "visitor" => &f.visitor.map_or(Variant::nil(), |p| point(p).to_variant()),
@@ -419,7 +420,7 @@ fn figure(p: &Figure) -> VarDictionary {
         "buoy" => p.buoy,
         "climb" => p.climb,
         "aboard" => p.aboard.map_or(-1, |k| k as i64),
-        "carried" => p.carried,
+        "carried" => p.carried.map_or(-1, |k| k as i64),
         "safe" => p.safe,
     }
 }

@@ -52,8 +52,9 @@ pub struct Figure {
     pub buoy: bool,
     /// Climbing into a boat, 0 to 1.
     pub climb: f64,
+    /// The boat they sit in, and the crew whose stretcher they lie on.
     pub aboard: Option<usize>,
-    pub carried: bool,
+    pub carried: Option<usize>,
     pub safe: bool,
 }
 
@@ -74,6 +75,8 @@ pub struct Walker {
     pub at: Vec3,
     pub yaw: f64,
     pub act: Act,
+    /// What they work on.
+    pub on: Option<Vec3>,
 }
 
 #[derive(Clone, Debug)]
@@ -122,6 +125,11 @@ impl Frame {
                 .map(|c| Walker {
                     at: c.at,
                     yaw: c.yaw,
+                    on: match c.work {
+                        Work::Freeing { person, .. } => Some(s.people[person].at),
+                        Work::Closing { leak, .. } => s.leaks.get(leak).map(|l| l.at.extend(c.at.z)),
+                        _ => None,
+                    },
                     act: match c.work {
                         Work::Hurt => Act::Down,
                         Work::Carrying { .. } if c.walking => Act::Carry,
@@ -232,7 +240,7 @@ fn figure(s: &Sim, i: usize) -> Figure {
         buoy: p.kit.contains(&Item::LifeBuoy),
         climb: (p.climb / CLIMB).min(1.0),
         aboard: p.aboard,
-        carried: p.crew.is_some_and(|c| matches!(s.crews[c].work, Work::Carrying { .. })),
+        carried: p.crew.filter(|c| matches!(s.crews[*c].work, Work::Carrying { .. })),
         safe: p.stage == Stage::Safe,
     }
 }

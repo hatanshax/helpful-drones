@@ -3,6 +3,7 @@
 use crate::axes;
 use crate::detail::{self, Finish, Fit, PLAIN, Piece, Tint};
 use crate::rubble;
+use half::f16;
 use hd_sim::physics::{Pose, Quat, Terrain, Vec2, Vec3};
 use hd_sim::site::props::{POLE, SAG, WIRE};
 use hd_sim::site::spec::{Bridge, Prop, Road};
@@ -12,6 +13,8 @@ use std::collections::BTreeMap;
 
 /// Side of the squares into which batches are cut, so that what is out of sight costs nothing.
 const TILE: f64 = 80.0;
+/// The same for models that come in several levels of detail: the smaller, the fewer are drawn at a level too rich for them.
+const PLOT: f64 = 26.0;
 /// Road picture, metres per texel.
 pub const FINE: f64 = 0.5;
 
@@ -27,12 +30,13 @@ pub const STRIDE: usize = 20;
 
 #[derive(Default)]
 struct Sorter {
-    batches: BTreeMap<(String, i32, i32), Batch>,
+    batches: BTreeMap<(String, i32, i32, i32), Batch>,
 }
 
 impl Sorter {
-    fn add(&mut self, name: &str, pose: &Pose, half: Vec3, reach: f64, tint: Tint, extra: [f32; 4], random: f32) {
-        let key = (name.to_string(), (pose.p.x / TILE).floor() as i32, (pose.p.y / TILE).floor() as i32);
+    #[allow(clippy::too_many_arguments)]
+    fn add(&mut self, name: &str, tile: f64, pose: &Pose, half: Vec3, reach: f64, tint: Tint, extra: [f32; 4], random: f32) {
+        let key = (name.to_string(), tile as i32, (pose.p.x / tile).floor() as i32, (pose.p.y / tile).floor() as i32);
         let b = self.batches.entry(key).or_insert_with(|| Batch { name: name.into(), data: Vec::new(), lo: Vec3::INFINITY, hi: Vec3::NEG_INFINITY });
         axes::matrix(&mut b.data, pose, half);
         b.data.extend([tint[0], tint[1], tint[2], random]);
@@ -50,12 +54,12 @@ impl Sorter {
             _ if p.is_fine() => "fine",
             _ => "box",
         };
-        self.add(name, &p.pose, p.half, p.half.length(), p.tint, [p.finish.layer(), foot as f32, p.fit as u8 as f32, 0.0], random);
+        self.add(name, TILE, &p.pose, p.half, p.half.length(), p.tint, [p.finish.layer(), foot as f32, p.fit as u8 as f32, 0.0], random);
     }
 
-    fn model(&mut self, name: &str, pose: &Pose, scale: f64, reach: f64, rng: &mut Rng) {
+    fn model(&mut self, name: &str, tile: f64, pose: &Pose, scale: f64, reach: f64, rng: &mut Rng) {
         let tint = [rng.unit() as f32, rng.unit() as f32, rng.unit() as f32];
-        self.add(name, pose, Vec3::splat(scale), reach * scale, tint, [0.0; 4], rng.unit() as f32);
+        self.add(name, tile, pose, Vec3::splat(scale), reach * scale, tint, [0.0; 4], rng.unit() as f32);
     }
 }
 
@@ -79,9 +83,9 @@ impl Strip {
 
 pub struct Layout {
     pub batches: Vec<Batch>,
-    /// Per half metre: distance to the road edge, place across the lane, dust from ruins, and what runs there:
+    /// Per half metre: metres to the road edge, place across the lane, dust from ruins, and what runs there:
     /// nothing, a farm track, a buried road or a clear one.
-    pub paint: Vec<u8>,
+    pub paint: Vec<[f16; 4]>,
     pub fine: [usize; 2],
     /// How much of the sky trees take, per cell of the ground.
     pub woods: Vec<u8>,
@@ -122,19 +126,19 @@ impl Layout {
                 sorter.piece(&p, -100.0, rng.unit() as f32);
             }
         }
-        let tree = |sorter: &mut Sorter, species: &str, at: Vec3, scale: f64, yaw: f64, rng: &mut Rng| {
+        let tree = |sorter: &mut Sorter, species: &str, tile: f64, at: Vec3, scale: f64, yaw: f64, rng: &mut Rng| {
             let (_, trunk, _, crown) = site::props::tree_size(species);
-            sorter.model(species, &Pose::new(at - Vec3::Z * 0.05, Quat::from_rotation_z(yaw.to_radians())), scale, trunk + crown, rng);
+            sorter.model(species, tile, &Pose::new(at - Vec3::Z * 0.05, Quat::from_rotation_z(yaw.to_radians())), scale, trunk + crown, rng);
         };
         for (species, list) in &spec.trees {
             for t in list {
-                tree(&mut sorter, species, Vec3::new(t[0], t[1], ground.height(t[0], t[1])), t[2], t[3], &mut rng);
+                tree(&mut sorter, species, PLOT, Vec3::new(t[0], t[1], ground.height(t[0], t[1])), t[2], t[3], &mut rng);
             }
         }
         if let Some(far) = &spec.far {
             for (species, list) in &far.trees {
                 for t in list {
-                    tree(&mut sorter, species, Vec3::new(t[0], t[1], t[2]), t[3], t[4], &mut rng);
+                    tree(&mut sorter, species, TILE, Vec3::new(t[0], t[1], t[2]), t[3], t[4], &mut rng);
                 }
             }
             for h in &far.houses {
@@ -146,12 +150,12 @@ impl Layout {
         }
         for p in &spec.poles {
             let pose = Pose::new(p.at.extend(ground.height(p.at.x, p.at.y)), Quat::from_rotation_z(p.yaw.to_radians()));
-            sorter.model("pole", &pose, 1.0, POLE, &mut rng);
+            sorter.model("pole", PLOT, &pose, 1.0, POLE, &mut rng);
             if p.lamp {
-                sorter.model("pole_lamp", &pose, 1.0, POLE, &mut rng);
+                sorter.model("pole_lamp", PLOT, &pose, 1.0, POLE, &mut rng);
             }
             if p.transformer {
-                sorter.model("pole_transformer", &pose, 1.0, POLE, &mut rng);
+                sorter.model("pole_transformer", PLOT, &pose, 1.0, POLE, &mut rng);
             }
         }
         for p in spec.props.iter().chain(&s.scenario.props) {
@@ -171,7 +175,7 @@ impl Layout {
 
 fn prop(sorter: &mut Sorter, p: &Prop, ground: &Terrain, rng: &mut Rng) {
     let pose = Pose::new(p.at.extend(ground.height(p.at.x, p.at.y) + p.lift), Quat::from_rotation_z(p.yaw.to_radians()));
-    sorter.model(&p.kind, &pose, p.scale, 6.0, rng);
+    sorter.model(&p.kind, PLOT, &pose, p.scale, 6.0, rng);
 }
 
 /// A garden wall panel with its coping, or a light railing.
@@ -243,11 +247,10 @@ fn beside_point(w: &[Vec2], p: Vec2, reach: f64) -> Vec2 {
     on + (p - on).clamp_length_max(reach)
 }
 
-fn paint(s: &Sim) -> (Vec<u8>, [usize; 2]) {
+fn paint(s: &Sim) -> (Vec<[f16; 4]>, [usize; 2]) {
     let g = &s.site.spec.grid;
     let size = [((g.nx - 1) as f64 * g.cell / FINE) as usize, ((g.ny - 1) as f64 * g.cell / FINE) as usize];
-    let mut out = vec![0_u8; size[0] * size[1] * 4];
-    let mut edge = vec![f32::MAX; size[0] * size[1]];
+    let mut out = vec![[8.0_f32, 0.0, 0.0, 0.0]; size[0] * size[1]];
     let index = |p: Vec2| ((p - g.origin) / FINE).as_ivec2();
     let centre = |x: usize, y: usize| g.origin + Vec2::new(x as f64 + 0.5, y as f64 + 0.5) * FINE;
     let each = |lo: Vec2, hi: Vec2, f: &mut dyn FnMut(usize, Vec2)| {
@@ -265,23 +268,19 @@ fn paint(s: &Sim) -> (Vec<u8>, [usize; 2]) {
             each(w[0].min(w[1]) - reach, w[0].max(w[1]) + reach, &mut |i, p| {
                 let (d, _, _) = beside(w, p);
                 let out_by = (d - half) as f32;
-                if out_by < edge[i] {
-                    edge[i] = out_by;
-                    out[i * 4] = ((out_by / 8.0 + 0.5) * 255.0).clamp(0.0, 255.0) as u8;
-                    out[i * 4 + 1] = ((d / half).min(1.0) * 255.0) as u8;
+                if out_by < out[i][0] {
+                    out[i][0] = out_by;
+                    out[i][1] = (d / half).min(1.0) as f32;
                     // The grid is too coarse for the kerb itself, so ask a metre further in.
                     let inner = beside_point(w, p, (half - 1.0).max(0.3));
-                    out[i * 4 + 3] = match Surface::of(s.site.now.surface_at(inner.x, inner.y)) {
-                        _ if r.class == "path" => 85,
-                        Surface::Asphalt => 255,
-                        _ => 170,
+                    out[i][3] = match Surface::of(s.site.now.surface_at(inner.x, inner.y)) {
+                        _ if r.class == "path" => 1.0 / 3.0,
+                        Surface::Asphalt => 1.0,
+                        _ => 2.0 / 3.0,
                     };
                 }
             });
         }
-    }
-    for i in (0..edge.len()).filter(|i| edge[*i] == f32::MAX) {
-        out[i * 4] = 255;
     }
     for b in s.site.buildings.iter().filter(|b| b.ruin.is_some()) {
         let r = b.spec.size.length() * 0.5 + 9.0;
@@ -289,10 +288,10 @@ fn paint(s: &Sim) -> (Vec<u8>, [usize; 2]) {
             let l = b.frame.inv_point(p.extend(b.frame.p.z)).truncate().abs() - b.spec.size * 0.5;
             let away = l.max(Vec2::ZERO).length() + l.max_element().min(0.0);
             let dust = (1.0 - away / 6.0).clamp(0.0, 1.0);
-            out[i * 4 + 2] = out[i * 4 + 2].max((dust * 255.0) as u8);
+            out[i][2] = out[i][2].max(dust as f32);
         });
     }
-    (out, size)
+    (out.into_iter().map(|p| p.map(f16::from_f32)).collect(), size)
 }
 
 fn woods(s: &Sim) -> Vec<u8> {
