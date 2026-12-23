@@ -4,7 +4,7 @@ class_name Blaze extends Node3D
 var _fumes: Fumes
 var _flames: Flames
 var _plume: Plume
-var _jet := Jet.new()
+var _jet: Jet
 
 
 func build(scenery: Dictionary, sky: Sky3D) -> void:
@@ -16,6 +16,7 @@ func build(scenery: Dictionary, sky: Sky3D) -> void:
 	_flames = Flames.new(deg_to_rad(house.yaw))
 	_fumes = Fumes.new(scenery.smoke, sky.day, billows)
 	_plume = Plume.new(sky, billows)
+	_jet = Jet.new()
 	for part: Node in [_flames, _fumes, _plume, _jet]:
 		add_child(part)
 

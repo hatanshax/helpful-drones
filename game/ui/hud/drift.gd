@@ -86,5 +86,5 @@ func _draw_height(u: Dictionary, now: Dictionary) -> void:
 	var y := mid - off * per
 	var colour := Ui.AMBER if asked and absf(now.off[1]) > LEVEL else Ui.TEXT
 	draw_colored_polygon(PackedVector2Array([Vector2(x + 14, y), Vector2(x + 25, y - 8), Vector2(x + 25, y + 8)]), colour)
-	Ui.write(self, Vector2(x + TAPE - 6, y + 7), "%.1f" % u.height, 19, colour, 1.0, Ui.bold)
+	Ui.write(self, Vector2(x + TAPE - 6, y + 7), ("%.1f" if u.height < 9.95 else "%.0f") % u.height, 19, colour, 1.0, Ui.bold)
 	Ui.write(self, Vector2(x + TAPE - 6, size.y - 10), "m", 14, Ui.DIM, 1.0)

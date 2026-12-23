@@ -37,7 +37,8 @@ func _process(delta: float) -> void:
 	_wait -= delta
 	if _wait <= 0.0 and _session.is_running() and not _session.board.is_empty():
 		_wait = EVERY
-		_next = _session.advise()
+		# In a test the examiner says what to do.
+		_next = [] if _lesson.is_on() else _session.advise()
 		_show()
 
 

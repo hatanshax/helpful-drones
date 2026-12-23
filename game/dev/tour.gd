@@ -60,6 +60,11 @@ func _run() -> void:
 	for m: Dictionary in _desk.session.missions():
 		if only in ["", m.name]:
 			await _play(m)
+	# Parts that never came into the scene, or left it, are freed by nobody. Told by debug builds only.
+	for id: int in Node.get_orphan_node_ids():
+		var node := instance_from_id(id)
+		var script := node.get_script() as Script
+		_ears.hear("%s is left over" % (script.get_global_name() if script else node.get_class()))
 	for fault: String in _ears.faults:
 		print("FAULT  %d times: %s" % [_ears.faults[fault], fault])
 	print("the tour ends with %d faults" % _ears.faults.size())

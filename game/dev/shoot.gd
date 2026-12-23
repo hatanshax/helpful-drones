@@ -5,11 +5,12 @@ class_name Shoot extends Node
 ## `eye` and `look`: a free camera, in metres east, north and above ground;
 ## `unit` and `view` (`chase`, `eye` or `stand`): what the player sees, or a free camera `beside` it, in metres ahead, left and up;
 ## `page`: `title`, `pause`, `options`, `controls`, `credits` or `debrief`, after `wait` seconds;
-## `press`: a list of keys to press one after the other, as `Enter` or `Escape`, then a `wait`;
+## `press`: a list of keys to press one after the other, as `Enter`, `Escape` or `pad 0`, then a `wait`;
 ## `follow`: plays like a novice who knows no more than the keys for the next step and the next vehicle, for so many seconds
 ## of the mission or `until` somebody waits to be sorted (`ask`) or it is `over`. The debriefing says how that went, and with `tell`
 ## every step and every fact is printed on the way.
-## Optional: `orders` to give first, `time` to run ahead to, `speed` to get there with everything drawn on the way, `frames` to wait,
+## Optional: `mine` to take over from the coach, `tilt` for a gamepad's axes as `{"1": -0.5}`, `orders` to give first, `time` to run
+## ahead to, `speed` to get there with everything drawn on the way, `frames` to wait,
 ## `fov`, `thermal`, `map` for the large one, `click` at a point, `hud` off, `hide` for classes of the scene to leave out;
 ## `hear`: instead of a picture, `out` becomes a sound file of so many seconds, of one `bus` or of all;
 ## `census`: also print what is near enough to be drawn, by its triangles.
@@ -69,6 +70,10 @@ func _run() -> void:
 			await get_tree().create_timer(shot.get("wait", 2.0)).timeout
 		else:
 			_desk.session.speed = 0.0
+			if shot.get("mine", false):
+				_desk.session.coached = false
+			for axis: String in shot.get("tilt", {}):
+				_hands.tilt(int(axis), shot.tilt[axis])
 			for order: Dictionary in shot.get("orders", []):
 				_desk.session.order(order)
 			if shot.get("time", now) > now:
@@ -133,6 +138,8 @@ func _travel(time: float, speed: float) -> void:
 		spent.frame.append((Time.get_ticks_usec() - last) / 1000.0)
 		last = Time.get_ticks_usec()
 	_desk.session.speed = 0.0
+	if spent.frame.is_empty():
+		return
 	var line := "%d frames on the way, half and all but one in twenty below" % spent.frame.size()
 	for part: String in spent:
 		spent[part].sort()
