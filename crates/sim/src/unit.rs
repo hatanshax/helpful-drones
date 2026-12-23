@@ -88,6 +88,54 @@ pub enum Why {
     LowBattery,
 }
 
+/// What a real vehicle tells of itself. Its stand-in in the simulation goes where it goes.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Real {
+    pub at: Vec3,
+    #[serde(default)]
+    pub velocity: Vec3,
+    /// Compass bearing of the nose, degrees; nose up and right side down, rad.
+    pub heading: f64,
+    #[serde(default)]
+    pub pitch: f64,
+    #[serde(default)]
+    pub roll: f64,
+    /// Motors turning.
+    #[serde(default)]
+    pub running: bool,
+    /// 0 to 1.
+    #[serde(default)]
+    pub charge: Option<f64>,
+}
+
+impl Real {
+    /// Reports older than this are no longer carried forward, s.
+    const STALE: f64 = 2.0;
+    /// Time in which the stand-in makes up for a difference, s, and a difference it does not cross but jumps, m.
+    const PULL: f64 = 0.15;
+    const JUMP: f64 = 8.0;
+
+    fn attitude(&self) -> Quat {
+        let yaw = std::f64::consts::FRAC_PI_2 - self.heading.to_radians();
+        Quat::from_rotation_z(yaw) * Quat::from_rotation_y(-self.pitch) * Quat::from_rotation_x(self.roll)
+    }
+
+    /// Takes a body along, `age` seconds after the report.
+    fn lead(&self, world: &mut World, body: BodyId, age: f64) {
+        let goal = Pose::new(self.at + self.velocity * age.clamp(0.0, Self::STALE), self.attitude());
+        let body = world.body_mut(body);
+        let now = body.frame();
+        let off = goal.p - now.p;
+        if off.length() > Self::JUMP {
+            body.set_frame(goal);
+        }
+        let turn = goal.q * now.q.inverse();
+        let (axis, angle) = if turn.w < 0.0 { -turn } else { turn }.to_axis_angle();
+        body.vel = if age < Self::STALE { self.velocity } else { Vec3::ZERO } + off.clamp_length_max(Self::JUMP) / Self::PULL;
+        body.spin = axis * (angle / Self::PULL);
+    }
+}
+
 /// A parcel on its way down on a line.
 #[derive(Clone, Copy, Debug)]
 pub struct Winch {
@@ -236,14 +284,17 @@ pub struct Unit {
     /// Inside the electronics bay, C.
     pub warmth: f64,
     pub harm: Option<Harm>,
-    /// Hardest knock of the current step, m/s.
+    /// Hardest knock of the current step, m/s, and the hardest against something upright.
     pub knock: f64,
+    pub bump: f64,
     /// Seconds a boat has been lying on its side or back.
     over: f64,
     pub around: Around,
     pub trail: Vec<Vec3>,
-    /// Driven by an outside autopilot, which then owns modes and failsafes.
+    /// Driven from outside, by another autopilot or by the vehicle it stands for, which then owns modes and failsafes.
     pub remote: bool,
+    /// The latest report of the real vehicle, and when it came.
+    real: Option<(Real, f64)>,
     hands: VecDeque<(f64, Hands)>,
     shelter: f64,
     due: f64,
@@ -317,10 +368,12 @@ impl Unit {
             warmth: 25.0,
             harm: None,
             knock: 0.0,
+            bump: 0.0,
             over: 0.0,
             around: Around { wind: Vec3::ZERO, density: 1.2, height: 0.0 },
             trail: Vec::new(),
             remote: false,
+            real: None,
             hands: VecDeque::new(),
             shelter: 0.0,
             due: 0.0,
@@ -401,8 +454,54 @@ impl Unit {
         (left, back)
     }
 
+    /// What sticks pushed all the way ask for.
+    pub fn rates(&self) -> Rates {
+        match &self.craft {
+            Craft::Air(c) => c.pilot.rates(),
+            Craft::Ground(_) => helm::CRAWL,
+            Craft::Sea(_) => helm::SAIL,
+        }
+    }
+
+    /// Raw motor commands from an outside autopilot: 0 to 1 for rotors, -1 to 1 for tracks and jets, the left one first.
+    /// With `None` the vehicle looks after itself again.
+    pub fn drive(&mut self, motors: Option<&[f64]>) {
+        let pair = |m: &[f64]| [0, 1].map(|i| m.get(i).copied().unwrap_or(0.0));
+        self.remote = motors.is_some();
+        match &mut self.craft {
+            Craft::Air(c) => c.direct = motors.map(<[f64]>::to_vec),
+            Craft::Ground(c) => c.direct = motors.map(pair),
+            Craft::Sea(c) => c.throttle = motors.map_or([0.0; 2], pair),
+        }
+    }
+
+    /// Stands for a real vehicle from its first report on. With `None` it is a simulated one again.
+    pub fn mirror(&mut self, real: Option<Real>, time: f64) {
+        if let Some(charge) = real.as_ref().and_then(|r| r.charge) {
+            self.battery_mut().charge = charge.clamp(0.0, 1.0);
+        }
+        // Rotors at the speed of a hover, tracks and jets at rest: they only have to look alive.
+        let idle = match &self.craft {
+            Craft::Air(c) => real.as_ref().map(|r| vec![if r.running { 0.6 } else { 0.0 }; c.frame.rotors.len()]),
+            _ => real.as_ref().map(|_| vec![0.0; 2]),
+        };
+        self.drive(idle.as_deref());
+        self.real = real.map(|r| (r, time));
+    }
+
     pub fn hands(&mut self, time: f64, hands: Hands) {
         self.hands.push_back((time, hands));
+    }
+
+    /// Where the vehicle takes the sticks to be.
+    pub fn held(&self) -> Hands {
+        match &self.craft {
+            Craft::Air(c) => {
+                let s = c.pilot.sticks;
+                Hands { x: s.pitch, y: s.roll, z: s.climb, r: s.yaw }
+            }
+            _ => Hands { x: self.helm.x, r: self.helm.r, ..Default::default() },
+        }
     }
 
     /// Estimation, link, failsafes and outer control loops, once per step.
@@ -410,6 +509,10 @@ impl Unit {
         let body = world.body(self.body());
         let (truth, vel, spin) = (body.frame(), body.vel, body.spin);
         self.gnss.step(world, truth.p + Vec3::Z * 0.3, self.body(), DT);
+        if self.real.is_some() {
+            // It reports what it measures.
+            self.gnss.error = Vec3::ZERO;
+        }
         self.survey(world, scene, &truth);
 
         let touching = world.touches().any(|t| t.body == self.body());
@@ -427,9 +530,13 @@ impl Unit {
                 }
             }
             Craft::Ground(c) => {
-                self.helm.crawler(c, world, &self.nav, DT);
+                match c.direct {
+                    Some([left, right]) => _ = Helm::flip(c, world, (left + right) * 0.5 * crawler::TOP_SPEED),
+                    None => self.helm.crawler(c, world, &self.nav, DT),
+                }
                 c.think(world, DT);
             }
+            Craft::Sea(_) if self.remote => {}
             Craft::Sea(c) => {
                 let flow = scene.water.and_then(|w| w.at(truth.p.truncate())).map_or(Vec2::ZERO, |h| h.flow);
                 self.helm.boat(c, world, &self.nav, spin.z, flow, DT);
@@ -642,15 +749,19 @@ impl Unit {
             }
             Craft::Sea(c) => c.actuate(world, scene.water, scene.air, scene.time, h),
         }
+        if let Some((real, since)) = &self.real {
+            real.lead(world, self.body(), scene.time - since);
+        }
     }
 
     /// Consequences of the step just taken: knocks, broken propellers, water, heat.
     pub fn endure(&mut self, world: &mut World, scene: &Scene) {
         let me = self.body();
-        self.knock = 0.0;
+        (self.knock, self.bump) = (0.0, 0.0);
         let mut struck = Vec::new();
         for t in world.touches().filter(|t| t.body == me) {
             self.knock = self.knock.max(t.approach);
+            self.bump = self.bump.max(t.approach * t.normal.truncate().length());
             struck.push((t.collider, t.approach, t.force));
         }
         let Pose { p: at, q } = world.body(me).frame();

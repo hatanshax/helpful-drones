@@ -72,8 +72,9 @@ pub struct Strip {
 }
 
 impl Strip {
+    /// Corners go round counter-clockwise as seen from the front, which the display winds the other way.
     fn quad(&mut self, corners: [Vec3; 4], normals: [Vec3; 4], uv: [Vec2; 4]) {
-        for i in [0, 1, 2, 0, 2, 3] {
+        for i in [0, 2, 1, 0, 3, 2] {
             self.at.push(corners[i]);
             self.normal.push(normals[i]);
             self.uv.push(uv[i]);
@@ -83,8 +84,8 @@ impl Strip {
 
 pub struct Layout {
     pub batches: Vec<Batch>,
-    /// Per half metre: metres to the road edge, place across the lane, dust from ruins, and what runs there:
-    /// nothing, a farm track, a buried road or a clear one.
+    /// Per half metre: metres to the road edge, place across the lane (-1 in a yard, where nobody keeps to one), dust from
+    /// ruins, and what runs there: nothing, a farm track, a buried road or a clear one.
     pub paint: Vec<[f16; 4]>,
     pub fine: [usize; 2],
     /// How much of the sky trees take, per cell of the ground.
@@ -132,6 +133,10 @@ impl Layout {
                 let tint = if i + 1 < blocks.len() { PLAIN } else { [0.0; 3] };
                 sorter.piece(&Piece::new(Shape::Box, Finish::Skin(Skin::Concrete), tint, *half).at(*pose).fit(Fit::Joined), g.level, rng.unit() as f32);
             }
+        }
+        for s in &spec.slabs {
+            let foot = ground.height(s.at.x, s.at.y);
+            sorter.piece(&Piece::new(Shape::Box, Finish::Skin(s.skin), PLAIN, s.size * 0.5).at(s.pose()).fit(Fit::Joined), foot, rng.unit() as f32);
         }
         let tree = |sorter: &mut Sorter, species: &str, tile: f64, at: Vec3, scale: f64, yaw: f64, rng: &mut Rng| {
             let (_, trunk, _, crown) = site::props::tree_size(species);
@@ -274,14 +279,21 @@ fn paint(s: &Sim) -> (Vec<[f16; 4]>, [usize; 2]) {
     };
     for r in &s.site.spec.roads {
         let half = r.width * 0.5;
+        let court = r.class == "court";
         for w in r.points.windows(2) {
             let reach = Vec2::splat(half + 4.5);
             each(w[0].min(w[1]) - reach, w[0].max(w[1]) + reach, &mut |i, p| {
-                let (d, _, _) = beside(w, p);
+                let (mut d, _, _) = beside(w, p);
+                if court {
+                    // A yard has corners, and nobody drives along its middle.
+                    let (way, q) = ((w[1] - w[0]).normalize(), p - (w[0] + w[1]) * 0.5);
+                    let l = Vec2::new(q.dot(way).abs() - w[0].distance(w[1]) * 0.5, q.perp_dot(way).abs() - half);
+                    d = half + l.max(Vec2::ZERO).length() + l.max_element().min(0.0);
+                }
                 let out_by = (d - half) as f32;
                 if out_by < out[i][0] {
                     out[i][0] = out_by;
-                    out[i][1] = (d / half).min(1.0) as f32;
+                    out[i][1] = if court { -1.0 } else { (d / half).min(1.0) as f32 };
                     // The grid is too coarse for the kerb itself, so ask a metre further in.
                     let inner = beside_point(w, p, (half - 1.0).max(0.3));
                     out[i][3] = match Surface::of(s.site.now.surface_at(inner.x, inner.y)) {
@@ -321,7 +333,7 @@ fn woods(s: &Sim) -> Vec<u8> {
     shade.iter().map(|v| (v.min(1.0) * 255.0) as u8).collect()
 }
 
-/// White lines, on whatever asphalt is still there.
+/// White lines, on whatever they were painted on and is still there.
 fn marks(s: &Sim) -> Strip {
     let (spec, ground) = (&s.site.spec, &s.site.now);
     let mut out = Strip::default();
@@ -333,13 +345,13 @@ fn marks(s: &Sim) -> Strip {
         })
     };
     let other = |me: &Road, p: Vec2, grow: f64| spec.roads.iter().any(|r| !std::ptr::eq(r, me) && r.class != "path" && beside(&r.points, p).0 < r.width * 0.5 + grow);
-    let mut stripe = |a: Vec2, b: Vec2, half: f64, run: f64| {
+    let mut stripe = |a: Vec2, b: Vec2, half: f64, run: f64, on: &[Surface]| {
         let n = ((b - a).length() / 1.0).ceil().max(1.0) as usize;
         let side = (b - a).normalize().perp() * half;
         for i in 0..n {
             let (p, q) = (a.lerp(b, i as f64 / n as f64), a.lerp(b, (i + 1) as f64 / n as f64));
             let mid = (p + q) * 0.5;
-            if deck(mid).is_none() && Surface::of(ground.surface_at(mid.x, mid.y)) != Surface::Asphalt {
+            if deck(mid).is_none() && !on.contains(&Surface::of(ground.surface_at(mid.x, mid.y))) {
                 continue;
             }
             let up = |c: Vec2| {
@@ -364,7 +376,7 @@ fn marks(s: &Sim) -> Strip {
                 while t < len {
                     let (a, b) = (t.max(0.0), (t + 5.0).min(len));
                     if b > a && !other(r, w[0] + way * (a + b) * 0.5, 0.0) {
-                        stripe(w[0] + way * a, w[0] + way * b, 0.075, run + a);
+                        stripe(w[0] + way * a, w[0] + way * b, 0.075, run + a, &[Surface::Asphalt]);
                     }
                     t += 10.0;
                 }
@@ -374,7 +386,7 @@ fn marks(s: &Sim) -> Strip {
                         let b = (t + 1.0).min(len);
                         let line = |t: f64| w[0] + way * t + side * e * (half - 0.45);
                         if !other(r, line((t + b) * 0.5), 1.2) {
-                            stripe(line(t), line(b), 0.075, run + t);
+                            stripe(line(t), line(b), 0.075, run + t, &[Surface::Asphalt]);
                         }
                         t = b;
                     }
@@ -392,8 +404,13 @@ fn marks(s: &Sim) -> Strip {
                     at += back * 0.25;
                 }
                 let left = -back.perp() * -1.0;
-                stripe(at + left * 0.15, at + left * (half - 0.2), 0.22, 0.0);
+                stripe(at + left * 0.15, at + left * (half - 0.2), 0.22, 0.0, &[Surface::Asphalt]);
             }
+        }
+    }
+    for l in &spec.lines {
+        for w in l.points.windows(2) {
+            stripe(w[0], w[1], l.width * 0.5, 0.0, &[Surface::Asphalt, Surface::Concrete]);
         }
     }
     out

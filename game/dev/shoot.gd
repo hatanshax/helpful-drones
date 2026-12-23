@@ -3,10 +3,10 @@ class_name Shoot extends Node
 ##
 ## The file names a `scenario`, whether to `coach` it, the `language`, the `graphics` level, and `shots`. Each has `out` and one of
 ## `eye` and `look`: a free camera, in metres east, north and above ground;
-## `unit` and `view` (`chase` or `eye`): what the player sees;
+## `unit` and `view` (`chase`, `eye` or `stand`): what the player sees;
 ## `page`: `title`, `pause`, `options`, `controls`, `credits` or `debrief`, after `wait` seconds;
 ## `press`: a list of keys to press one after the other, as `Enter` or `Escape`, then a `wait`.
-## Optional: `time` to run ahead to, `frames` to wait, `fov`, `thermal`, `map` for the large one, `click` at a point, `hud` off,
+## Optional: `time` to run ahead to, `speed` to get there with everything drawn on the way, `frames` to wait, `fov`, `thermal`, `map` for the large one, `click` at a point, `hud` off,
 ## `hide` for classes of the scene to leave out;
 ## `hear`: instead of a picture, `out` becomes a sound file of so many seconds, of one `bus` or of all;
 ## `census`: also print what is near enough to be drawn, by its triangles.
@@ -62,7 +62,10 @@ func _run() -> void:
 		else:
 			_desk.session.speed = 0.0
 			if shot.get("time", now) > now:
-				_desk.session.skip(shot.time - now)
+				if "speed" in shot:
+					await _travel(shot.time, shot.speed)
+				else:
+					_desk.session.skip(shot.time - now)
 				now = shot.time
 			_aim(shot)
 		for i in int(shot.get("frames", 12)):
@@ -85,6 +88,13 @@ func _run() -> void:
 	get_tree().quit()
 
 
+func _travel(time: float, speed: float) -> void:
+	_desk.session.speed = speed
+	while _desk.session.board.get("time", 0.0) < time and not _desk.session.board.get("over", false):
+		await get_tree().process_frame
+	_desk.session.speed = 0.0
+
+
 func _aim(shot: Dictionary) -> void:
 	for page: Screen in [_stage.pause, _stage.options, _stage.controls]:
 		page.hide()
@@ -101,7 +111,7 @@ func _aim(shot: Dictionary) -> void:
 		_camera.make_current()
 	else:
 		_desk.deck.unit = int(shot.unit)
-		_desk.deck.view = Deck.View.EYE if shot.get("view", "chase") == "eye" else Deck.View.CHASE
+		_desk.deck.view = { chase = Deck.View.CHASE, eye = Deck.View.EYE, stand = Deck.View.STAND }[shot.get("view", "chase")]
 		_desk.deck.map_open = shot.get("map", false)
 		_desk.rig.main.make_current()
 

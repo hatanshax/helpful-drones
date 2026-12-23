@@ -26,6 +26,8 @@ func fill() -> void:
 	columns.add_child(Marks.new(review))
 	if review.people:
 		columns.add_child(Times.new(review))
+	if review.trial:
+		columns.add_child(Plans.new(review))
 	body.add_child(Look.space(26))
 	var foot := Look.row(10)
 	var again := Look.button(Words.say("again"), "again", true)

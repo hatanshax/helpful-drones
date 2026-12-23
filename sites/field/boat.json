@@ -1,0 +1,47 @@
+{
+  "title": {"ja": "水上ドローンの操船訓練", "en": "Boat: handling on the water"},
+  "brief": [
+    {"ja": "船にブレーキはない。ずっと手前から行き足を落とす。", "en": "A boat has no brakes. Start slowing down long before the place where you want to stop."},
+    {"ja": "最後は風を読みながら桟橋に横づけする。", "en": "To finish, work with the wind and come alongside the landing stage."}
+  ],
+  "level": 2,
+  "seed": 5,
+  "weather": { "wind": 3.2, "gust": 4.6, "from": 250, "rain": 0, "celsius": 17, "visibility": 22000, "hour": 14.5, "sky": "fair" },
+  "base": [24, -64],
+  "corrected": true,
+  "units": [
+    { "id": "kawauso", "name": { "ja": "カワウソ", "en": "Kawauso" }, "model": "boat", "at": [31, -84], "yaw": 190 }
+  ],
+  "staff": [
+    {"look": "man_b", "at": [21.8, -66.6], "yaw": -85},
+    {"look": "rescuer_a", "at": [20.6, -78.7], "spot": "top", "yaw": -55},
+    {"look": "woman_a", "at": [33.0, -66.2], "yaw": -130}
+  ],
+  "props": [
+    {"kind": "dummy", "at": [52, -102], "yaw": 35}
+  ],
+  "exam": {
+    "unit": "kawauso", "pass": 70, "datum": 0.0,
+    "says": {
+      "gates": {"ja": "2つのブイの間を順に通過してください。", "en": "Pass between the buoys, pair after pair."},
+      "keep": {"ja": "ブイのそばで20秒間、風に流されずにとどまってください。", "en": "Stay beside the buoy for twenty seconds without drifting off."},
+      "swimmer": {"ja": "水面の人形にゆっくり近づき、すぐそばで止まってください。船体を当てないこと。", "en": "Close in on the dummy in the water, slowly, and stop right beside it. Do not let the hull touch it."},
+      "dock": {"ja": "桟橋の沖側に横づけし、5秒間止まってください。", "en": "Come alongside the landing stage on its outer side, and stay for five seconds."}
+    },
+    "parts": [
+      {
+        "title": {"ja": "水上操船", "en": "Boat handling"}, "limit": 480,
+        "legs": [
+          { "say": "gates", "go": "gate", "at": [2, -90], "radius": 3.3 },
+          { "say": "gates", "go": "gate", "at": [-26, -99], "radius": 3.3 },
+          { "say": "gates", "go": "gate", "at": [-54, -94], "radius": 3.3 },
+          { "say": "gates", "go": "gate", "at": [-64, -114], "radius": 3.3 },
+          { "say": "gates", "go": "gate", "at": [-34, -124], "radius": 3.3 },
+          { "say": "keep", "go": "stay", "at": [14, -116.5], "radius": 4.0, "seconds": 20 },
+          { "say": "swimmer", "go": "stay", "at": [52, -102], "radius": 3.6, "clear": 2.3, "seconds": 3 },
+          { "say": "dock", "go": "stay", "at": [24, -82.2], "radius": 1.8, "seconds": 5 }
+        ]
+      }
+    ]
+  }
+}

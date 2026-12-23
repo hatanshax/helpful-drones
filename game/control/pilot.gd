@@ -133,7 +133,7 @@ func aim() -> Vector3:
 
 ## Turns the camera one looks through by radians, and zooms by a factor.
 func look(by: Vector2, zoom: float) -> void:
-	if _deck.view == Deck.View.CHASE:
+	if _deck.view != Deck.View.EYE:
 		orbited.emit(Vector2(by.x, -by.y), zoom)
 		return
 	var a := aim()
@@ -194,7 +194,7 @@ func _do(action: String, u: Dictionary) -> void:
 				_session.order({ do = "mode", unit = u.id, mode = "home" if u.mode != "home" else "hold" })
 			else:
 				_session.order({ do = "go", unit = u.id, route = [{ x = u.home[0], y = u.home[1] }] })
-		"view": _deck.view = Deck.View.EYE if _deck.view == Deck.View.CHASE else Deck.View.CHASE
+		"view": _deck.turn_view()
 		"map": _deck.map_open = not _deck.map_open
 		"thermal": _session.order({ do = "thermal", unit = u.id, on = not u.camera.thermal })
 		"lamp": _session.order({ do = "lamp", unit = u.id, on = not u.lamp })

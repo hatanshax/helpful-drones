@@ -10,6 +10,7 @@ uniform sampler2DArray colours : source_color, filter_linear_mipmap_anisotropic,
 uniform vec2 middle;
 uniform float reach;
 uniform vec2 levels;
+uniform float edge; // half a side of the site, m; for some way beyond it real trees stand
 
 varying vec3 at;
 varying float level;
@@ -29,19 +30,19 @@ void vertex() {
 	at = VERTEX;
 }
 
-// Round crowns: height and slope of the nearest one.
-vec3 crowns(vec2 p, float size) {
+// Round crowns: slope and height of the nearest one, and a number of its own.
+vec4 crowns(vec2 p, float size) {
 	p /= size;
-	vec2 i = floor(p), f = fract(p);
+	vec2 i = floor(p), f = fract(p), whose = vec2(0.0);
 	float best = 9.0;
 	vec2 to = vec2(0.0);
 	for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
 		vec2 g = vec2(float(x), float(y));
 		vec2 o = g + 0.15 + 0.7 * hash22(i + g) - f;
 		float d = dot(o, o);
-		if (d < best) { best = d; to = o; }
+		if (d < best) { best = d; to = o; whose = i + g; }
 	}
-	return vec3(-to, 1.0 - clamp(sqrt(best) * 1.15, 0.0, 1.0));
+	return vec4(-to, 1.0 - clamp(sqrt(best) * 1.15, 0.0, 1.0), hash21(whose + 3.0));
 }
 
 void fragment() {
@@ -55,10 +56,10 @@ void fragment() {
 	float rough = 0.95, spec = 0.3, heat = 0.20;
 	vec3 glow = vec3(0.0);
 	if (shore < 0.0 && at.y < level + 0.5) {
-		vec2 slope = (ripple(p / 4.0 + TIME * 0.03) * 0.6 + ripple(p / 13.0 - TIME * 0.012)) * vec2(-1.0, 1.0) * 0.16 * liveliness(p, d);
+		vec2 slope = (heave(p) + (ripple(p / 4.0 + clock * 0.03) * 0.6 + ripple(p / 13.0 - clock * 0.012)) * vec2(-1.0, 1.0) * 0.16) * liveliness(p, d);
 		bump = normalize(vec3(-slope.x, 1.0, -slope.y));
 		vec3 look = normalize(CAMERA_POSITION_WORLD - at), back = reflect(-look, bump);
-		glow = mix(depths_of(p), sky_at(back, 1.5) + sun_in(back), mirrored(clamp(dot(bump, look), 0.0, 1.0), d));
+		glow = mix(depths_of(p), mirrored_far(at, back) + sun_in(back), mirrored(clamp(dot(bump, look), 0.0, 1.0), d));
 		colour = vec3(0.0);
 		rough = 1.0;
 		spec = 0.0;
@@ -79,21 +80,34 @@ void fragment() {
 			vec3 tiles = roof < 0.4 ? vec3(0.10, 0.105, 0.115) : (roof < 0.7 ? vec3(0.17, 0.175, 0.18) : vec3(0.19, 0.085, 0.055));
 			ground = mix(mix(ground, vec3(0.19, 0.18, 0.16), 0.5), tiles, house);
 		}
-		vec3 crown = crowns(p, 6.5);
-		float cedar = smoothstep(0.40, 0.55, mid);
-		vec3 leaves = mix(vec3(0.092, 0.075, 0.048), vec3(0.028, 0.048, 0.022), cedar) * (0.55 + 0.9 * crown.z) * (0.8 + 0.5 * hash21(floor(p / 6.5)));
+		// What is finer than a pixel shows as its average, or it would crawl.
+		vec3 grain = max(abs(dFdx(at)), abs(dFdy(at)));
+		float pixel = max(grain.x, grain.z), twigs = 1.0 - smoothstep(0.1, 0.45, pixel);
+		// On a slope crowns show one above the other, each as wide as it is high: there they are laid out on its face.
+		bool slope = up.y < 0.975, across = abs(up.x) > abs(up.z) + 0.12 * (mid - 0.5);
+		vec2 face = vec2(across ? p.y : p.x, at.y * 1.7);
+		float trees = 1.0 - smoothstep(1.6, 5.5, slope ? max(across ? grain.z : grain.x, grain.y * 1.7) : pixel);
+		vec4 crown = mix(vec4(0.0, 0.0, 0.5, 0.5), crowns(slope ? face : p, 6.5), trees);
+		vec3 tilt = slope ? vec3(across ? 0.0 : crown.x, crown.y, across ? crown.x : 0.0) : vec3(crown.x, 0.0, crown.y);
+		// Stands of cedar among broadleaved woods; far off, where the light is flat, less and less told apart.
+		float cedar = mix(0.5, smoothstep(0.42, 0.56, fractal(p * 0.021 + 40.0)), 0.35 + 0.65 * exp(-d * 0.0012));
+		vec3 leaves = mix(vec3(0.062, 0.072, 0.034), vec3(0.028, 0.048, 0.022), cedar) * (0.55 + 0.9 * crown.z) * (0.8 + 0.5 * crown.w);
 		float wood = smoothstep(0.30, 0.62, has.g + 0.25 * (mid - 0.5));
-		vec2 rustle = vec2(value_noise(p * 1.9), value_noise(p * 1.9 + 17.0)) - 0.5;
-		vec3 lean = vec3(crown.x + rustle.x * 0.9, 0.0, crown.y + rustle.y * 0.9) * 0.9 * wood * exp(-d * 0.0009);
-		bump = normalize(up + lean);
-		leaves *= 0.75 + 0.5 * value_noise(p * 2.7);
+		vec2 rustle = (vec2(value_noise(p * 1.9), value_noise(p * 1.9 + 17.0)) - 0.5) * twigs;
+		vec3 lean = (tilt + vec3(rustle.x, 0.0, rustle.y) * 0.9) * 0.9 * wood;
+		leaves *= mix(1.0, 0.75 + 0.5 * value_noise(p * 2.7), twigs);
+		// Crowns are painted only as far as real trees leave them to be; below those lies their shade.
+		vec2 out_there = abs(vec2(p.x - middle.x, p.y + middle.y));
+		float painted = smoothstep(edge + 50.0, edge + 330.0, max(out_there.x, out_there.y));
+		leaves = mix(vec3(0.020, 0.019, 0.011) * (0.7 + 0.6 * mid), leaves, painted);
+		bump = normalize(up + lean * painted);
 		colour = mix(ground, leaves, wood) * (0.8 + 0.4 * broad);
 		// Bare rock where it is too steep: beds that dip, broken by gullies, with green on the ledges. Sand along the sea.
 		float cliff = smoothstep(0.68, 0.50, up.y + 0.10 * (mid - 0.5));
 		if (cliff > 0.0) {
-			vec2 face = vec2(dot(p, normalize(vec2(-up.z, up.x) + 1e-4)), at.y);
-			float beds = fractal(vec2(face.x * 0.012 + face.y * 0.02, face.y * 0.23 + face.x * 0.03));
-			float gully = fractal(vec2(face.x * 0.11, face.y * 0.018)), ledge = fractal(face * vec2(0.09, 0.21) + 7.0);
+			vec2 wall = vec2(dot(p, normalize(vec2(-up.z, up.x) + 1e-4)), at.y);
+			float beds = fractal(vec2(wall.x * 0.012 + wall.y * 0.02, wall.y * 0.23 + wall.x * 0.03));
+			float gully = fractal(vec2(wall.x * 0.11, wall.y * 0.018)), ledge = fractal(wall * vec2(0.09, 0.21) + 7.0);
 			vec3 stone = mix(vec3(0.085, 0.080, 0.075), vec3(0.24, 0.215, 0.18), beds * 0.75 + gully * 0.45 - 0.1);
 			stone = mix(stone, vec3(0.045, 0.058, 0.026) * (0.6 + ledge), smoothstep(0.30, 0.62, ledge + 0.35 * (up.y - 0.4)));
 			colour = mix(colour, stone, cliff);

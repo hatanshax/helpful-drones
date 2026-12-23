@@ -2,7 +2,7 @@
 //!
 //! Positions are as measured by the vehicles. The same structure feeds the game, the network API and Python.
 
-use crate::exam::{Fault, Verdict};
+use crate::exam::{Fault, Task, Trial, Verdict};
 use crate::log::{Entry, Fate, Mark, Perils, Score, score};
 use crate::ops::LISTEN;
 use crate::ops::blaze::{Attack, Hot};
@@ -11,8 +11,8 @@ use crate::scenario::Posture;
 use crate::sense::camera::Sighting;
 use crate::sim::Sim;
 use crate::site::Text;
-use crate::unit::{Craft, Harm, Hearing, Item, Model, Why};
-use crate::vehicle::{Course, Fix, Mode};
+use crate::unit::{Craft, Hands, Harm, Hearing, Item, Model, Why};
+use crate::vehicle::{Course, Fix, Mode, Rates};
 use hd_physics::{Vec2, Vec3, wrap};
 use serde::Serialize;
 use std::f64::consts::FRAC_PI_2;
@@ -57,9 +57,14 @@ pub struct UnitView {
     /// Nose up and right side down, rad.
     pub pitch: f64,
     pub roll: f64,
-    /// Over ground and upwards, m/s.
+    /// Over ground and upwards, m/s; then the same as a vector.
     pub speed: f64,
     pub climb: f64,
+    pub velocity: Vec3,
+    /// What sticks pushed all the way ask for.
+    pub rates: Rates,
+    /// Where they are now.
+    pub hands: Hands,
     /// Above whatever is below, m.
     pub height: f64,
     pub flying: bool,
@@ -69,6 +74,8 @@ pub struct UnitView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub course: Option<Course>,
     pub duty: Option<Why>,
+    /// Flown or driven from outside; the operator cannot move it, but has its camera and cargo.
+    pub remote: bool,
     /// 0 to 1.
     pub charge: f64,
     pub volts: f64,
@@ -219,20 +226,61 @@ pub struct BlazeView {
     pub hot: Vec<Hot>,
 }
 
+/// A practical test under way.
 #[derive(Clone, Debug, Serialize)]
 pub struct TrialView {
     pub unit: String,
-    pub leg: usize,
+    /// Titles of its parts, and which one is on.
+    pub parts: Vec<Text>,
+    pub part: usize,
     pub legs: usize,
+    pub leg: usize,
+    /// 0 to 1 within the leg.
     pub progress: f64,
+    /// Seconds left for this part, and how many it had.
+    pub left: f64,
+    pub limit: f64,
     pub marks: f64,
     pub pass: f64,
-    /// Off the line, sideways and in height, m.
+    /// Where the leg leads: its points count from here in height.
+    pub datum: f64,
+    pub task: Task,
+    pub from: Option<Vec3>,
+    /// Off the line, sideways and in height, m; then how far to the side costs marks and ends the test.
     pub off: [f64; 2],
-    pub limits: [f64; 2],
+    pub room: Option<[f64; 2]>,
+    /// The examiner's words, and their name.
     pub say: Option<Text>,
+    pub voice: String,
     pub faults: Vec<Fault>,
     pub verdict: Option<Verdict>,
+}
+
+impl TrialView {
+    fn of(t: &Trial) -> Self {
+        let (exam, part, leg) = (&t.exam, t.section(), t.now());
+        Self {
+            unit: exam.unit.clone(),
+            parts: exam.parts.iter().map(|p| p.title.clone()).collect(),
+            part: t.part,
+            legs: part.legs.len(),
+            leg: t.leg,
+            progress: t.progress,
+            left: (part.limit - t.spent).max(0.0),
+            limit: part.limit,
+            marks: t.marks,
+            pass: exam.pass,
+            datum: exam.datum,
+            task: leg.task.clone(),
+            from: t.from,
+            off: t.off,
+            room: t.room,
+            say: exam.says.get(&leg.say).cloned(),
+            voice: leg.say.clone(),
+            faults: t.faults.clone(),
+            verdict: t.verdict,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -240,6 +288,8 @@ pub struct Board {
     pub time: f64,
     pub limit: f64,
     pub over: bool,
+    /// How many people are missed, where that is known.
+    pub missing: Option<usize>,
     pub base: Vec2,
     /// Where a boat may hand people over.
     pub landings: Vec<Vec2>,
@@ -270,6 +320,7 @@ impl Board {
             time: s.time,
             limit: s.scenario.limit,
             over: s.over,
+            missing: s.scenario.missing,
             base: s.scenario.base,
             landings: s.scenario.landings.clone(),
             units: (0..s.units.len()).map(|k| unit(s, k)).collect(),
@@ -324,19 +375,7 @@ impl Board {
                 let house = &s.site.buildings[b.house()];
                 BlazeView { building: house.spec.id.clone(), outline: house.outline(), top: house.top(), burning: s.fires.power() > 5.0, sides: b.sides(), hot: b.hot(s) }
             }),
-            trial: s.trial.as_ref().map(|t| TrialView {
-                unit: t.exam.unit.clone(),
-                leg: t.leg,
-                legs: t.exam.legs.len(),
-                progress: t.progress,
-                marks: t.marks,
-                pass: t.exam.pass,
-                off: [t.off.0, t.off.1],
-                limits: t.exam.limits,
-                say: t.exam.say.get(t.leg).cloned(),
-                faults: t.faults.iter().map(|f| f.1).collect(),
-                verdict: t.verdict,
-            }),
+            trial: s.trial.as_ref().map(TrialView::of),
             score: s.over.then(|| s.score()),
         }
     }
@@ -379,11 +418,15 @@ fn unit(s: &Sim, k: usize) -> UnitView {
         roll: wrap(side.z.atan2((n.q * Vec3::Z).z)),
         speed: n.vel.truncate().length(),
         climb: n.vel.z,
+        velocity: n.vel,
+        rates: u.rates(),
+        hands: u.held(),
         height: n.height.max(0.0),
         flying: u.airborne(),
         mode,
         course,
         duty: u.duty,
+        remote: u.remote,
         charge: u.battery().charge,
         volts: u.battery().volts,
         watts: u.watts(),

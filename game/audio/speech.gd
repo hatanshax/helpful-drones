@@ -1,5 +1,5 @@
 class_name Speech extends Node
-## Puts what is said on the air: the key goes down, somebody speaks, the key goes up.
+## Puts what is said on the air: the key goes down, somebody speaks, the key goes up. Who stands close by needs no radio.
 
 const LEAD := 0.22
 const TAIL := 0.18
@@ -36,19 +36,22 @@ func _begin(line: Dictionary) -> void:
 	var s := Shelf.voice(line.clip)
 	if s == null or not manned:
 		return
-	_key.stream = Shelf.shot("radio_open")
-	_key.play()
-	_hiss.play(randf() * 10.0)
+	var near: bool = line.by in ["examiner", "tutor"]
+	_voice.bus = Mixer.VOICES if near else Mixer.RADIO
 	_voice.stream = s
+	if not near:
+		_key.stream = Shelf.shot("radio_open")
+		_key.play()
+		_hiss.play(randf() * 10.0)
 	await get_tree().create_timer(LEAD).timeout
 	if _radio.now == line:
 		_voice.play()
 
 
 func _end() -> void:
+	_voice.stop()
 	if not _hiss.playing:
 		return
-	_voice.stop()
 	_hiss.stop()
 	_key.stream = Shelf.shot("radio_close")
 	_key.play()

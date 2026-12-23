@@ -25,15 +25,17 @@ class Noise:
         self.seed = seed
 
     def __call__(self, x, y, size, octaves=5, gain=0.5, ridged=False):
-        x, y = np.asarray(x, float), np.asarray(y, float)
-        out, amp, total = np.zeros(np.broadcast(x, y).shape), 1.0, 0.0
+        x, y = np.broadcast_arrays(np.asarray(x, float), np.asarray(y, float))
+        shape = x.shape
+        x, y = np.atleast_1d(x), np.atleast_1d(y)
+        out, amp, total = np.zeros(x.shape), 1.0, 0.0
         for k in range(octaves):
             g = np.random.default_rng([self.seed, int(size * 16), k]).uniform(-1, 1, (128, 128))
             n = ndimage.map_coordinates(g, [(y / size) % 128, (x / size) % 128], order=3, mode="grid-wrap")
             out += amp * (1 - 2.2 * np.abs(n) if ridged else n)
             total += amp
             size, amp = size / 2.03, amp * gain
-        return out / total
+        return (out / total).reshape(shape)
 
 
 def loop(half, side=SIDE):

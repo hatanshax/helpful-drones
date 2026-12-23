@@ -32,8 +32,11 @@ const OFF: f64 = 0.5;
 /// it from there.
 const PATIENCE: f64 = 12.0;
 const WEAKER: f64 = 0.7;
-/// How far a robot has to move to try again, m.
+/// Seconds a robot stands where it was sent before it gives up on hitting the fire from there.
+const FIND: f64 = 3.0;
+/// How far a robot has to move to try again, m, and for how many seconds. By then the smoke has moved on.
 const ELSEWHERE: f64 = 1.5;
+const FORGET: f64 = 90.0;
 
 /// What is known about the fire.
 #[derive(Clone, Debug)]
@@ -44,18 +47,26 @@ pub struct SizeUp {
     sides: [f64; 4],
     /// For every piece of fuel: where it has been found burning.
     found: Vec<Option<Vec3>>,
-    pours: Vec<Pour>,
+    tries: Vec<Try>,
+    duds: Vec<Dud>,
 }
 
-/// Water from one place on one piece of fuel, and how strongly that burnt when it began.
+/// A robot at work on one piece of fuel from one place, and how strongly that burnt when it began.
 #[derive(Clone, Copy, Debug)]
-struct Pour {
+struct Try {
     unit: usize,
     fuel: usize,
     from: Vec2,
     since: f64,
     power: f64,
-    vain: bool,
+}
+
+/// A place from which a piece of fuel is out of reach, and when that was found out.
+#[derive(Clone, Copy, Debug)]
+struct Dud {
+    fuel: usize,
+    from: Vec2,
+    time: f64,
 }
 
 /// Something burning: how large, m, and how strongly, kW.
@@ -78,7 +89,7 @@ pub struct Attack {
 
 impl SizeUp {
     pub fn new(house: usize, fuels: usize) -> Self {
-        Self { house, sides: [0.0; 4], found: vec![None; fuels], pours: Vec::new() }
+        Self { house, sides: [0.0; 4], found: vec![None; fuels], tries: Vec::new(), duds: Vec::new() }
     }
     pub fn house(&self) -> usize {
         self.house
@@ -98,25 +109,31 @@ impl SizeUp {
         all
     }
 
-    /// Watches what the water does that a robot pours on a fire.
-    fn judge(&mut self, k: usize, u: &Unit, power: &[f64], time: f64) {
-        let on = u.nozzle.as_ref().filter(|n| n.open).and_then(|n| n.on);
-        let fuel = on.and_then(|on| self.found.iter().position(|f| f.is_some_and(|f| (f - on).length() < 0.3)));
+    /// Watches what comes of a robot's work on a fire.
+    fn judge(&mut self, k: usize, u: &Unit, sent: Option<Attack>, power: &[f64], time: f64) {
         let from = u.nav.pos.truncate();
-        self.pours.retain(|p| p.vain || p.unit != k || Some(p.fuel) == fuel && (p.from - from).length() < ELSEWHERE);
+        let wet = u.nozzle.as_ref().filter(|n| n.open).and_then(|n| n.on);
+        // Standing where it was sent, it still finds something in the way.
+        let dry = sent.filter(|a| !a.ready && u.helm.route.is_empty() && (a.stand - from).length() < 0.5).map(|a| a.at);
+        let fuel = wet.or(dry).and_then(|on| self.found.iter().position(|f| f.is_some_and(|f| (f - on).length() < 0.3)));
+        self.duds.retain(|d| time - d.time < FORGET);
+        self.tries.retain(|t| t.unit != k || Some(t.fuel) == fuel && (t.from - from).length() < ELSEWHERE);
         let Some(fuel) = fuel else { return };
-        let fresh = Pour { unit: k, fuel, from, since: time, power: power[fuel], vain: false };
-        match self.pours.iter_mut().find(|p| !p.vain && p.unit == k) {
-            None => self.pours.push(fresh),
-            Some(p) if time - p.since < PATIENCE => {}
-            Some(p) if fresh.power > p.power * WEAKER => p.vain = true,
-            Some(p) => *p = fresh,
+        let fresh = Try { unit: k, fuel, from, since: time, power: power[fuel] };
+        let Some(i) = self.tries.iter().position(|t| t.unit == k) else { return self.tries.push(fresh) };
+        let old = self.tries[i];
+        if time - old.since < if wet.is_some() { PATIENCE } else { FIND } {
+            return;
+        }
+        self.tries[i] = fresh;
+        if fresh.power > old.power * WEAKER {
+            self.duds.push(Dud { fuel, from: old.from, time });
         }
     }
 
-    /// Whether water from a place has already failed to reach a piece of fuel.
+    /// Whether a piece of fuel has lately proved to be out of reach from a place.
     fn vain(&self, fuel: usize, from: Vec2) -> bool {
-        self.pours.iter().any(|p| p.vain && p.fuel == fuel && (p.from - from).length() < ELSEWHERE)
+        self.duds.iter().any(|d| d.fuel == fuel && (d.from - from).length() < ELSEWHERE)
     }
 
     /// The same as people would tell it: goods that burn side by side are one fire.
@@ -222,7 +239,7 @@ pub fn attack(s: &mut Sim) {
     if let Some(known) = &mut s.ops.blaze {
         let power: Vec<f64> = s.fires.fuels.iter().map(|f| f.power).collect();
         for (k, u) in s.units.iter().enumerate() {
-            known.judge(k, u, &power, s.time);
+            known.judge(k, u, s.ops.attacks[k], &power, s.time);
         }
     }
     s.ops.attacks = (0..s.units.len()).map(|k| plan(s, k)).collect();

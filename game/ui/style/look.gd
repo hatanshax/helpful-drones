@@ -76,6 +76,25 @@ static func button(text: String, icon := "", main := false) -> Button:
 	return b
 
 
+## Buttons in a row, one of which stays down. `choose` is told which.
+static func choice(names: Array, chosen: int, choose: Callable) -> HBoxContainer:
+	var out := row(6)
+	var group := ButtonGroup.new()
+	for i in names.size():
+		var b := button(names[i])
+		b.toggle_mode = true
+		b.button_group = group
+		b.add_theme_font_size_override("font_size", 19)
+		b.add_theme_stylebox_override("pressed", box(Color(Ui.ACCENT, 0.9)))
+		b.add_theme_stylebox_override("hover_pressed", box(Ui.ACCENT))
+		b.add_theme_color_override("font_pressed_color", Ui.INK)
+		b.add_theme_color_override("font_hover_pressed_color", Ui.INK)
+		b.set_pressed_no_signal(i == chosen)
+		b.pressed.connect(func() -> void: choose.call(i))
+		out.add_child(b)
+	return out
+
+
 static func label(text: String, size := 20, colour := Ui.TEXT, font := Ui.plain) -> Label:
 	var l := Label.new()
 	l.text = text

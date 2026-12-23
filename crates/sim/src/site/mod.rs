@@ -128,7 +128,7 @@ impl Site {
             })
         };
         spec.props.retain(|p| !(props::is_light(&p.kind) && buried(p.at)));
-        let sea = spec.river.as_ref().map_or(f64::NEG_INFINITY, |r| r.tide);
+        let sea = spec.waters.as_ref().map_or(f64::NEG_INFINITY, |w| w.tide);
         Ok(Self { spec, root: root.into(), before, now, sea, buildings })
     }
 

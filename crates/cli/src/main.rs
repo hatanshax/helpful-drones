@@ -1,18 +1,22 @@
-//! `hd`: the headless side of Helpful Drones.
+//! `drones`: the headless side of Helpful Drones.
 
 mod prepare;
 mod sweep;
 
-use hd_sim::Sim;
+use hd_link::Source;
 use hd_sim::site::Fault;
 use hd_sim::view::Board;
+use hd_sim::{Scenario, Sim};
 use std::path::PathBuf;
 use std::time::Instant;
 
-const HELP: &str = "hd <command> [--sites DIR]
+const HELP: &str = "drones <command> [--sites DIR]
 
   list                      sites and their scenarios
   prepare [SITE/SCENARIO]   work out collapses, floods and smoke ahead of time (all when omitted)
+  serve [[HOST:]PORT] [--leashed]
+                            let programs play over the network, at 4810 for this computer alone if not given; leashed, it
+                            ends when its input is closed, as with whoever has started it
   pace SITE/SCENARIO        measure how long a simulated second takes
   board SITE/SCENARIO [S]   print the operator's board after S seconds as JSON
   truth SITE/SCENARIO [S]   list where everyone really is, for scenario authors
@@ -35,14 +39,23 @@ fn main() -> Result<(), Fault> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words[..] {
         ["list"] => {
-            for name in prepare::scenarios(&sites)? {
-                let s = hd_sim::Scenario::read(&sites, &name)?;
+            for name in Scenario::all(&sites)? {
+                let s = Scenario::read(&sites, &name)?;
                 println!("{name:28} {} / {}", s.title.ja, s.title.en);
             }
             Ok(())
         }
-        ["prepare"] => prepare::scenarios(&sites)?.iter().try_for_each(|n| prepare::prepare(&sites, n)),
+        ["prepare"] => Scenario::all(&sites)?.iter().try_for_each(|n| prepare::prepare(&sites, n)),
         ["prepare", name] => prepare::prepare(&sites, name),
+        ["serve"] => serve(sites, "4810"),
+        ["serve", address] => serve(sites, address),
+        ["serve", address, "--leashed"] => {
+            std::thread::spawn(|| {
+                let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+                std::process::exit(0);
+            });
+            serve(sites, address)
+        }
         ["pace", name] => pace(&sites, name),
         ["board", name] => board(&sites, name, 0.0),
         ["board", name, seconds] => board(&sites, name, seconds.parse()?),
@@ -62,6 +75,12 @@ fn main() -> Result<(), Fault> {
             Ok(())
         }
     }
+}
+
+fn serve(sites: PathBuf, address: &str) -> Result<(), Fault> {
+    let listener = hd_link::listen(address)?;
+    println!("listening on {}", listener.local_addr()?);
+    Ok(hd_link::serve(&listener, &Source::Own(sites))?)
 }
 
 fn pace(sites: &std::path::Path, name: &str) -> Result<(), Fault> {
@@ -141,7 +160,7 @@ fn near(sites: &std::path::Path, name: &str, at: hd_sim::physics::Vec2, seconds:
 
 /// The scenario, in other gusts when a seed is given.
 fn open(sites: &std::path::Path, name: &str, seed: Option<u64>) -> Result<Sim, Fault> {
-    let mut scenario = hd_sim::Scenario::read(sites, name)?;
+    let mut scenario = Scenario::read(sites, name)?;
     scenario.seed = seed.unwrap_or(scenario.seed);
     Sim::build(sites, scenario)
 }

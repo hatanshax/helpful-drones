@@ -4,7 +4,8 @@ class_name Deck extends RefCounted
 signal unit_changed(index: int)
 signal view_changed
 
-enum View { CHASE, EYE }
+## From behind the vehicle, through its camera, or from where the pilot stands.
+enum View { CHASE, EYE, STAND }
 
 var units: Array = []
 var unit := 0:
@@ -13,6 +14,8 @@ var unit := 0:
 		if v != unit:
 			unit = v
 			unit_changed.emit(v)
+## Whether one can watch from the pilot's place, too.
+var stands := false
 var view := View.CHASE:
 	set(v):
 		if v != view:
@@ -30,13 +33,19 @@ var board := {}
 var frame := {}
 
 
-func reset(new_units: Array) -> void:
+## `on_foot` when the vehicle stays in sight of a pilot who stands on the ground.
+func reset(new_units: Array, on_foot := false) -> void:
 	units = new_units
 	unit = 0
-	view = View.CHASE
+	stands = on_foot
+	view = View.STAND if on_foot else View.CHASE
 	map_open = false
 	board = {}
 	unit_changed.emit(0)
+
+
+func turn_view() -> void:
+	view = (view + 1) % (3 if stands else 2) as View
 
 
 func id() -> String:

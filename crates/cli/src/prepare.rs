@@ -7,26 +7,6 @@ use rayon::prelude::*;
 use std::path::Path;
 use std::time::Instant;
 
-/// Every `site/scenario` found under a folder of bundles.
-pub fn scenarios(sites: &Path) -> Result<Vec<String>, Fault> {
-    let mut out = Vec::new();
-    for site in std::fs::read_dir(sites).map_err(|e| format!("{}: {e}", sites.display()))? {
-        let site = site?.path();
-        if !site.is_dir() {
-            continue;
-        }
-        for file in std::fs::read_dir(&site)? {
-            let file = file?.path();
-            let (Some(stem), Some(folder)) = (file.file_stem().and_then(|s| s.to_str()), site.file_name().and_then(|s| s.to_str())) else { continue };
-            if file.extension().is_some_and(|e| e == "json") && stem != "site" {
-                out.push(format!("{folder}/{stem}"));
-            }
-        }
-    }
-    out.sort();
-    Ok(out)
-}
-
 pub fn prepare(sites: &Path, name: &str) -> Result<(), Fault> {
     let clock = Instant::now();
     let s = Scenario::read(sites, name)?;
@@ -50,7 +30,7 @@ pub fn prepare(sites: &Path, name: &str) -> Result<(), Fault> {
         })?;
     }
     let site = Site::load(&root, s.ground.as_deref(), &s.falls, Some(&folder))?;
-    if site.spec.river.is_some() {
+    if site.spec.waters.is_some() {
         let water = flood(&site, s.flood.as_ref(), &s, &root);
         write_state(&Prepared::water(&root, &s), &water.save())?;
     }

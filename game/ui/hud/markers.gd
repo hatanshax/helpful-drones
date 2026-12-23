@@ -41,10 +41,9 @@ func _draw() -> void:
 
 ## Where the next step leads.
 func _draw_aim(u: Dictionary) -> void:
-	var next := desk.adviser.now
-	if next.is_empty() or next.at == null or not desk.settings.read("hints") or desk.session.coached:
+	if desk.adviser.aim == null or not desk.settings.read("hints") or desk.session.coached:
 		return
-	var at: Vector3 = next.at
+	var at: Vector3 = desk.adviser.aim
 	if _camera.is_position_behind(at) or Enu.distance(u.at, Enu.back(at)) < 3.0:
 		return
 	var v := _camera.unproject_position(at)

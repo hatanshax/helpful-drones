@@ -1,0 +1,56 @@
+{
+  "title": {"ja": "クローラーの走行訓練", "en": "Tracked robot: rough ground"},
+  "brief": [
+    {"ja": "がれきの上で起きることを、走行場でひと通り経験する。斜面、段差、階段、暗がり。", "en": "Everything rubble will do to a robot, in one yard: slopes, steps, stairs and darkness."},
+    {"ja": "急がなくてよい。段差には正面から、ゆっくり。", "en": "There is no hurry. Meet every step square on, and slowly."}
+  ],
+  "level": 2,
+  "seed": 5,
+  "weather": { "wind": 1.8, "gust": 2.8, "from": 230, "rain": 0, "celsius": 17, "visibility": 22000, "hour": 10.0, "sky": "fair" },
+  "base": [80, -12],
+  "corrected": true,
+  "units": [
+    { "id": "mogura", "name": { "ja": "モグラ", "en": "Mogura" }, "model": "crawler", "at": [74, -9], "yaw": 90 }
+  ],
+  "staff": [
+    {"look": "man_b", "at": [77.6, -13.2], "yaw": 100},
+    {"look": "rescuer_a", "at": [97.2, 8.0], "yaw": 178},
+    {"look": "woman_a", "at": [68.4, -13.6], "yaw": 12, "talks": true},
+    {"look": "rescuer_b", "at": [69.7, -13.3], "yaw": 190}
+  ],
+  "exam": {
+    "unit": "mogura", "pass": 70, "datum": 3.0,
+    "says": {
+      "slalom": {"ja": "コーンの間を右、左、右と縫って進んでください。", "en": "Weave through the cones: right, left, right."},
+      "ramps": {"ja": "互い違いの斜面をまっすぐ越えてください。", "en": "Straight over the crossing ramps."},
+      "field": {"ja": "ステップフィールドを越えてください。フリッパーは自動で動きます。", "en": "Over the step field. The flippers work by themselves."},
+      "round": {"ja": "白い破線に沿って右へ回り込んでください。", "en": "Follow the dashed line round to the right."},
+      "sills": {"ja": "角材を2本、正面から乗り越えてください。", "en": "Over the two sills, square on."},
+      "stairs": {"ja": "階段を上り、すき間を渡って、斜路を下りてください。", "en": "Up the stairs, across the gap and down the ramp."},
+      "read": {"ja": "ライトをつけて（{lamp}）暗い通路に入り、奥の表示板をカメラの中央にとらえてください。", "en": "Lamp on ({lamp}), into the dark passage, and put the sign at its end in the middle of the picture."},
+      "back": {"ja": "後退して通路を出てください。", "en": "Back out of the passage."},
+      "stop": {"ja": "白い円の中で3秒間停止してください。", "en": "Stop inside the white circle for three seconds."}
+    },
+    "parts": [
+      {
+        "title": {"ja": "不整地走行", "en": "Rough ground"}, "limit": 420,
+        "legs": [
+          { "say": "slalom", "go": "gate", "at": [75.5, -3], "radius": 1.0 },
+          { "say": "slalom", "go": "gate", "at": [72.5, 2], "radius": 1.0 },
+          { "say": "slalom", "go": "gate", "at": [75.5, 7], "radius": 1.0 },
+          { "say": "ramps", "go": "gate", "at": [74, 11], "radius": 0.8 },
+          { "say": "ramps", "go": "gate", "at": [74, 18.2], "radius": 0.8 },
+          { "say": "field", "go": "gate", "at": [74, 23.4], "radius": 0.8 },
+          { "say": "round", "go": "gate", "at": [80, 30], "radius": 1.6 },
+          { "say": "round", "go": "gate", "at": [90, 28], "radius": 0.9 },
+          { "say": "sills", "go": "gate", "at": [90, 21.2], "radius": 0.8 },
+          { "say": "stairs", "go": "gate", "at": [90, 9], "radius": 0.9 },
+          { "say": "read", "go": "read", "at": [90, -4.0, 1.05], "within": 5.0 },
+          { "say": "back", "go": "gate", "at": [90, 7.5], "radius": 1.2 },
+          { "say": "stop", "go": "gate", "at": [85, 7], "radius": 1.5 },
+          { "say": "stop", "go": "stay", "at": [80, -6], "radius": 1.0, "seconds": 3 }
+        ]
+      }
+    ]
+  }
+}

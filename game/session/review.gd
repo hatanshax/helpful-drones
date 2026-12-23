@@ -15,13 +15,20 @@ var end := 0.0
 var people: Array[Dictionary] = []
 ## The best result so far, and nobody helped.
 var best := false
+## Of a test: points along every leg of every part, where the vehicle really went, and whether it flew.
+var course := []
+var track: Array[Dictionary] = []
+var flown := false
 
 
-func _init(session: Session) -> void:
+func _init(session: Session, driven: Track) -> void:
 	scenario = session.scenario
 	title = session.scenery.scenario.title
 	score = session.board.score if session.board.score != null else {}
 	trial = session.board.trial if session.board.trial != null else {}
+	course = session.scenery.course
+	track = driven.parts
+	flown = Lesson.is_flown(session.scenery.scenario)
 	var steps := {}
 	for fact in session.facts:
 		if fact.what == "over":
@@ -32,6 +39,13 @@ func _init(session: Session) -> void:
 		end = session.board.time
 	for p: Dictionary in session.scenery.scenario.people:
 		people.append({ name = p.name, age = p.age, steps = steps.get(p.id, []) })
+
+
+## The result to remember: the points of a mission, or the marks of a whole test that was passed.
+func result() -> float:
+	if trial:
+		return trial.marks if trial.verdict == "passed" and not "#" in scenario else -1.0
+	return score.total
 
 
 func rescued() -> int:

@@ -61,6 +61,7 @@ func tell(fact: Dictionary) -> String:
 		"progress": key = "fact_silent" if unanswered(fact) else "fact_" + fact.stage
 		"docked": return "%s  −%d" % [Words.say("exam_" + fact.fault), fact.points]
 		"judged": return "%s  %d" % [Words.say(fact.verdict), fact.marks]
+		"part_done": return Words.say("part_done", { title = Words.pick(fact.title) })
 	if not key in Words.TABLE:
 		return ""
 	return Words.say(key, {

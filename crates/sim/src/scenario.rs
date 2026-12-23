@@ -7,7 +7,7 @@ use crate::site::{Fall, Text};
 use crate::unit::{Item, Model};
 use hd_physics::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Scenario {
@@ -52,6 +52,8 @@ pub struct Scenario {
     #[serde(default)]
     pub crews: Vec<CrewSpec>,
     #[serde(default)]
+    pub staff: Vec<StaffSpec>,
+    #[serde(default)]
     pub events: Vec<Event>,
     #[serde(default)]
     pub sectors: Vec<Sector>,
@@ -64,8 +66,14 @@ pub struct Scenario {
     /// Reference corrections available, so positions are good to centimetres.
     #[serde(default)]
     pub corrected: bool,
+    /// How many people are missed, where that is known.
+    #[serde(default)]
+    pub missing: Option<usize>,
     #[serde(default)]
     pub exam: Option<Exam>,
+    /// In an exercise: what the instructor says when a step or fact comes up for the first time.
+    #[serde(default)]
+    pub says: BTreeMap<String, Text>,
 }
 
 impl Scenario {
@@ -219,6 +227,23 @@ pub struct CrewSpec {
     /// Breathing apparatus and heat protection.
     #[serde(default)]
     pub masked: bool,
+}
+
+/// Somebody at work who needs no help: an instructor, spotters, the people at the command post.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct StaffSpec {
+    /// Avatar for the display.
+    pub look: String,
+    pub at: Vec2,
+    #[serde(default)]
+    pub spot: Spot,
+    /// Height of a seat above that, m.
+    #[serde(default)]
+    pub seat: Option<f64>,
+    #[serde(default)]
+    pub yaw: f64,
+    #[serde(default)]
+    pub talks: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

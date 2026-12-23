@@ -8,14 +8,15 @@ use godot::prelude::*;
 use half::f16;
 use hd_coach::{Coach, Guide, Post};
 use hd_link::frame::{Act, Figure, Frame, Machine};
-use hd_link::{Host, Operator, State};
+use hd_link::{Host, Line, Operator, Source, State};
+use hd_sim::exam::Trial;
 use hd_sim::order::Order;
 use hd_sim::physics::Terrain;
 use hd_sim::view::Board;
-use hd_sim::{Refusal, Scenario, Sim, layer};
+use hd_sim::{Scenario, Sim, layer};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 /// Pictures of the surroundings, made on the simulation thread when something changed.
@@ -43,31 +44,12 @@ const PROMPT: Duration = Duration::from_millis(250);
 /// Seconds the player has to sort people before the command post does it.
 const PATIENCE: f64 = 25.0;
 
-struct CommandPost(Post);
-
-impl Operator for CommandPost {
-    fn act(&mut self, board: &Board) -> Vec<Order> {
-        let mut out = Vec::new();
-        self.0.act(board, &mut out);
-        out
-    }
-}
-
-struct Demonstration(Coach);
-
-impl Operator for Demonstration {
-    fn act(&mut self, board: &Board) -> Vec<Order> {
-        self.0.act(board)
-    }
-    fn told(&mut self, order: &Order, answer: &Result<(), Refusal>, time: f64) {
-        self.0.told(order, answer, time);
-    }
-}
-
 #[derive(GodotClass)]
 #[class(base=RefCounted, init)]
 struct Simulation {
     host: Option<Host>,
+    /// The way in for programs outside; empty while no mission is on.
+    door: Arc<Mutex<Option<Line>>>,
     pictures: Option<Receiver<Pictures>>,
     seen: Seen,
     board: Option<Arc<Board>>,
@@ -83,17 +65,8 @@ impl Simulation {
     #[func]
     fn list(sites: GString) -> VarArray {
         let sites = PathBuf::from(sites.to_string());
-        let folders = |p: &PathBuf| std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
-        let mut names: Vec<String> = Vec::new();
-        for site in folders(&sites).into_iter().filter(|p| p.join("site.json").exists()) {
-            for file in folders(&site).into_iter().filter(|f| f.extension().is_some_and(|e| e == "json") && f.file_name().is_some_and(|n| n != "site.json")) {
-                if let (Some(a), Some(b)) = (site.file_name(), file.file_stem()) {
-                    names.push(format!("{}/{}", a.to_string_lossy(), b.to_string_lossy()));
-                }
-            }
-        }
-        names.sort();
-        names
+        Scenario::all(&sites)
+            .unwrap_or_default()
             .iter()
             .filter_map(|n| {
                 let s = Scenario::read(&sites, n).ok()?;
@@ -115,18 +88,41 @@ impl Simulation {
         let (sites, name) = (PathBuf::from(sites.to_string()), name.to_string());
         self.guide = Guide::default();
         (self.pictures, self.seen, self.board) = (None, Seen { water: -1.0, smoke: -1.0, ..Default::default() }, None);
-        self.host = Some(Host::start(move || Sim::open(&sites, &name)));
+        let host = Host::start(move || Sim::open(&sites, &name));
+        self.admit(Some(host.line()));
+        self.host = Some(host);
     }
 
     #[func]
     fn close(&mut self) {
+        self.admit(None);
         self.host = None;
+    }
+
+    /// Lets programs join whatever mission is on, at `HOST:PORT` or at a port for this computer alone. Tells where, or
+    /// nothing if that failed.
+    #[func]
+    fn listen(&self, at: GString) -> GString {
+        let source = Source::Shared(self.door.clone());
+        let begin = || {
+            let listener = hd_link::listen(&at.to_string())?;
+            let address = listener.local_addr()?;
+            std::thread::Builder::new().name("door".into()).spawn(move || hd_link::serve(&listener, &source))?;
+            Ok::<_, std::io::Error>(address)
+        };
+        begin().map_or_else(
+            |why| {
+                godot_error!("cannot listen at {at}: {why}");
+                GString::new()
+            },
+            |address| address.to_string().as_str().into(),
+        )
     }
 
     /// `none`, `loading`, `running` or what went wrong.
     #[func]
     fn state(&self) -> GString {
-        match self.host.as_ref().map(Host::state) {
+        match self.host.as_ref().map(|h| h.state()) {
             None => "none".into(),
             Some(State::Loading) => "loading".into(),
             Some(State::Running) => "running".into(),
@@ -179,7 +175,7 @@ impl Simulation {
     /// What the control station knows: a new dictionary each time, so ask only when [`Self::renewed`].
     #[func]
     fn board(&mut self) -> VarDictionary {
-        let Some(board) = self.host.as_ref().and_then(Host::board) else { return VarDictionary::new() };
+        let Some(board) = self.host.as_ref().and_then(|h| h.board()) else { return VarDictionary::new() };
         self.board = Some(board.clone());
         serde_json::to_value(&*board).map_or_else(|_| VarDictionary::new(), |v| to_variant(&v).to())
     }
@@ -187,7 +183,7 @@ impl Simulation {
     /// Whether there is a newer board than the one last handed out. Orders change it even while time stands still.
     #[func]
     fn renewed(&self) -> bool {
-        self.host.as_ref().and_then(Host::board).is_some_and(|new| self.board.as_ref().is_none_or(|old| !Arc::ptr_eq(&new, old)))
+        self.host.as_ref().and_then(|h| h.board()).is_some_and(|new| self.board.as_ref().is_none_or(|old| !Arc::ptr_eq(&new, old)))
     }
 
     #[func]
@@ -233,7 +229,7 @@ impl Simulation {
     }
     #[func]
     fn pace(&self) -> f64 {
-        self.host.as_ref().map_or(0.0, Host::pace)
+        self.host.as_ref().map_or(0.0, |h| h.pace())
     }
 
     /// Who else is at the controls: `coach` demonstrates the mission, `post` sorts people and sends crews, empty nobody.
@@ -241,8 +237,8 @@ impl Simulation {
     fn staff(&self, who: GString) {
         let Some(h) = &self.host else { return };
         h.seat(match who.to_string().as_str() {
-            "coach" => Some(Box::new(Demonstration(Coach::default())) as Box<dyn Operator>),
-            "post" => Some(Box::new(CommandPost(Post::new(PATIENCE)))),
+            "coach" => Some(Box::new(Coach::default()) as Box<dyn Operator>),
+            "post" => Some(Box::new(Post::new(PATIENCE))),
             _ => None,
         });
     }
@@ -295,6 +291,12 @@ impl Simulation {
     }
 }
 
+impl Simulation {
+    fn admit(&self, line: Option<Line>) {
+        *self.door.lock().unwrap_or_else(PoisonError::into_inner) = line;
+    }
+}
+
 /// Static facts, gathered on the simulation thread and turned into variants on the caller's.
 struct About {
     plain: serde_json::Value,
@@ -304,6 +306,8 @@ struct About {
     waves: Vec<f32>,
     smoke: Option<(hd_sim::physics::Vec3, f64, [usize; 3], Vec<u8>)>,
     twin: (hd_sim::physics::Vec2, f64, [usize; 2]),
+    /// Of a test: points along every leg of every part.
+    course: Vec<Vec<Vec<hd_sim::physics::Vec3>>>,
 }
 
 fn about(s: &Sim) -> About {
@@ -311,10 +315,11 @@ fn about(s: &Sim) -> About {
     About {
         plain: serde_json::json!({
             "scenario": s.scenario,
-            "site": { "id": s.site.spec.id, "name": text(&s.site.spec.name), "geo": s.site.spec.geo, "river": s.site.spec.river, "places": s.site.spec.places, "roads": s.site.spec.roads, "far": s.site.spec.far, "folder": s.site.root, "grid": s.site.spec.grid },
+            "site": { "id": s.site.spec.id, "name": text(&s.site.spec.name), "geo": s.site.spec.geo, "waters": s.site.spec.waters, "places": s.site.spec.places, "roads": s.site.spec.roads, "far": s.site.spec.far, "folder": s.site.root, "grid": s.site.spec.grid },
             "buildings": s.site.buildings.iter().map(|b| serde_json::json!({
                 "id": b.spec.id, "outline": b.outline(), "ruined": b.ruin.is_some(), "kind": b.spec.kind, "name": b.spec.name, "at": b.frame.p, "yaw": b.spec.yaw, "size": b.spec.size, "floors": b.spec.floors,
             })).collect::<Vec<_>>(),
+            "staff": s.staff.iter().map(|k| serde_json::json!({ "look": k.spec.look, "at": k.at, "yaw": k.spec.yaw, "seated": k.spec.seat.is_some(), "talks": k.spec.talks })).collect::<Vec<_>>(),
             "units": s.units.iter().map(|u| serde_json::json!({ "id": u.id, "model": u.model, "name": text(&u.name), "nozzle": u.nozzle.is_some(), "mount": u.eye.mount })).collect::<Vec<_>>(),
         }),
         now: s.site.now.clone(),
@@ -323,6 +328,7 @@ fn about(s: &Sim) -> About {
         waves: s.water.as_ref().map_or(Vec::new(), |w| w.ripples.iter().flat_map(|r| [r.k.x as f32, -r.k.y as f32, r.omega as f32, r.amp as f32, r.phase as f32]).collect()),
         smoke: s.smoke.as_ref().map(|k| (k.origin, k.cell, k.n, k.daylight())),
         twin: (s.twin.origin, hd_sim::twin::CELL, [s.twin.nx, s.twin.ny]),
+        course: s.trial.as_ref().map_or(Vec::new(), |t| Trial::lines(&t.exam)),
     }
 }
 
@@ -343,6 +349,9 @@ impl About {
         if let Some((o, cell, n, daylight)) = &self.smoke {
             d.set("smoke", &vdict! { "origin" => point(*o), "cell" => *cell, "nx" => n[0] as i64, "ny" => n[1] as i64, "nz" => n[2] as i64, "daylight" => &PackedByteArray::from(&daylight[..]) });
         }
+        let leg = |l: &Vec<_>| l.iter().map(|p| point(*p)).collect::<PackedVector3Array>().to_variant();
+        let part = |p: &Vec<Vec<_>>| p.iter().map(leg).collect::<VarArray>().to_variant();
+        d.set("course", &self.course.iter().map(part).collect::<VarArray>());
         let (o, cell, n) = self.twin;
         d.set("twin", &vdict! { "origin" => flat(o), "cell" => cell, "nx" => n[0] as i64, "ny" => n[1] as i64 });
         d

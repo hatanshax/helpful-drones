@@ -1,6 +1,6 @@
 shader_type spatial;
 // Thermoplastic road markings: worn, slightly raised, glassy beads when wet.
-render_mode cull_disabled, blend_mix, depth_draw_never, shadows_disabled;
+render_mode blend_mix, depth_draw_never, shadows_disabled;
 
 #include "../common.gdshaderinc"
 

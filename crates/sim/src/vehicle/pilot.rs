@@ -7,6 +7,17 @@ use hd_physics::{G, Mat3, Quat, Vec2, Vec3, wrap};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
+/// What sticks pushed all the way ask for: m/s ahead, up and down, rad/s round, and m/s2 to the side where nothing holds
+/// an aircraft in place.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct Rates {
+    pub speed: f64,
+    pub climb: f64,
+    pub sink: f64,
+    pub turn: f64,
+    pub lean: f64,
+}
+
 /// Stick deflections from -1 to 1 as the operator means them: right, forward, clockwise, up.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -123,9 +134,13 @@ pub struct Pilot {
 #[derive(Clone, Debug)]
 struct Limits {
     tilt: f64,
+    /// Sideways acceleration at full stick when no position is held, m/s2.
+    lean: f64,
     speed: f64,
     climb: f64,
     sink: f64,
+    /// Yaw rate at full stick, rad/s.
+    turn: f64,
 }
 
 fn toward(now: Vec3, goal: Vec3, step: f64) -> Vec3 {
@@ -152,7 +167,7 @@ impl Pilot {
             thrust: 0.0,
             blind: false,
             loose: false,
-            limits: Limits { tilt: frame.tilt, speed: frame.speed, climb: frame.climb, sink: frame.sink },
+            limits: Limits { tilt: frame.tilt, lean: G * frame.tilt.tan() * 0.8, speed: frame.speed, climb: frame.climb, sink: frame.sink, turn: 1.1 },
             aim: Quat::IDENTITY,
             yaw: 0.0,
             turn: 0.0,
@@ -165,6 +180,18 @@ impl Pilot {
             still: 0.0,
             waited: 0.0,
         }
+    }
+
+    /// Slower sticks, for beginners and for narrow places.
+    pub fn restrain(&mut self, speed: f64) {
+        let l = &mut self.limits;
+        let share = (speed / l.speed).min(1.0);
+        *l = Limits { tilt: l.tilt, lean: l.lean * share.sqrt(), speed: l.speed * share, climb: l.climb.min(speed * 0.5), sink: l.sink.min(speed * 0.4), turn: l.turn * 0.7 };
+    }
+
+    pub fn rates(&self) -> Rates {
+        let l = &self.limits;
+        Rates { speed: l.speed, climb: l.climb, sink: l.sink, turn: l.turn, lean: l.lean }
     }
 
     pub fn live(&self) -> bool {
@@ -203,7 +230,7 @@ impl Pilot {
         }
         self.blind = nav.fix == Fix::None;
         let mode = if self.blind && self.mode != Mode::Land { Mode::Attitude } else { self.mode };
-        self.turn = -self.sticks.yaw * 1.1;
+        self.turn = -self.sticks.yaw * self.limits.turn;
 
         let grounded = nav.touching && nav.vel.length() < 0.6;
         let (mut goal, mut lean) = (Vec3::ZERO, None);
@@ -215,7 +242,7 @@ impl Pilot {
                 let push = (f * s.pitch + r * s.roll).clamp_length_max(1.0);
                 goal.z = self.climb_rate(nav, s.climb);
                 if mode == Mode::Attitude {
-                    lean = Some(push * (G * self.limits.tilt.tan() * 0.8));
+                    lean = Some(push * self.limits.lean);
                 } else {
                     goal += self.hold_or_move(nav, push * self.limits.speed).extend(0.0);
                 }
@@ -383,8 +410,8 @@ impl Pilot {
 
     fn keep_clear(&self, mut goal: Vec3, nav: &Nav) -> Vec3 {
         for (way, distance) in &self.near {
-            // Landing needs the ground.
-            if way.z < -0.7 && matches!(self.mode, Mode::Land | Mode::Home) {
+            // Landing needs the ground, and a stick pulled all the way down means landing.
+            if way.z < -0.7 && (matches!(self.mode, Mode::Land | Mode::Home) || self.sticks.climb < -0.6) {
                 continue;
             }
             let margin = if way.z < -0.7 { 0.4 } else { 2.2 };

@@ -4,6 +4,7 @@ class_name Crowd extends Node3D
 const CLIPS := { standing = "stand_nervous", waving = "wave", sitting = "sit", crouching = "crouch", lying = "lie", clinging = "cling", floating = "float", walking = "walk_hurt" }
 
 var _people: Array[Person] = []
+var _staff: Array[Person] = []
 var _teams: Array[Team] = []
 var _boats := PackedInt32Array()
 var _zoom := 0.0
@@ -17,6 +18,12 @@ func build(scenery: Dictionary, ground: Ground) -> void:
 		var person := Person.new(p.look)
 		_people.append(person)
 		add_child(person)
+	for s: Dictionary in scenery.staff:
+		var person := Person.new(s.look)
+		person.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(s.yaw)), Enu.point(s.at))
+		person.act("sit" if s.seated else ("talk" if s.talks else "stand"))
+		_staff.append(person)
+		add_child(person)
 	for c: Dictionary in scenery.scenario.crews:
 		var team := Team.new(ground, c.get("masked", false))
 		_teams.append(team)
@@ -28,7 +35,7 @@ func focus(fov: float) -> void:
 	var zoom := maxf(tan(deg_to_rad(29.0)) / tan(maxf(fov, 0.02) * 0.5), 1.0)
 	if absf(zoom - _zoom) > 0.15 * _zoom:
 		_zoom = zoom
-		for p in _people:
+		for p: Person in _people + _staff:
 			p.focus(zoom)
 		for t in _teams:
 			t.focus(zoom)
@@ -37,6 +44,8 @@ func focus(fov: float) -> void:
 func draw(frame: Dictionary, span: float) -> void:
 	for k in mini(_teams.size(), frame.crews.size()):
 		_teams[k].draw(frame.crews[k], span)
+	for p in _staff:
+		p.step(span)
 	for i in mini(_people.size(), frame.people.size()):
 		_place(_people[i], frame.people[i], frame, span)
 		_people[i].step(span)

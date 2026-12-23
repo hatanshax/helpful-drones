@@ -3,10 +3,14 @@
 use super::boat::Boat;
 use super::coxswain::{Aim, Coxswain, Motion, OUTLOOK};
 use super::crawler::Crawler;
-use super::pilot::Nav;
+use super::pilot::{Nav, Rates};
 use hd_physics::{BodyId, Pose, Vec2, Vec3, World, wrap};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
+
+/// What full sticks ask for on the ground, and about what comes of them on the water.
+pub const CRAWL: Rates = Rates { speed: 1.5, climb: 0.0, sink: 0.0, turn: 1.8, lean: 0.0 };
+pub const SAIL: Rates = Rates { speed: 4.5, climb: 0.0, sink: 0.0, turn: 1.0, lean: 0.0 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -214,9 +218,10 @@ impl Helm {
         }
         let (mut x, mut r) = (0.0, 0.0);
         match self.course {
-            Course::Manual => (x, r) = (self.x * 1.5, -self.r * 1.8),
+            Course::Manual => (x, r) = (self.x * CRAWL.speed, -self.r * CRAWL.turn),
             Course::Hold => r = self.face.map_or(0.0, |yaw| (wrap(yaw - nav.yaw()) * 1.8).clamp(-0.9, 0.9)),
-            Course::Route | Course::Retrace => match self.next(at, 0.45, 0.45) {
+            // Close by, with something in the way, is there as well.
+            Course::Route | Course::Retrace => match self.next(at, 0.45, if self.hitch.since > 1.0 { 0.45 } else { 0.15 }) {
                 Some(goal) => {
                     let to = goal - at;
                     let ahead = to.y.atan2(to.x);
@@ -228,7 +233,9 @@ impl Helm {
                         off = wrap(off + std::f64::consts::PI);
                     }
                     r = (off * 1.8).clamp(-1.1, 1.1);
-                    x = self.speed * (1.0 - off.abs() / 0.7).max(0.0) * if back { -0.7 } else { 1.0 };
+                    // It comes to rest at the last point, not beyond.
+                    let pace = if self.course == Course::Route && self.route.len() == 1 { self.speed.min(0.1 + 1.2 * to.length()) } else { self.speed };
+                    x = pace * (1.0 - off.abs() / 0.7).max(0.0) * if back { -0.7 } else { 1.0 };
                 }
                 None => self.set(Course::Hold),
             },
@@ -243,8 +250,7 @@ impl Helm {
             }
         }
         if self.auto_flip {
-            let (lift, pace) = posture(world, c.body, &real, x);
-            c.lift = lift;
+            let pace = Self::flip(c, world, x);
             x = x.clamp(-pace, pace);
             // About to go over backwards, or climbing something that has no top: let it down again.
             let nose = (nav.q * Vec3::X).z;
@@ -254,6 +260,13 @@ impl Helm {
         }
         (c.drive, c.turn) = (x, r);
         self.righting(c, world, nav, dt);
+    }
+
+    /// Sets the flippers for the ground ahead when driving at `x`, and tells how fast that ground may be taken.
+    pub fn flip(c: &mut Crawler, world: &World, x: f64) -> f64 {
+        let (lift, pace) = posture(world, c.body, &world.body(c.body).frame(), x);
+        c.lift = lift;
+        pace
     }
 
     /// The heading closest to the wanted one along which nothing stands that is too high to climb over. A ramp is a way.
@@ -455,7 +468,8 @@ fn posture(world: &World, body: BodyId, real: &Pose, drive: f64) -> ([f64; 2], f
     match (step, back) {
         (true, true) => ([0.0, 0.65], 0.45),
         (true, false) if walled(world, body, real) => (FOLDED, 0.3),
-        (true, false) => ([0.65, 0.0], 0.45),
+        // As the nose goes up, the flippers come down on top of the step and lever the rest over it.
+        (true, false) => ([0.65 - 2.2 * climb.max(0.0), -0.4 * climb.max(0.0)], 0.45),
         _ => (FOLDED, f64::INFINITY),
     }
 }

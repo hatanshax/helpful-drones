@@ -55,6 +55,11 @@
   "events": [
     { "kind": "note", "at": 10, "place": [120, -232], "text": { "ja": "通報：倉庫の中に、事務の人と作業員の2人が残っているとのこと。", "en": "Call received: a clerk and a warehouse worker are said to be still inside." } }
   ],
+  "staff": [
+    {"look": "rescuer_b", "at": [77.96, -246.98], "seat": 0.47, "yaw": 0},
+    {"look": "rescuer_a", "at": [80.0, -245.9], "yaw": 205, "talks": true},
+    {"look": "medic", "at": [81.8, -245.4], "yaw": -60}
+  ],
   "props": [
     { "kind": "tent", "at": [77.6, -247.4], "yaw": 0 },
     { "kind": "desk", "at": [78.2, -247.4], "yaw": 0 },

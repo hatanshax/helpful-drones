@@ -13,5 +13,5 @@ pub use battery::{Battery, Rating};
 pub use boat::Boat;
 pub use crawler::Crawler;
 pub use helm::{Course, Helm};
-pub use pilot::{Fix, Mode, Nav, Pilot, Sticks, Waypoint};
+pub use pilot::{Fix, Mode, Nav, Pilot, Rates, Sticks, Waypoint};
 pub use rotorcraft::{Airframe, Around, Rotorcraft};

@@ -29,9 +29,14 @@ impl Sim {
         if self.over {
             return Err(Refusal::Finished);
         }
+        self.allowed(&order)?;
         match order {
             Order::Hands { unit, hands } => {
                 let k = self.ready(&unit)?;
+                // Pushing up on the ground starts the motors.
+                if hands.z > 0.35 && matches!(&self.units[k].craft, Craft::Air(c) if !c.flying()) {
+                    self.mode(k, self.support(&unit).unwrap_or(Mode::Hold))?;
+                }
                 self.units[k].hands(self.time, hands);
                 Ok(())
             }
@@ -211,6 +216,32 @@ impl Sim {
         }
     }
 
+    /// How much a pupil's aircraft helps in the present part of a test.
+    fn support(&self, name: &str) -> Option<Mode> {
+        let trial = self.trial.as_ref().filter(|t| t.exam.unit == name && t.verdict.is_none())?;
+        Some(trial.section().mode.unwrap_or(Mode::Hold))
+    }
+
+    /// In a test nothing flies or drives by itself, and what somebody outside flies or drives is not for the operator to move.
+    fn allowed(&self, order: &Order) -> Outcome {
+        let asked = match order {
+            Order::Mode { unit, mode } => Some((unit, Some(*mode))),
+            Order::Hold { unit } => Some((unit, Some(Mode::Hold))),
+            Order::TakeOff { unit, .. } | Order::Go { unit, .. } | Order::Reach { unit, .. } => Some((unit, None)),
+            Order::Hands { unit, .. } => return if self.remote(unit) { Err(Refusal::Remote) } else { Ok(()) },
+            _ => None,
+        };
+        if asked.is_some_and(|(unit, _)| self.remote(unit)) {
+            return Err(Refusal::Remote);
+        }
+        let by_itself = asked.is_some_and(|(unit, mode)| self.support(unit).is_some_and(|help| mode != Some(help) && mode != Some(Mode::Off)));
+        if by_itself { Err(Refusal::ByHand) } else { Ok(()) }
+    }
+
+    fn remote(&self, name: &str) -> bool {
+        self.unit(name).is_some_and(|k| self.units[k].remote)
+    }
+
     /// The vehicle, if it can receive and carry out an order at all.
     fn ready(&self, name: &str) -> Result<usize, Refusal> {
         let k = self.unit(name).ok_or_else(|| Refusal::NoSuch { name: name.into() })?;
@@ -352,7 +383,8 @@ impl Sim {
         let base = if u.airborne() { u.home.z } else { at.z };
         let here = at.truncate();
         let to = to - (to - here).clamp_length_max(near.unwrap_or(0.0));
-        let high = (at.z - base).max(self.twin.skyline(here, to) + CLEARANCE - base);
+        let z = z.map(|z| z.max(self.twin.top(to) + CLEARANCE - base));
+        let high = (at.z - base).max(self.twin.skyline(here, to) + CLEARANCE - base).max(z.unwrap_or(f64::NEG_INFINITY));
         let mut out = Vec::new();
         if (to - here).length() > 5.0 {
             if high > at.z - base + 1.0 {

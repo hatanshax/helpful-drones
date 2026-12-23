@@ -55,11 +55,24 @@ fn shapes(kind: &str) -> Vec<Solid> {
         "road_cone" => vec![solid([0.12, 0.12, 0.35], [0.0, 0.0, 0.35], Plastic)],
         "road_mirror" | "sign_shelter" => vec![solid([0.05, 0.05, 1.3], [0.0, 0.0, 1.3], Metal), solid([0.05, 0.38, 0.45], [0.05, 0.0, 2.3], Metal)],
         "guard_rail" => vec![solid([2.0, 0.08, 0.2], [0.0, 0.0, 0.7], Metal), solid([2.0, 0.05, 0.35], [0.0, 0.05, 0.35], Metal)],
-        "step_field" => Vec::new(),
+        "step_field" => step_field(),
+        "buoy" => vec![solid([0.28, 0.28, 0.45], [0.0, 0.0, 0.45], Plastic)],
+        "windsock" => vec![solid([0.045, 0.045, 2.5], [0.0, 0.0, 2.5], Metal)],
+        "dummy" => vec![solid([0.86, 0.24, 0.12], [-0.06, 0.0, 0.13], Cloth)],
+        "placard" => vec![solid([0.03, 0.31, 0.31], [0.0, 0.0, 1.05], Metal), solid([0.03, 0.03, 0.4], [-0.03, 0.0, 0.4], Metal)],
         "shrub" | "shrub_round" => vec![Solid { layer: layer::FOLIAGE, ..solid([0.5, 0.5, 0.5], [0.0, 0.0, 0.5], Foliage) }],
         "small_tree" => vec![solid([0.05, 0.05, 1.0], [0.0, 0.0, 1.0], Wood), Solid { layer: layer::FOLIAGE, ..solid([0.9, 0.9, 1.0], [0.0, 0.0, 2.5], Foliage) }],
         _ => Vec::new(),
     }
+}
+
+/// Posts of 0.1 m by 0.1 m, 0.1 to 0.4 m high, with a ridge along the diagonal: what robots are tested on.
+fn step_field() -> Vec<Solid> {
+    let post = |i: i32, j: i32| {
+        let half = 0.05 * (4 - ((i - j).abs() + 1) / 2).max(1) as f64;
+        solid([0.049, 0.049, half], [(i as f64 - 5.5) * 0.1, (j as f64 - 5.5) * 0.1, half], Surface::Wood)
+    };
+    (0..12).flat_map(|i| (0..12).map(move |j| post(i, j))).collect()
 }
 
 /// What stands against a house and goes under with it.
@@ -67,11 +80,16 @@ pub fn is_light(kind: &str) -> bool {
     matches!(kind, "aircon" | "gas_bottles" | "bicycle" | "bin" | "plant_pots" | "shrub" | "shrub_round")
 }
 
-/// Where an object is: standing on the ground or, if it is a boat, afloat where that is higher.
+/// Where an object is: standing on the ground or, if it floats, on the water where that is higher.
 pub fn place(prop: &Prop, ground: &Terrain, sea: f64) -> Pose {
-    const DRAUGHT: f64 = 0.26;
     let low = ground.height(prop.at.x, prop.at.y);
-    let z = if prop.kind == "fishing_boat" { low.max(sea - DRAUGHT) } else { low };
+    let draught = match prop.kind.as_str() {
+        "fishing_boat" => Some(0.26),
+        "buoy" => Some(0.3),
+        "dummy" => Some(0.15),
+        _ => None,
+    };
+    let z = draught.map_or(low, |d| low.max(sea - d));
     Pose::new(prop.at.extend(z + prop.lift), Quat::from_rotation_z(prop.yaw.to_radians()))
 }
 
@@ -177,5 +195,8 @@ pub fn install_all(spec: &Spec, ground: &Terrain, sea: f64, world: &mut World) {
     }
     for (pose, half) in spec.galleries.iter().flat_map(|g| g.blocks()) {
         world.fix(Fixed { hull: Arc::new(Hull::cuboid(half)), pose, material: Surface::Concrete.material(), layer: layer::SCENERY, tag: 0 });
+    }
+    for s in &spec.slabs {
+        world.fix(Fixed { hull: Arc::new(Hull::cuboid(s.size * 0.5)), pose: s.pose(), material: s.skin.surface().material(), layer: layer::SCENERY, tag: 0 });
     }
 }

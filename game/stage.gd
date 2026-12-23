@@ -82,7 +82,7 @@ func play(scenario: String, demonstration: bool) -> void:
 	_leave()
 	_playing = true
 	_demonstration = demonstration
-	var heads := _desk.session.missions().filter(func(m: Dictionary) -> bool: return m.name == scenario)
+	var heads := _desk.session.missions().filter(func(m: Dictionary) -> bool: return m.name == scenario.get_slice("#", 0))
 	pause.title = heads[0].title
 	veil.fall(Words.pick(heads[0].title), func() -> void: _desk.session.open(scenario, demonstration))
 
@@ -133,9 +133,9 @@ func _process(delta: float) -> void:
 
 func _debrief() -> void:
 	_leave()
-	var review := Review.new(_desk.session)
-	if not _demonstration and not review.trial:
-		review.best = _desk.settings.record(review.scenario, review.score.total)
+	var review := Review.new(_desk.session, _desk.track)
+	if not _demonstration and review.result() >= 0.0:
+		review.best = _desk.settings.record(review.scenario, review.result())
 	debrief.review = review
 	_director.active = true
 	debrief.open()

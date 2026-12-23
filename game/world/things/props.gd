@@ -8,6 +8,8 @@ const SIMPLE := 42.0
 ## Beyond this zoom things stay as they are.
 const CLOSEST := 8.0
 const HEAT := { light = 0.45, ambulance = 0.27, fire_engine = 0.27 }
+## What moves on a thing is drawn by itself, at the places its model marks for it.
+const MOVING := { beacon = preload("beacon.gd"), sock = preload("sock.gd") }
 
 static var _kinds := {}
 
@@ -46,11 +48,11 @@ func _put(batch: Dictionary, into: Node3D) -> void:
 		into.add_child(node)
 		_nodes.append({ node = node, begin = level.begin, end = level.end })
 		_range(_nodes[-1])
-	for spot: Vector3 in _beacons(batch.name):
+	for mark: Array in _kinds[batch.name][1]:
 		for i in batch.count:
-			var light := Beacon.new()
-			light.position = _pose(batch.data, i) * spot
-			into.add_child(light)
+			var extra: Node3D = mark[0].new()
+			extra.position = _pose(batch.data, i) * (mark[1] as Vector3)
+			into.add_child(extra)
 
 
 ## Long lenses need everything further out.
@@ -67,7 +69,7 @@ func _range(n: Dictionary) -> void:
 	n.node.visibility_range_end = n.end * _zoom
 
 
-## The meshes of a kind with their materials, and from where to where each is drawn.
+## The meshes of a kind with their materials, and from where to where each is drawn. Looks up the marked places, too.
 static func _levels(kind: String) -> Array:
 	if not kind in _kinds:
 		var scene: Node = (load(FOLDER + kind + ".gltf") as PackedScene).instantiate()
@@ -79,14 +81,13 @@ static func _levels(kind: String) -> Array:
 		var out := [{ mesh = _dressed(whole.mesh), begin = 0.0, end = SIMPLE if far else end, size = size }]
 		if far:
 			out.append({ mesh = _dressed(far.mesh), begin = SIMPLE, end = end, size = size })
-		var lights := scene.find_children("beacon*", "Node3D", true, false).map(func(n: Node) -> Vector3: return n.position)
-		_kinds[kind] = [out, lights]
+		var marks := []
+		for name: String in MOVING:
+			for n: Node3D in scene.find_children(name + "*", "Node3D", true, false):
+				marks.append([MOVING[name], n.position])
+		_kinds[kind] = [out, marks]
 		scene.free()
 	return _kinds[kind][0]
-
-
-static func _beacons(kind: String) -> Array:
-	return _kinds[kind][1]
 
 
 static func _dressed(mesh: Mesh) -> Mesh:

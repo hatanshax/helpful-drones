@@ -11,17 +11,21 @@ var now := {}
 var busy := false
 ## Per vehicle: whether something waits for an order.
 var waiting: Array[bool] = []
+## Where the next step leads, or null.
+var aim: Variant = null
 
 var _session: Session
 var _deck: Deck
+var _lesson: Lesson
 var _wait := 0.0
 var _next := []
 var _taken := {} # vehicle: name of the step
 
 
-func _init(session: Session, deck: Deck) -> void:
+func _init(session: Session, deck: Deck, lesson: Lesson) -> void:
 	_session = session
 	_deck = deck
+	_lesson = lesson
 	deck.unit_changed.connect(func(_i: int) -> void: _show())
 	session.opening.connect(func(_s: String) -> void:
 		_taken.clear()
@@ -46,6 +50,7 @@ func _look() -> void:
 
 func _show() -> void:
 	now = _next[_deck.unit] if _deck.unit < _next.size() else {}
+	aim = _lesson.target() if _lesson.is_on() else now.get("at")
 	busy = not now.is_empty() and _is_busy(_deck.unit)
 	waiting.assign(range(_next.size()).map(func(i: int) -> bool: return not _next[i].is_empty() and not _is_busy(i)))
 	changed.emit()

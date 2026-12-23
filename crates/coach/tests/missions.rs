@@ -7,6 +7,7 @@ use hd_sim::order::Order;
 use hd_sim::people::Stage;
 use hd_sim::physics::{Hull, Pose, Vec2, Vec3};
 use hd_sim::unit::Craft;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 fn sites() -> PathBuf {
@@ -46,6 +47,36 @@ fn flood() {
     succeeds("minase/flood", None, 94.0);
 }
 
+/// The exercise for beginners is no riddle, and all its instructor has to say has its moment.
+#[test]
+fn first_rescue() {
+    let mut sim = Sim::open(&sites(), "field/start").expect("scenario loads");
+    let mut coach = Coach::default();
+    // The first two are for idle hands; the others come up only for some players.
+    let mut met = BTreeSet::from(["switch", "wait", "inspect", "meet_ground", "survey"].map(String::from));
+    let word = |v: serde_json::Value| v.as_str().expect("a name").to_string();
+    while !sim.over {
+        let until = sim.time + 0.2;
+        coach.play(&mut sim, until);
+        for (advice, unit) in coach.advice.iter().zip(&sim.units) {
+            let Some(a) = advice else { continue };
+            let step = word(serde_json::to_value(a.step).expect("a word"));
+            let kind = match unit.craft {
+                Craft::Air(_) => "air",
+                Craft::Ground(_) => "ground",
+                Craft::Sea(_) => "water",
+            };
+            met.extend([format!("{step}_{kind}"), step]);
+        }
+    }
+    met.extend(sim.log.entries.iter().map(|e| word(serde_json::to_value(&e.fact).expect("a fact")["what"].clone())));
+    let score = sim.score();
+    println!("{score:?} after {:.0} s", sim.time);
+    assert!(sim.people.iter().all(|p| p.stage == Stage::Safe) && score.total > 95.0, "{score:?}");
+    let unsaid: Vec<_> = sim.scenario.says.keys().filter(|k| !met.contains(*k)).collect();
+    assert!(unsaid.is_empty(), "never said: {unsaid:?}");
+}
+
 /// Everybody gets out alive, the robot does not burn, and nobody walks through a wall or a rack of goods on the way.
 #[test]
 fn fire() {
@@ -66,7 +97,7 @@ fn fire() {
     assert!(score.total > 90.0, "{score:?}");
 }
 
-/// `hd sweep` tries many more.
+/// `drones sweep` tries many more.
 #[test]
 fn success_does_not_hang_on_the_wind() {
     std::thread::scope(|s| {
@@ -79,25 +110,34 @@ fn success_does_not_hang_on_the_wind() {
     });
 }
 
-/// Sent across the town from a low hover, an aircraft goes up before it goes there.
-#[test]
-fn an_aircraft_climbs_before_it_crosses_the_town() {
+/// Sends an aircraft from a low hover to a place, and makes sure it stays clear of everything on the way and there.
+fn crosses(to: Vec2, z: Option<f64>) {
     let mut sim = Sim::open(&sites(), "minase/quake").expect("scenario loads");
     let id = sim.units.iter().find(|u| matches!(u.craft, Craft::Air(_))).expect("an aircraft").id.clone();
     let k = sim.unit(&id).expect("known");
     sim.order(Order::Check { unit: id.clone() }).expect("ready");
     sim.order(Order::TakeOff { unit: id.clone(), height: 5.0 }).expect("cleared");
     sim.run(8.0);
-    let to = Vec2::new(84.0, -90.0);
-    sim.order(Order::Reach { unit: id, x: to.x, y: to.y, z: None, speed: None, near: None }).expect("a way");
+    sim.order(Order::Reach { unit: id, x: to.x, y: to.y, z, speed: None, near: None }).expect("a way");
     for _ in 0..60 {
         sim.run(1.0);
         let p = sim.units[k].frame(&sim.world).p;
-        let below = sim.world.ray(p, -Vec3::Z, 200.0, hd_sim::layer::SOLID, Some(sim.units[k].body())).map_or(200.0, |h| h.distance);
+        let below = sim.world.ray(p, -Vec3::Z, 200.0, layer::SOLID | layer::FOLIAGE, Some(sim.units[k].body())).map_or(200.0, |h| h.distance);
         assert!(below > 4.0, "{below:.1} m above something at {p:.1}");
     }
     let p = sim.units[k].nav.pos;
     assert!((p.truncate() - to).length() < 2.0 && sim.units[k].harm.is_none(), "{p:.1}");
+}
+
+#[test]
+fn an_aircraft_climbs_before_it_crosses_the_town() {
+    crosses(Vec2::new(84.0, -90.0), None);
+}
+
+/// The ground there lies higher than the height asked for, and cedars stand on it.
+#[test]
+fn an_aircraft_stays_above_a_wooded_slope() {
+    crosses(Vec2::new(276.0, -61.0), Some(28.0));
 }
 
 #[test]

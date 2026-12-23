@@ -4,6 +4,7 @@ class_name Solid
 const SHADER := preload("solid.gdshader")
 const CLEAR := preload("clear.gdshader")
 
+## Each with the material it was made from: were that let go, another could take its place in memory and be taken for it.
 static var _known := {}
 
 
@@ -31,7 +32,7 @@ static func mesh(source: Mesh, heat := {}, base := 0.22) -> Mesh:
 static func material(m: BaseMaterial3D, heat := {}, base := 0.22) -> ShaderMaterial:
 	var key := [m, heat, base].hash()
 	if key in _known:
-		return _known[key]
+		return _known[key][1]
 	var out := ShaderMaterial.new()
 	var clear := m.transparency in [BaseMaterial3D.TRANSPARENCY_ALPHA, BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS]
 	out.shader = CLEAR if clear else SHADER
@@ -59,5 +60,5 @@ static func material(m: BaseMaterial3D, heat := {}, base := 0.22) -> ShaderMater
 		if m.emission_enabled:
 			out.set_shader_parameter("glow", m.emission)
 			out.set_shader_parameter("glow_energy", m.emission_energy_multiplier)
-	_known[key] = out
+	_known[key] = [m, out]
 	return out

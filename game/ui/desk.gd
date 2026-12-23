@@ -5,6 +5,9 @@ var session: Session
 var deck: Deck
 var roster: Roster
 var adviser: Adviser
+var lesson: Lesson
+var track: Track
+var tutor: Tutor
 var radio: Radio
 var settings: Settings
 var pilot: Pilot

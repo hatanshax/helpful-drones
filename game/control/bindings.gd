@@ -41,6 +41,14 @@ static func _action(action: String) -> void:
 		InputMap.add_action(action, 0.2)
 
 
+## A text with the keys it names, as in `{step}`.
+static func fill(text: String, pad: bool) -> String:
+	if "{" in text:
+		for action: String in KEYS:
+			text = text.replace("{%s}" % action, label(action, pad))
+	return text
+
+
 ## What to press, for the device in use.
 static func label(action: String, pad: bool) -> String:
 	if pad and action in PADS:

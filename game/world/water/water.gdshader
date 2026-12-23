@@ -17,9 +17,6 @@ uniform vec2 origin;
 uniform float cell;
 uniform vec2 count;
 uniform vec4 ground_grid; // origin and size in metres of the bed map
-uniform vec4 waves[8]; // kx, kz, omega, amplitude
-uniform float phases[8];
-uniform float clock;
 uniform float rain;
 
 varying vec3 at;
@@ -122,9 +119,7 @@ void fragment() {
 	float border = min(rest.x, rest.y);
 
 	// Long ripples as geometry gave them, short ones from the picture, both carried by the current.
-	vec2 slope = vec2(0.0);
-	for (int i = 0; i < 8; i++) slope += waves[i].xy * waves[i].w * cos(dot(waves[i].xy, at.xz) - waves[i].z * clock + phases[i]);
-	slope *= swell;
+	vec2 slope = heave(at.xz) * swell;
 	float beat = clock * 0.45 + value_noise(at.xz * 0.07) * 1.5, a = fract(beat), b = fract(beat + 0.5), turn_ = abs(a * 2.0 - 1.0);
 	vec2 pa = at.xz - flow * a / 0.45, pb = at.xz - flow * b / 0.45 + 0.37;
 	vec2 na = ripple(pa / 4.0 + clock * 0.03), nb = ripple(pb / 4.0 + clock * 0.03);
@@ -160,8 +155,8 @@ void fragment() {
 
 	vec3 r = reflect(-look, nv);
 	vec3 rw = (INV_VIEW_MATRIX * vec4(r, 0.0)).xyz;
-	vec3 above = sky_at(rw, 1.5);
-	// From above one looks into the water, not at what it mirrors. The sea beyond mirrors the sky alone.
+	vec3 above = mirrored_far(at, rw);
+	// From above one looks into the water, not at what it mirrors. The sea beyond mirrors sky and hills alone.
 	if (fresnel > 0.05) {
 		// Further off, ripples finer than a pixel would tear the mirrored edges into grains.
 		vec2 soft = slope * 0.35 / (1.0 + d * 0.025);

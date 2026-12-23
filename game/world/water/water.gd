@@ -13,7 +13,7 @@ var _data := PackedByteArray()
 var _material := ShaderMaterial.new()
 
 
-func build(scenery: Dictionary, bed: Texture2D, sky: Sky3D) -> void:
+func build(scenery: Dictionary, bed: Texture2D, open: OpenWater) -> void:
 	if not "water" in scenery:
 		return
 	_grid = scenery.water
@@ -22,28 +22,15 @@ func build(scenery: Dictionary, bed: Texture2D, sky: Sky3D) -> void:
 	# It shows what lies beneath as it was before any smoke was drawn, so the smoke has to come later.
 	m.render_priority = -3
 	m.set_shader_parameter("bed", bed)
-	m.set_shader_parameter("ripples", load("res://assets/surfaces/ripples.png"))
 	m.set_shader_parameter("foam", load("res://assets/surfaces/foam.png"))
 	m.set_shader_parameter("origin", _grid.origin)
 	m.set_shader_parameter("cell", _grid.cell)
 	m.set_shader_parameter("count", Vector2(_grid.nx, _grid.ny))
 	var g: Dictionary = scenery.ground
 	m.set_shader_parameter("ground_grid", Vector4(g.origin.x - g.cell * 0.5, g.origin.y - g.cell * 0.5, g.nx * g.cell, g.ny * g.cell))
-	var waves: Array[Vector4] = []
-	var phases := PackedFloat32Array()
-	for i in _grid.waves.size() / 5:
-		waves.append(Vector4(_grid.waves[i * 5], _grid.waves[i * 5 + 1], _grid.waves[i * 5 + 2], _grid.waves[i * 5 + 3]))
-		phases.append(_grid.waves[i * 5 + 4])
-	m.set_shader_parameter("waves", waves)
-	m.set_shader_parameter("phases", phases)
-	m.set_shader_parameter("muddy", muddiness(scenery))
 	m.set_shader_parameter("rain", clampf(scenery.scenario.weather.rain / 14.0, 0.0, 1.0))
-	sky.light_water(m)
+	open.dress(m)
 	_pieces()
-
-
-static func muddiness(scenery: Dictionary) -> float:
-	return 1.0 if scenery.scenario.flood != null else 0.12
 
 
 func _pieces() -> void:
@@ -73,10 +60,6 @@ func update(data: PackedByteArray) -> void:
 		picture = ImageTexture.create_from_image(image)
 		_material.set_shader_parameter("state", picture)
 		_material.set_shader_parameter("stream", picture)
-
-
-func draw(time: float) -> void:
-	_material.set_shader_parameter("clock", time)
 
 
 ## Water surface at a place, or -INF where it is dry.

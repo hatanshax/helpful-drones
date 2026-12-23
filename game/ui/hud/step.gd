@@ -1,23 +1,19 @@
 class_name Step extends Part
-## The next step by the book, one key away; and why something could not be done.
+## The next step by the book, one key away.
 
 const HIGH := 50.0
-const SORRY := 3.5
 
 var _area := Rect2()
-var _why := {}
 
 
 func _init(desk_: Desk) -> void:
 	super(desk_)
 	mouse_filter = MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = CURSOR_POINTING_HAND
-	desk.session.refused.connect(func(_order: Dictionary, why: Dictionary) -> void: _why = { text = Words.say("why_" + why.why), born = tick() })
 
 
 func _draw() -> void:
 	_area = Rect2()
-	_draw_why()
 	var next := desk.adviser.now
 	if next.is_empty() or not desk.settings.read("hints") or desk.session.coached or not desk.pilot.active:
 		return
@@ -36,21 +32,6 @@ func _draw() -> void:
 		Ui.panel(self, Rect2(middle - Vector2(17, 16), Vector2(34, 32)), Ui.ACCENT, 6)
 		Ui.write(self, middle + Vector2(0, 8), Bindings.label("step", desk.deck.pad), 21, Ui.INK, 0.5, Ui.bold)
 	Ui.write(self, middle + Vector2(32, 8), text, 21, Ui.DIM if busy else Ui.TEXT, 0.0, Ui.bold)
-
-
-func _draw_why() -> void:
-	if _why.is_empty():
-		return
-	var age: float = tick() - _why.born
-	if age > SORRY:
-		_why = {}
-		return
-	var shake := sin(age * 45.0) * 6.0 * maxf(1.0 - age * 4.0, 0.0)
-	var show := clampf((SORRY - age) * 2.0, 0.0, 1.0)
-	var w := Ui.wide(_why.text, 19, Ui.bold)
-	var at := Vector2((size.x - w) * 0.5 + 14 + shake, size.y - HIGH - 18)
-	Glyph.cast(self, "hazard", at + Vector2(-20, -7), 24, Color(Ui.AMBER, show))
-	Ui.cast(self, at, _why.text, 19, Color(Ui.AMBER, show), 0.0, Ui.bold)
 
 
 func _has_point(p: Vector2) -> bool:

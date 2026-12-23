@@ -190,7 +190,7 @@ void fragment() {
 		float track = exp(-pow((across - 0.45) / 0.16, 2.0));
 		o.colour *= 1.0 - 0.13 * track + 0.10 * (broad - 0.5);
 		o.arm.g *= 1.0 - 0.12 * track;
-		float mend = step(0.72, value_noise(floor(p * vec2(0.23, 0.31)) + 3.0)) * step(edge, -0.5);
+		float mend = step(0.72, value_noise(floor(p * vec2(0.23, 0.31)) + 3.0)) * step(edge, -0.5) * step(-0.2, across);
 		o.colour *= 1.0 - 0.14 * mend * smoothstep(0.02, 0.05, min(fract(p.x * 0.23), fract(p.y * 0.31)));
 		// Dirt gathers along the edge.
 		o.colour = mix(o.colour, vec3(0.13, 0.115, 0.09), smoothstep(-0.9, -0.05, edge) * 0.45 * mid);

@@ -1,5 +1,6 @@
 class_name Radio extends Node
-## What is said on the air: people, the command post and the vehicles, one after the other.
+## What is said: people, the command post and the vehicles on the air, an examiner or an instructor at one's side, one after the
+## other.
 
 signal began(line: Dictionary)
 signal ended
@@ -14,7 +15,7 @@ const ANNOUNCE := {
 
 ## Seconds a recording lasts; zero without one. Set by the composition root.
 var measure := func(_clip: String) -> float: return 0.0
-## The line on the air: `clip`, `by` (person, post or unit), `text` if it is to be read, `seconds`.
+## The line being said: `clip`, `by` (person, post, unit, examiner or tutor), `text` if it is to be read, `seconds`.
 var now := {}
 
 var _session: Session
@@ -22,13 +23,21 @@ var _queue: Array[Dictionary] = []
 var _left := 0.0
 
 
-func _init(session: Session) -> void:
+func _init(session: Session, lesson: Lesson, tutor: Tutor) -> void:
 	_session = session
 	session.happened.connect(_hear)
+	lesson.asked.connect(_listen.bind("examiner"))
+	tutor.asked.connect(_listen.bind("tutor"))
 	session.opening.connect(func(_s: String) -> void:
 		_queue.clear()
 		now = {}
 		ended.emit())
+
+
+## Whoever stands at one's side comes first, and what they said before no longer matters.
+func _listen(text: Dictionary, voice: String, who: String) -> void:
+	_queue = _queue.filter(func(l: Dictionary) -> bool: return l.by != who)
+	_say({ by = who, text = text, clip = "%s_%s" % [_mission(), voice] }, true)
 
 
 func _hear(fact: Dictionary) -> void:
@@ -49,7 +58,7 @@ func _hear(fact: Dictionary) -> void:
 
 
 func _mission() -> String:
-	return _session.scenario.get_file()
+	return _session.scenario.get_file().get_slice("#", 0)
 
 
 func _story(person: String) -> Array:

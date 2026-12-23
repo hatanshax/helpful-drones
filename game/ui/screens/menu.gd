@@ -13,6 +13,8 @@ const WIDE := 620.0
 var _missions: Array
 var _settings: Settings
 var _chosen := 0
+## Of a test: zero for all of it, or the number of one part.
+var _part := 0
 var _details := Look.column(12)
 var _list: VBoxContainer
 
@@ -22,9 +24,15 @@ func _init(missions: Array, settings: Settings) -> void:
 	super()
 	_settings = settings
 	_missions = missions
-	_missions.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.level < b.level or (a.level == b.level and a.name < b.name))
+	# Practice before missions, and in both the easy before the hard.
+	var order := func(m: Dictionary) -> Array: return [0 if is_practice(m) else 1, m.level, m.name]
+	_missions.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return order.call(a) < order.call(b))
 	body.position = Vector2(96, 78)
 	body.custom_minimum_size.x = WIDE
+
+
+static func is_practice(m: Dictionary) -> bool:
+	return m.site == "field"
 
 
 ## The mission the picture behind should show.
@@ -46,9 +54,10 @@ func fill() -> void:
 	_list = Look.column(4)
 	body.add_child(_list)
 	for i in _missions.size():
-		var b := MissionButton.new(_missions[i], _settings.read("best").get(_missions[i].name, -1.0))
+		var apart := i > 0 and is_practice(_missions[i - 1]) and not is_practice(_missions[i])
+		var b := MissionButton.new(_missions[i], _settings.read("best").get(_missions[i].name, -1.0), 24.0 if apart else 0.0)
 		b.focus_entered.connect(_choose.bind(i))
-		b.pressed.connect(func() -> void: started.emit(_missions[i].name, false))
+		b.pressed.connect(func() -> void: _start(false))
 		_list.add_child(b)
 	_unfold(_chosen)
 	var foot := Look.row(6)
@@ -66,8 +75,13 @@ func _choose(i: int) -> void:
 	if i == _chosen:
 		return
 	_chosen = i
+	_part = 0
 	_unfold(i)
 	looked_at.emit(chosen())
+
+
+func _start(demonstration: bool) -> void:
+	started.emit(chosen() + ("#%d" % _part if _part > 0 else ""), demonstration)
 
 
 ## Shows what a mission is about, right below its name.
@@ -94,12 +108,15 @@ func _unfold(i: int) -> void:
 	brief.add_theme_constant_override("line_spacing", 7)
 	inner.add_child(brief)
 	inner.add_child(Conditions.new(m))
+	if m.exam != null and m.exam.parts.size() > 1:
+		var names: Array = [Words.say("whole")] + m.exam.parts.map(func(p: Dictionary) -> String: return Words.pick(p.title))
+		inner.add_child(Look.choice(names, _part, func(k: int) -> void: _part = k))
 	var row := Look.row(10)
-	var start := Look.button(Words.say("start"), "play", true)
-	start.pressed.connect(func() -> void: started.emit(m.name, false))
+	var start := Look.button(Words.say("start" if m.exam == null else "begin"), "play", true)
+	start.pressed.connect(_start.bind(false))
 	row.add_child(start)
 	var watch := Look.button(Words.say("watch"), "cap")
-	watch.pressed.connect(func() -> void: started.emit(m.name, true))
+	watch.pressed.connect(_start.bind(true))
 	row.add_child(watch)
 	inner.add_child(row)
 
@@ -114,27 +131,39 @@ class MissionButton extends Button:
 		set(v):
 			open = v
 			queue_redraw()
+	const HIGH := 54.0
 	var _head: Dictionary
 	var _best: float
+	## Room left above it.
+	var _gap: float
 
-	func _init(head: Dictionary, best: float) -> void:
+	func _init(head: Dictionary, best: float, gap: float) -> void:
 		_head = head
 		_best = best
-		custom_minimum_size = Vector2(WIDE, 62)
+		_gap = gap
+		custom_minimum_size = Vector2(WIDE, HIGH + gap)
+		if gap > 0.0:
+			for state: String in ["normal", "hover", "pressed", "focus", "hover_pressed"]:
+				var box := Look.theme.get_stylebox(state, "Button").duplicate() as StyleBoxFlat
+				box.expand_margin_top = -gap
+				add_theme_stylebox_override(state, box)
 		mouse_default_cursor_shape = CURSOR_POINTING_HAND
 
 	func _draw() -> void:
 		var colour := Ui.TEXT if open or is_hovered() else Color(Ui.TEXT, 0.72)
+		var mid := _gap + HIGH * 0.5
 		if open:
-			draw_rect(Rect2(0, 12, 4, 38), Ui.ACCENT)
-		Glyph.draw(self, kind(_head), Vector2(37, 31), 34, Ui.ACCENT if open else colour)
-		Ui.write(self, Vector2(66, 40), Words.pick(_head.title), 25, colour, 0.0, Ui.bold)
+			draw_rect(Rect2(0, mid - 18, 4, 36), Ui.ACCENT)
+		Glyph.draw(self, kind(_head), Vector2(37, mid), 32, Ui.ACCENT if open else colour)
+		Ui.write(self, Vector2(66, mid + 9), Words.pick(_head.title), 24, colour, 0.0, Ui.bold)
 		if _best >= 0.0:
-			Glyph.draw(self, "star", Vector2(size.x - 74, 31), 20, Ui.AMBER)
-			Ui.write(self, Vector2(size.x - 18, 39), str(roundi(_best)), 23, Ui.TEXT, 1.0, Ui.bold)
+			Glyph.draw(self, "star", Vector2(size.x - 74, mid), 20, Ui.AMBER)
+			Ui.write(self, Vector2(size.x - 18, mid + 8), str(roundi(_best)), 22, Ui.TEXT, 1.0, Ui.bold)
 
 	static func kind(m: Dictionary) -> String:
 		if m.exam != null:
+			return m.units[0].model
+		if Menu.is_practice(m):
 			return "cap"
 		if m.blaze != null:
 			return "fire"
@@ -156,7 +185,8 @@ class Conditions extends Control:
 			x += 20.0
 			x += Ui.write(self, Vector2(x, 24), Words.pick(u.name), 18) + 34.0
 		var w: Dictionary = _head.weather
-		var rest := [["clock", Words.say("minutes", { n = roundi(_head.limit / 60.0) })], ["wind", "%d m/s" % roundi(w.wind)]]
+		var limit: float = _head.limit if _head.exam == null else _head.exam.parts.reduce(func(sum: float, p: Dictionary) -> float: return sum + p.limit, 0.0)
+		var rest := [["clock", Words.say("minutes", { n = roundi(limit / 60.0) })], ["wind", "%d m/s" % roundi(w.wind)]]
 		if w.rain > 0.0:
 			rest.append(["rain", "%d mm/h" % roundi(w.rain)])
 		for r: Array in rest:

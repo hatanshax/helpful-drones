@@ -31,7 +31,7 @@ func _init(session: Session, deck: Deck, world: World) -> void:
 	_camera.near = 0.1
 	_camera.far = 6000.0
 	_camera.fov = 46.0
-	_camera.cull_mask = Rig.EVERYTHING
+	_camera.cull_mask = Rig.EVERYTHING & ~Course.LAYER
 
 
 func _ready() -> void:

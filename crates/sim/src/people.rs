@@ -1,7 +1,7 @@
 //! Those in need, and the crews who walk in to them.
 
 use crate::env::{Smoke, Water};
-use crate::scenario::{Call, CrewSpec, PersonSpec, Posture};
+use crate::scenario::{Call, CrewSpec, PersonSpec, Posture, StaffSpec};
 use crate::sense::camera::Target;
 use crate::site::Text;
 use crate::unit::Item;
@@ -39,6 +39,13 @@ const TOXIC: f64 = 0.3;
 
 /// Below this a person no longer responds.
 pub const RESPONSIVE: f64 = 0.35;
+
+/// Somebody at work: `at` is where the feet are, or the seat.
+#[derive(Clone, Debug)]
+pub struct Staff {
+    pub spec: StaffSpec,
+    pub at: Vec3,
+}
 
 #[derive(Clone, Debug)]
 pub struct Person {

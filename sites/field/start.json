@@ -1,0 +1,78 @@
+{
+  "title": { "ja": "はじめての救助", "en": "Your first rescue" },
+  "brief": [
+    { "ja": "訓練場で行う、本番と同じ手順の救助訓練。要救助者役は2人。", "en": "A rescue exercise at the training ground, run exactly like the real thing. Two people are waiting to be found." },
+    { "ja": "空から探し、地上から近づき、安全な道を隊に示す。", "en": "Search from the air, close in on the ground, and show the crew a safe way." }
+  ],
+  "level": 1,
+  "seed": 3,
+  "weather": { "wind": 1.6, "gust": 2.6, "from": 230, "rain": 0, "celsius": 17, "visibility": 22000, "hour": 9.5, "sky": "fair" },
+  "falls": {
+    "ruin": { "lean": [0.55, 0.25], "whole": 0.35, "seed": 3, "voids": [{ "at": [1.9, -1.2], "half": [1.1, 0.6] }], "crawlway": [[-1.4, -6.0], [-1.4, -1.2], [1.9, -1.2]] }
+  },
+  "base": [-58, 22],
+  "reception": [-63.6, 30.4],
+  "limit": 900,
+  "missing": 2,
+  "corrected": true,
+  "units": [
+    { "id": "tsubame", "name": { "ja": "ツバメ", "en": "Tsubame" }, "model": "quad", "at": [-63, 16], "yaw": 180 },
+    { "id": "mogura", "name": { "ja": "モグラ", "en": "Mogura" }, "model": "crawler", "at": [-66, 23.5], "yaw": 180 }
+  ],
+  "crews": [
+    { "id": "alpha", "name": { "ja": "第1隊", "en": "Crew 1" }, "at": [-60.5, 26.5] },
+    { "id": "bravo", "name": { "ja": "第2隊", "en": "Crew 2" }, "at": [-57.5, 26.5] }
+  ],
+  "people": [
+    {
+      "id": "mika", "name": { "ja": "中野 美香", "en": "Mika Nakano" }, "age": 23, "look": "woman_a",
+      "at": [-106.6, 77.8], "yaw": 25, "posture": "lying",
+      "vitality": 0.8, "decline": 0.002, "call": "shout", "pinned": 0.3,
+      "story": [
+        { "ja": "はい、聞こえます！ 足をひねって立てません。", "en": "Yes, I can hear you! I twisted my ankle and can't stand." },
+        { "ja": "わかりました。ここを動かずに待ちます。", "en": "All right. I'll stay right here." }
+      ]
+    },
+    {
+      "id": "shota", "name": { "ja": "原田 翔太", "en": "Shota Harada" }, "age": 31, "look": "man_a",
+      "building": "ruin", "at": [2.0, -1.15], "spot": "inside", "yaw": 0, "posture": "lying",
+      "vitality": 0.8, "decline": 0.002, "call": "knock", "pinned": 1,
+      "story": [
+        { "ja": "よかった、気づいてくれた。柱の下の隙間にいます。", "en": "You heard me, good. I'm in the gap under the beam." },
+        { "ja": "けがはありません。足がはさまって抜けないだけです。", "en": "I'm not hurt. My foot is stuck, that's all." }
+      ]
+    }
+  ],
+  "sectors": [
+    { "name": { "ja": "格納庫の裏", "en": "Behind the hangar" }, "outline": [[-120, 74], [-84, 74], [-84, 90], [-120, 90]] }
+  ],
+  "says": {
+    "check": {"ja": "画面下のオレンジの枠が、次の一手です（{step}）。まずは飛行前の点検から。", "en": "The orange box at the bottom is your next step ({step}). Start with the pre-flight check."},
+    "take_off": {"ja": "異常ありません。離陸しましょう。", "en": "Everything is in order. Take off."},
+    "search": {"ja": "空から探します。カメラに映った場所だけが、地図の上で明るくなります。", "en": "We search from the air. Only ground your camera has seen lights up on the map."},
+    "switch": {"ja": "任せている間に、もう1台を動かしましょう（{next_unit}）。", "en": "While that runs by itself, put the other vehicle to work ({next_unit})."},
+    "visit": {"ja": "つぶれた家の中は、空からは見えません。地上のロボットを近づけます。", "en": "You cannot see into a collapsed house from the air. Send in the robot on the ground."},
+    "listen": {"ja": "全員に静かにしてもらいます。瓦礫をたたく小さな音を、床から聞き取るためです。", "en": "Everybody keeps quiet now, so that the robot can pick up faint knocking through the ground."},
+    "report_sound": {"ja": "音が聞こえました。方向と強さから見当をつけて、地図に残します。", "en": "Knocking. Judge the place from its direction and strength, and put it on the map."},
+    "inspect": {"ja": "何か映りました。拡大して、人かどうか確かめます。", "en": "Something showed up. Zoom in and see whether it is a person."},
+    "report": {"ja": "人です。近づく前に、まず位置を報告します。", "en": "That is a person. Report the position first, then go closer."},
+    "meet_air": {"ja": "声の届くところまで近づきます。ただし、真上には入らないこと。", "en": "Get close enough to be heard. But never hover right above anybody."},
+    "meet_ground": {"ja": "崩れた隙間を通って、声の届くところまで進みます。", "en": "Go in through the gap until they can hear you."},
+    "talk": {"ja": "話しかけて、返事を待ちます。返事があるかどうかで、急ぐ順番が決まります。", "en": "Speak to them and wait. Whether they answer decides who has to be helped first."},
+    "survey": {"ja": "隊員は、安全を確かめた地面しか歩けません。通り道を空から見ておきます。", "en": "Crews only walk on ground that has been checked. Look over their way from the air."},
+    "sent": {"ja": "場所と安全な道がわかったので、救助隊が出発しました。", "en": "They have the place and a safe way there, so the crew is off."},
+    "wait": {"ja": "あとは救助隊の仕事です。時間は早送りできます（{faster}）。", "en": "The rest is up to the crews. You can speed up time ({faster})."},
+    "over": {"ja": "お見事。2人とも無事です。本番でも手順は同じです。", "en": "Well done. Both of them are safe. The real thing goes exactly the same way."}
+  },
+  "staff": [
+    {"look": "man_b", "at": [-60.4, 19.2], "yaw": 170},
+    {"look": "rescuer_b", "at": [-51.26, 21.58], "seat": 0.47, "yaw": 180},
+    {"look": "medic", "at": [-61.2, 32.0], "yaw": 200}
+  ],
+  "props": [
+    { "kind": "tent", "at": [-51.0, 22.0], "yaw": 180 },
+    { "kind": "desk", "at": [-51.5, 22.0], "yaw": 180 },
+    { "kind": "crate", "at": [-54.2, 18.4], "yaw": 5 },
+    { "kind": "flood_light", "at": [-55.0, 25.4], "yaw": 170 }
+  ]
+}

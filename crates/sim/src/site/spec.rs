@@ -86,7 +86,7 @@ fn one() -> u32 {
 pub struct Road {
     pub points: Vec<Vec2>,
     pub width: f64,
-    /// `highway` has lane markings; `lane` and `path` do not.
+    /// `highway` has lane markings; `lane` and `path` do not; a `court` is a yard with corners.
     #[serde(default)]
     pub class: String,
 }
@@ -177,16 +177,49 @@ impl Gallery {
     }
 }
 
-/// Where water comes in, where it leaves, and the dyke that may fail.
+/// Open water, a sea or a lake, and the river that runs into it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Waters {
+    /// It covers everything south of this line that lies low enough.
+    pub shore: f64,
+    pub tide: f64,
+    #[serde(default)]
+    pub river: Option<River>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct River {
     /// Corners of the upstream strip that feeds the channel.
     pub inflow: [Vec2; 2],
     /// Downstream direction there.
     pub course: Vec2,
-    /// Everything south of this line is sea.
-    pub shore: f64,
-    pub tide: f64,
+}
+
+/// A plain solid block: a ramp, a step, a wall, a landing stage.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Slab {
+    /// Its middle, with the elevation of that.
+    pub at: Vec3,
+    pub size: Vec3,
+    #[serde(default)]
+    pub yaw: f64,
+    /// Its far end up.
+    #[serde(default)]
+    pub pitch: f64,
+    pub skin: Skin,
+}
+
+impl Slab {
+    pub fn pose(&self) -> Pose {
+        Pose::new(self.at, Quat::from_rotation_z(self.yaw.to_radians()) * Quat::from_rotation_y(-self.pitch.to_radians()))
+    }
+}
+
+/// White paint on asphalt or concrete.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Line {
+    pub points: Vec<Vec2>,
+    pub width: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -198,7 +231,7 @@ pub struct Spec {
     pub geo: Geo,
     pub grid: Grid,
     #[serde(default)]
-    pub river: Option<River>,
+    pub waters: Option<Waters>,
     #[serde(default)]
     pub roads: Vec<Road>,
     #[serde(default)]
@@ -215,6 +248,10 @@ pub struct Spec {
     pub bridges: Vec<Bridge>,
     #[serde(default)]
     pub galleries: Vec<Gallery>,
+    #[serde(default)]
+    pub slabs: Vec<Slab>,
+    #[serde(default)]
+    pub lines: Vec<Line>,
     /// By species: x, y, scale, yaw.
     #[serde(default)]
     pub trees: std::collections::BTreeMap<String, Vec<[f64; 4]>>,

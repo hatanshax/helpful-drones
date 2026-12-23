@@ -138,6 +138,11 @@ pub enum Fact {
     ValveShut {
         crew: String,
     },
+    /// One part of a test is done, with this many marks left.
+    PartDone {
+        title: Text,
+        marks: f64,
+    },
     Searched {
         sector: usize,
     },

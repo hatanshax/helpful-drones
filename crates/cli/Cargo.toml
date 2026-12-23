@@ -6,12 +6,13 @@ edition.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "hd"
+name = "drones"
 path = "src/main.rs"
 
 [dependencies]
 hd-sim.workspace = true
 hd-coach.workspace = true
+hd-link.workspace = true
 serde_json.workspace = true
 rayon.workspace = true
 

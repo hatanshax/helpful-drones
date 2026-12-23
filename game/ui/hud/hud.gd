@@ -6,6 +6,8 @@ var _markers: Markers
 var _popover: Popover
 var _map: Chart
 var _small: Chart
+var _refusal: Control
+var _drift: Control
 
 
 func _init(desk: Desk) -> void:
@@ -29,6 +31,11 @@ func _init(desk: Desk) -> void:
 	_put(Inset.new(desk), Vector2.ONE, Vector2(-424, -249), Vector2(400, 225))
 	_put(Strip.new(desk), Vector2(0.5, 1), Vector2(-520, -112), Vector2(1040, 88))
 	_put(Step.new(desk), Vector2(0.5, 1), Vector2(-450, -218), Vector2(900, 90))
+	_put(Instruction.new(desk), Vector2(0.5, 1), Vector2(-480, -268), Vector2(960, 140))
+	_refusal = _put(Refusal.new(desk), Vector2(0.5, 1), Vector2(-450, -218), Vector2(900, 34))
+	_put(Tally.new(desk), Vector2(1, 0), Vector2(-416, 18), Vector2(396, 260))
+	_drift = _put(Drift.new(desk), Vector2(0, 1), Vector2(24, -312), Vector2(358, 288))
+	_put(Sticks.new(desk), Vector2.ONE, Vector2(-424, -377), Vector2(400, 112))
 	_put(Subtitle.new(desk), Vector2(0.5, 1), Vector2(-700, -360), Vector2(1400, 130))
 	add_child(_map)
 	_fill(_popover)
@@ -40,12 +47,24 @@ func _init(desk: Desk) -> void:
 		desk.session.pictured.connect(chart.picture)
 	cases.picked.connect(_about_person)
 	desk.pilot.pointed.connect(_point)
-	desk.deck.view_changed.connect(func() -> void:
-		_popover.hide()
-		_map.visible = desk.deck.map_open
-		_small.visible = not desk.deck.map_open)
+	desk.deck.view_changed.connect(_sort)
+	desk.session.opened.connect(func(_s: Dictionary) -> void: _sort())
 	desk.deck.unit_changed.connect(func(_i: int) -> void: _popover.hide())
 	resized.connect(_arrange)
+
+
+## What is of no use now makes room for what is.
+func _sort() -> void:
+	if not _desk.session.is_running():
+		return
+	var scenario: Dictionary = _desk.session.scenery.scenario
+	var flown: bool = Lesson.is_flown(scenario) and _desk.settings.read("hints")
+	_popover.hide()
+	_map.visible = _desk.deck.map_open
+	_drift.visible = flown and not _desk.deck.map_open
+	_small.visible = not flown and not _desk.deck.map_open
+	_refusal.offset_top = -318.0 if scenario.exam != null else -218.0
+	_refusal.offset_bottom = _refusal.offset_top + 34.0
 
 
 func _fill(part: Control) -> void:
@@ -54,7 +73,7 @@ func _fill(part: Control) -> void:
 
 
 ## Hangs a part on a corner or edge of the screen, `anchor` running from 0 to 1.
-func _put(part: Control, anchor: Vector2, from: Vector2, wide: Vector2) -> void:
+func _put(part: Control, anchor: Vector2, from: Vector2, wide: Vector2) -> Control:
 	part.anchor_left = anchor.x
 	part.anchor_right = anchor.x
 	part.anchor_top = anchor.y
@@ -64,6 +83,7 @@ func _put(part: Control, anchor: Vector2, from: Vector2, wide: Vector2) -> void:
 	part.offset_right = from.x + wide.x
 	part.offset_bottom = from.y + wide.y
 	add_child(part)
+	return part
 
 
 func _arrange() -> void:

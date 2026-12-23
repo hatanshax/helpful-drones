@@ -32,21 +32,9 @@ func fill() -> void:
 	body.add_child(grid)
 	for c: Array in CHOICES:
 		grid.add_child(Look.label(Words.say(c[0]), 20, Ui.DIM))
-		var row := Look.row(6)
-		var group := ButtonGroup.new()
-		for option: Array in c[2]:
-			var b := Look.button(Words.say(option[0]))
-			b.toggle_mode = true
-			b.button_group = group
-			b.add_theme_font_size_override("font_size", 19)
-			b.add_theme_stylebox_override("pressed", Look.box(Color(Ui.ACCENT, 0.9)))
-			b.add_theme_stylebox_override("hover_pressed", Look.box(Ui.ACCENT))
-			b.add_theme_color_override("font_pressed_color", Ui.INK)
-			b.add_theme_color_override("font_hover_pressed_color", Ui.INK)
-			b.set_pressed_no_signal(_value(c[1]) == option[1])
-			b.pressed.connect(_choose.bind(c[1], option[1]))
-			row.add_child(b)
-		grid.add_child(row)
+		var values: Array = c[2].map(func(o: Array) -> Variant: return o[1])
+		var names: Array = c[2].map(func(o: Array) -> String: return Words.say(o[0]))
+		grid.add_child(Look.choice(names, values.find(_value(c[1])), func(i: int) -> void: _choose(c[1], values[i])))
 	for l: Array in LEVELS:
 		grid.add_child(Look.label(Words.say(l[0]), 20, Ui.DIM))
 		var s := HSlider.new()

@@ -9,8 +9,12 @@ var rig := Rig.new(deck, session, world)
 var director := Director.new(session, deck, world)
 var pilot := Pilot.new(session, deck, settings)
 var roster := Roster.new(session)
-var adviser := Adviser.new(session, deck)
-var radio := Radio.new(session)
+var lesson := Lesson.new(session)
+var track := Track.new(session, lesson)
+var adviser := Adviser.new(session, deck, lesson)
+var tutor := Tutor.new(session, adviser, deck)
+var radio := Radio.new(session, lesson, tutor)
+var course := Course.new(lesson, settings)
 var sound := Sound.new(session, deck, radio, settings, world)
 
 
@@ -25,6 +29,7 @@ func _ready() -> void:
 	session.drawn.connect(_draw)
 	session.pictured.connect(world.picture)
 	session.failed.connect(func(why: String) -> void: push_error(why))
+	_listen()
 	pilot.asked_step.connect(adviser.take)
 	pilot.orbited.connect(rig.orbit)
 	pilot.recentred.connect(rig.recentre)
@@ -32,7 +37,7 @@ func _ready() -> void:
 	var hud := Hud.new(desk)
 	var stage := Stage.new(desk, hud, director)
 	stage.turned.connect(sound.turn)
-	for part: Node in [world, rig, director, session, pilot, adviser, radio, sound, hud, stage]:
+	for part: Node in [world, course, rig, director, session, pilot, adviser, radio, sound, hud, stage]:
 		add_child(part)
 	if OS.is_debug_build() and Shoot.wanted():
 		add_child(Shoot.new(desk, hud, stage))
@@ -47,6 +52,9 @@ func _desk() -> Desk:
 	d.deck = deck
 	d.roster = roster
 	d.adviser = adviser
+	d.lesson = lesson
+	d.track = track
+	d.tutor = tutor
 	d.radio = radio
 	d.settings = settings
 	d.pilot = pilot
@@ -70,7 +78,9 @@ func _apply() -> void:
 
 func _open(scenery: Dictionary) -> void:
 	world.build(scenery)
-	deck.reset(scenery.units)
+	deck.reset(scenery.units, Lesson.is_flown(scenery.scenario))
+	var stand := Enu.point(scenery.scenario.base)
+	rig.stand = stand + Vector3.UP * world.ground.height(stand)
 	rig.adopt(world.sky.environment, settings.read("graphics"))
 	sound.open(scenery)
 
@@ -81,6 +91,15 @@ func _draw(frame: Dictionary, span: float) -> void:
 	rig.draw(delta)
 	director.draw(delta)
 	world.draw(frame, span, rig.cameras())
+	course.draw(frame, deck.units)
+
+
+## With `-- --listen [HOST:]PORT`, programs may join the mission that is on.
+func _listen() -> void:
+	var args := OS.get_cmdline_user_args()
+	var i := args.find("--listen")
+	if i >= 0 and i + 1 < args.size():
+		print("programs may call at ", session.listen(args[i + 1]))
 
 
 ## Beside the program, or in the source tree when run from there.

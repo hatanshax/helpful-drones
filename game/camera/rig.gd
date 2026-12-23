@@ -1,10 +1,14 @@
 class_name Rig extends Node3D
-## The cameras: one behind the vehicle or on its gimbal for the whole picture, one on the gimbal for the inset.
+## The cameras: one behind the vehicle, on its gimbal or in the pilot's eyes for the whole picture, one on the gimbal for the
+## inset.
 
 ## Cull mask bits: everything, and the marker by which surfaces know a camera that sees heat.
 const EVERYTHING := 0x7FFFF
 const HEAT := 1 << 19
 ## Behind, above and how far ahead to look, in metres.
+## Eyes above the ground, m, and how much a pilot who stands there takes in, degrees.
+const EYES := 1.62
+const GAZE := 47.0
 const BOOMS := { hexa = [6.4, 2.1, 2.0], quad = [5.2, 1.7, 2.0], crawler = [2.3, 0.95, 0.9], boat = [6.0, 2.3, 3.0] }
 
 var main := Camera3D.new()
@@ -12,6 +16,8 @@ var inset := Camera3D.new()
 var picture := SubViewport.new()
 ## Taken over by the title screen and by tools.
 var free := false
+## Where the pilot stands.
+var stand := Vector3.ZERO
 
 var _deck: Deck
 var _session: Session
@@ -28,6 +34,7 @@ var _length := 1.0
 ## Seconds since the player last turned the camera.
 var _left_alone := 0.0
 var _snap := true
+var _seen := Deck.View.CHASE
 
 
 func _init(deck: Deck, session: Session, world: World) -> void:
@@ -95,7 +102,7 @@ func is_through() -> bool:
 
 ## The vehicle whose camera fills the inset: one's own or, when looking through that, the next one's. -1 for none.
 func other() -> int:
-	if _deck.view == Deck.View.CHASE:
+	if _deck.view != Deck.View.EYE:
 		return _deck.unit
 	return (_deck.unit + 1) % _deck.units.size() if _deck.units.size() > 1 else -1
 
@@ -117,6 +124,10 @@ func draw(delta: float) -> void:
 	if m.is_empty():
 		return
 	var through := _deck.view == Deck.View.EYE
+	if _deck.view != _seen:
+		_seen = _deck.view
+		_snap = true
+		recentre()
 	var index := -1 if free else other()
 	picture.render_target_update_mode = SubViewport.UPDATE_ALWAYS if index >= 0 else SubViewport.UPDATE_DISABLED
 	if index >= 0:
@@ -130,7 +141,10 @@ func draw(delta: float) -> void:
 		main.environment = null
 		main.attributes = null
 		main.cull_mask = EVERYTHING
-		_follow(m, delta)
+		if _deck.view == Deck.View.STAND:
+			_watch(m, delta)
+		else:
+			_follow(m, delta)
 
 
 func _look_through(camera: Camera3D, index: int, environment: Environment) -> void:
@@ -140,6 +154,24 @@ func _look_through(camera: Camera3D, index: int, environment: Environment) -> vo
 	camera.environment = _heat if m.thermal else environment
 	camera.attributes = _steady if m.thermal else null
 	camera.cull_mask = (EVERYTHING & ~(1 << (Vehicle.OWN + index))) | (HEAT if m.thermal else 0)
+	if camera == inset:
+		camera.cull_mask &= ~Course.LAYER
+
+
+## With the eyes of a pilot on the ground. Near by they keep the ground in view, too, or there would be nothing to judge
+## distances by.
+func _watch(m: Dictionary, delta: float) -> void:
+	var at: Vector3 = m.pose.origin
+	if _snap:
+		_at = at
+		_snap = false
+	_at = _at.lerp(at, 1.0 - exp(-delta * 7.0))
+	var from := stand + Vector3.UP * EYES
+	var far := from.distance_to(_at)
+	var below := Vector3(_at.x, stand.y, _at.z)
+	main.fov = clampf(GAZE * _length, 9.0, 80.0)
+	main.look_at_from_position(from, _at.lerp(below, 0.34 * smoothstep(45.0, 12.0, far)))
+	_yaw = 0.0
 
 
 func _follow(m: Dictionary, delta: float) -> void:

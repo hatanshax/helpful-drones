@@ -43,9 +43,8 @@ func _draw_pins(b: Dictionary, u: Dictionary) -> void:
 			_pin(u, p.at, "person", Ui.TAGS.get(p.tag, Ui.TEXT))
 	if b.visitor:
 		_pin(u, b.visitor, "helicopter", Ui.DANGER)
-	var next := desk.adviser.now
-	if desk.settings.read("hints") and next and next.at != null:
-		var at := Enu.back(next.at)
+	if desk.settings.read("hints") and desk.adviser.aim != null:
+		var at := Enu.back(desk.adviser.aim)
 		if Enu.distance(u.at, at) > 2.0:
 			var x := clampf(_x(_now + wrapf(Enu.bearing(u.at, at) - _now, -180.0, 180.0)), 12.0, size.x - 12.0)
 			var y := PINS + 21.0

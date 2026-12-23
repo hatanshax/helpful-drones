@@ -100,6 +100,11 @@
     },
     { "kind": "helicopter", "at": 860, "warning": 60, "seconds": 120, "line": [[-310, 300, 150], [-300, -300, 160]], "lift": ["fumi"] }
   ],
+  "staff": [
+    {"look": "rescuer_b", "at": [91.74, 21.08], "seat": 0.47, "yaw": 180},
+    {"look": "rescuer_a", "at": [89.9, 22.9], "yaw": -30, "talks": true},
+    {"look": "medic", "at": [90.0, 26.9], "yaw": 205}
+  ],
   "props": [
     { "kind": "sedan", "at": [113.6, 73.2], "yaw": 70 },
     { "kind": "boulder", "at": [111.0, 77.5], "yaw": 20 },

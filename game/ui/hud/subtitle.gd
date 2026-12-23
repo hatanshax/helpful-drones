@@ -10,9 +10,10 @@ var _text := PackedStringArray()
 func _init(desk_: Desk) -> void:
 	super(desk_)
 	desk.radio.began.connect(func(line: Dictionary) -> void:
-		if "text" in line:
+		# The examiner's words stand beneath anyway.
+		if "text" in line and line.by != "examiner":
 			_line = line
-			_text = Ui.wrap(Words.pick(line.text), 25, WIDE))
+			_text = Ui.wrap(Bindings.fill(Words.pick(line.text), desk.deck.pad), 25, WIDE))
 	desk.radio.ended.connect(func() -> void: _line = {})
 
 
@@ -20,8 +21,8 @@ func _draw() -> void:
 	if _line.is_empty():
 		return
 	var person := desk.roster.person(_line.get("person"))
-	var name := Words.who(person) if person else Words.say("post")
-	var colour: Color = Ui.TAGS.get(person.tag, Ui.AMBER) if person else Ui.OWN
+	var name := Words.who(person) if person else Words.say("tutor" if _line.by == "tutor" else "post")
+	var colour: Color = Ui.TAGS.get(person.tag, Ui.AMBER) if person else (Ui.ACCENT if _line.by == "tutor" else Ui.OWN)
 	var w := 0.0
 	for t in _text:
 		w = maxf(w, Ui.wide(t, 25))

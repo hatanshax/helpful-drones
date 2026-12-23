@@ -133,10 +133,13 @@ func build(weather: Dictionary) -> void:
 
 
 ## Water mirrors the sky by itself, so that it can also mirror the town.
-func light_water(water: ShaderMaterial) -> void:
-	water.set_shader_parameter("sky", _material.get_shader_parameter("light"))
-	water.set_shader_parameter("sky_turn", _material.get_shader_parameter("turn"))
-	water.set_shader_parameter("sky_tint", _material.get_shader_parameter("tint"))
-	water.set_shader_parameter("daylight", day.linear_to_srgb())
-	water.set_shader_parameter("sun_way", sun.basis.z)
-	water.set_shader_parameter("sun_light", (sun.light_color.srgb_to_linear() * sun.light_energy * (1.0 if sun.shadow_blur < 2.0 else 0.0)).linear_to_srgb())
+func over_water() -> Dictionary:
+	return {
+		sky = _material.get_shader_parameter("light"),
+		sky_turn = _material.get_shader_parameter("turn"),
+		sky_tint = _material.get_shader_parameter("tint"),
+		daylight = day.linear_to_srgb(),
+		sun_way = sun.basis.z,
+		sun_light = (sun.light_color.srgb_to_linear() * sun.light_energy * (1.0 if sun.shadow_blur < 2.0 else 0.0)).linear_to_srgb(),
+		haze = Vector4(haze.r, haze.g, haze.b, clarity),
+	}

@@ -7,6 +7,8 @@ publish.workspace = true
 
 [dependencies]
 hd-sim.workspace = true
+hd-coach.workspace = true
+rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

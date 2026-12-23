@@ -1,7 +1,8 @@
 class_name Mixer
-## Four ways to the ear: the world outside, the radio, the signals of the station itself, and music.
+## The ways to the ear: the world outside, voices from close by or over the radio, the signals of the station itself, and music.
 
 const WORLD := &"World"
+const VOICES := &"Voices"
 const RADIO := &"Radio"
 const SIGNALS := &"Signals"
 const MUSIC := &"Music"
@@ -10,14 +11,14 @@ const MUSIC := &"Music"
 static func install() -> void:
 	if AudioServer.get_bus_index(WORLD) >= 0:
 		return
-	# Later buses are mixed first; the world can listen to the radio only if it comes before it.
-	for name: StringName in [WORLD, RADIO, SIGNALS, MUSIC]:
+	# Later buses are mixed first; the world can listen to the voices only if it comes before them.
+	for name: StringName in [WORLD, VOICES, RADIO, SIGNALS, MUSIC]:
 		AudioServer.add_bus()
 		AudioServer.set_bus_name(AudioServer.bus_count - 1, name)
-		AudioServer.set_bus_send(AudioServer.bus_count - 1, &"Master")
+		AudioServer.set_bus_send(AudioServer.bus_count - 1, VOICES if name == RADIO else &"Master")
 	# The world steps back while somebody speaks.
 	var duck := AudioEffectCompressor.new()
-	duck.sidechain = RADIO
+	duck.sidechain = VOICES
 	duck.threshold = -34.0
 	duck.ratio = 2.2
 	duck.attack_us = 40000.0
@@ -45,7 +46,7 @@ static func install() -> void:
 
 ## Each 0 to 1, as on a slider: half way sounds about half as loud.
 static func set_levels(volume: float, voices: float, music: float) -> void:
-	for l: Array in [[&"Master", volume], [RADIO, voices], [MUSIC, music]]:
+	for l: Array in [[&"Master", volume], [VOICES, voices], [MUSIC, music]]:
 		AudioServer.set_bus_volume_db(AudioServer.get_bus_index(l[0]), linear_to_db(maxf(l[1] ** 1.7, 0.00001)))
 
 

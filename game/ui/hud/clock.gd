@@ -8,8 +8,11 @@ func _draw() -> void:
 	var b := board()
 	if b.is_empty():
 		return
-	var left := maxf(b.limit - b.time, 0.0)
-	var share: float = left / b.limit
+	# In a test every part has its own time.
+	var test := desk.lesson.now
+	var limit: float = test.limit if test else b.limit
+	var left: float = test.left if test else maxf(limit - b.time, 0.0)
+	var share := left / maxf(limit, 1.0)
 	var colour := Ui.level(share, 0.25, 0.1) if share < 0.25 else Ui.TEXT
 	var w := Ui.cast(self, Vector2(0, 38), Ui.clock(left), 40, colour, 0.0, Ui.bold)
 	if desk.session.speed == 0.0:

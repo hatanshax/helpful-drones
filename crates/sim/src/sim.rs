@@ -10,7 +10,7 @@ use crate::env::{Air, Fires, Plume, Smoke, Water, stream};
 use crate::exam::Trial;
 use crate::log::{Fact, Log, Mark};
 use crate::ops;
-use crate::people::{Crew, Person};
+use crate::people::{Crew, Person, Staff};
 use crate::scenario::{Blaze, Flood, Leak, PersonSpec, Posture, Scenario, Spot};
 use crate::site::spec::Prop;
 use crate::site::{Fault, Site, Skin, Standing, collapse, props};
@@ -118,6 +118,7 @@ pub struct Sim {
     pub fires: Fires,
     pub units: Vec<Unit>,
     pub people: Vec<Person>,
+    pub staff: Vec<Staff>,
     pub crews: Vec<Crew>,
     pub twin: Twin,
     pub reports: Vec<Report>,
@@ -171,9 +172,38 @@ pub fn write_state(path: &Path, state: &[f32]) -> Result<(), Fault> {
 }
 
 impl Scenario {
+    /// The names of all scenarios below a folder of site bundles, in order.
+    pub fn all(sites: &Path) -> Result<Vec<String>, Fault> {
+        let mut names = Vec::new();
+        for site in std::fs::read_dir(sites).map_err(|e| format!("{}: {e}", sites.display()))? {
+            let site = site?.path();
+            if !site.join("site.json").exists() {
+                continue;
+            }
+            for file in std::fs::read_dir(&site)? {
+                let file = file?.path();
+                if file.extension().is_some_and(|e| e == "json")
+                    && let (Some(folder), Some(name)) = (site.file_name(), file.file_stem())
+                    && name != "site"
+                {
+                    names.push(format!("{}/{}", folder.to_string_lossy(), name.to_string_lossy()));
+                }
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+
     pub fn read(sites: &Path, name: &str) -> Result<Self, Fault> {
-        let (folder, file) = name.split_once('/').ok_or_else(|| format!("{name}: expected site/scenario"))?;
+        // Of a test one part may be practised on its own: `site/scenario#2`.
+        let (path, part) = name.split_once('#').map_or((name, None), |(path, part)| (path, Some(part)));
+        let (folder, file) = path.split_once('/').filter(|(a, b)| !a.contains("..") && !b.contains(['/', '\\'])).ok_or_else(|| format!("{name}: expected site/scenario"))?;
         let mut s: Self = crate::site::read_json(&sites.join(folder).join(format!("{file}.json")))?;
+        if let Some(part) = part {
+            let exam = s.exam.as_mut().ok_or_else(|| format!("{name}: not a test"))?;
+            let k = part.parse::<usize>().ok().filter(|k| (1..=exam.parts.len()).contains(k)).ok_or_else(|| format!("{name}: no such part"))?;
+            exam.parts = vec![exam.parts.swap_remove(k - 1)];
+        }
         s.id = file.into();
         if s.site.is_empty() {
             s.site = folder.into();
@@ -190,7 +220,12 @@ impl Sim {
 
     /// Where a line of sight ends: on something solid, or before that on water (true).
     pub fn meets(&self, from: Vec3, way: Vec3, far: f64) -> Option<(Vec3, bool)> {
-        let hit = self.world.ray(from, way, far, layer::SOLID, None).map(|h| h.distance);
+        self.meets_from(from, way, far, None)
+    }
+
+    /// The same from a vehicle, which does not see itself.
+    pub fn meets_from(&self, from: Vec3, way: Vec3, far: f64, me: Option<BodyId>) -> Option<(Vec3, bool)> {
+        let hit = self.world.ray(from, way, far, layer::SOLID, me).map(|h| h.distance);
         let far = hit.unwrap_or(far);
         let below = |d: f64| {
             let p = from + way * d;
@@ -222,7 +257,7 @@ impl Sim {
         world.prepare();
 
         let air = Air::new(scenario.weather.clone(), scenario.seed);
-        let water = site.spec.river.as_ref().map(|_| flood(&site, scenario.flood.as_ref(), &scenario, &root));
+        let water = site.spec.waters.as_ref().map(|_| flood(&site, scenario.flood.as_ref(), &scenario, &root));
         let (smoke, fires) = match &scenario.blaze {
             Some(b) => {
                 let (s, f) = blaze(&site, b, scenario.weather.celsius, Some(&Prepared::smoke(&root, &scenario.id)))?;
@@ -243,6 +278,9 @@ impl Sim {
             unit.battery_mut().charge = u.charge;
             unit.nozzle = u.hose.map(|from| Nozzle::laid(ground(from), at));
             unit.trim(&mut world);
+            if let (Craft::Air(c), Some(pace)) = (&mut unit.craft, scenario.exam.as_ref().filter(|e| e.unit == u.id).and_then(|e| e.pace)) {
+                c.pilot.restrain(pace);
+            }
             units.push(unit);
         }
         let mut people = scenario.people.iter().map(|p| place(p, &site, &world, water.as_ref())).collect::<Result<Vec<_>, _>>()?;
@@ -255,7 +293,13 @@ impl Sim {
             site.spec.fences.iter().flat_map(|f| f.points.windows(2).map(|w| [w[0], w[1]])),
         );
         for p in &mut people {
-            p.solid = shape(p).map(|f| world.fix(f));
+            p.solid = shape(p.posture, p.at, p.yaw).map(|f| world.fix(f));
+        }
+        let staff: Vec<_> =
+            scenario.staff.iter().map(|s| Staff { spec: s.clone(), at: s.at.extend(footing(s.at, s.spot, &site, &world, water.as_ref()) + s.seat.unwrap_or(0.0)) }).collect();
+        for s in &staff {
+            let posture = if s.spec.seat.is_some() { Posture::Sitting } else { Posture::Standing };
+            shape(posture, s.at, s.spec.yaw.to_radians()).map(|f| world.fix(f));
         }
         world.prepare();
         twin.reveal(scenario.base, 40.0, 0.0);
@@ -285,6 +329,7 @@ impl Sim {
             fires,
             units,
             people,
+            staff,
             crews,
             twin,
             reports: Vec::new(),
@@ -482,28 +527,32 @@ fn place(p: &PersonSpec, site: &Site, world: &World, water: Option<&Water>) -> R
             return Ok(Person::new(p.clone(), at.extend(b.frame.p.z + floor), yaw));
         }
     }
+    Ok(Person::new(p.clone(), at.extend(footing(at, p.spot, site, world, water)), yaw))
+}
+
+/// How high somebody is there.
+fn footing(at: Vec2, spot: Spot, site: &Site, world: &World, water: Option<&Water>) -> f64 {
     let ground = site.now.height(at.x, at.y);
-    let z = match p.spot {
+    match spot {
         Spot::Top => world.ray(at.extend(ground + 40.0), -Vec3::Z, 60.0, layer::SOLID, None).map_or(ground, |h| h.point.z),
         Spot::Water => water.and_then(|w| w.at(at)).map_or(ground, |h| h.level),
         _ => ground,
-    };
-    Ok(Person::new(p.clone(), at.extend(z), yaw))
+    }
 }
 
 /// A body as something vehicles must not run into. Swimmers give way.
-fn shape(p: &Person) -> Option<Fixed> {
-    let turn = Quat::from_rotation_z(p.yaw);
-    let (half, at) = match p.posture {
+fn shape(posture: Posture, at: Vec3, yaw: f64) -> Option<Fixed> {
+    let turn = Quat::from_rotation_z(yaw);
+    let (half, middle) = match posture {
         Posture::Standing | Posture::Waving | Posture::Clinging => (Vec3::new(0.16, 0.23, 0.82), Vec3::Z * 0.84),
         Posture::Sitting | Posture::Crouching => (Vec3::new(0.30, 0.24, 0.42), Vec3::Z * 0.44),
         Posture::Lying => (Vec3::new(0.82, 0.22, 0.13), Vec3::Z * 0.15),
         Posture::Floating | Posture::Walking => return None,
     };
-    Some(Fixed { hull: Arc::new(Hull::cuboid(half)), pose: Pose::new(p.at + at, turn), material: Surface::Skin.material(), layer: layer::PERSON, tag: 0 })
+    Some(Fixed { hull: Arc::new(Hull::cuboid(half)), pose: Pose::new(at + middle, turn), material: Surface::Skin.material(), layer: layer::PERSON, tag: 0 })
 }
 
-/// River and flood plain on a two-metre grid, brought to the state in which the mission begins.
+/// River, flood plain and open water on a two-metre grid, brought to the state in which the mission begins.
 pub fn flood(site: &Site, event: Option<&Flood>, scenario: &Scenario, root: &Path) -> Water {
     let (g, now) = (&site.spec.grid, &site.now);
     let cell = 2.0;
@@ -537,16 +586,18 @@ pub fn flood(site: &Site, event: Option<&Flood>, scenario: &Scenario, root: &Pat
             }
         })
         .collect();
-    let river = site.spec.river.as_ref().expect("checked by the caller");
-    let (lo, hi) = (river.inflow[0].min(river.inflow[1]), river.inflow[0].max(river.inflow[1]));
-    let inlet: Vec<usize> = (0..nx * ny).filter(|i| at(*i).cmpge(lo).all() && at(*i).cmple(hi).all()).collect();
-    // Rivers run faster as they rise: speed grows with discharge to the power 0.34 (Leopold & Maddock 1953).
-    let rate = event.map_or(18.0, |e| e.discharge);
-    w.inflows = vec![Inflow { cells: inlet, rate, flow: river.course.normalize() * 0.5 * rate.powf(0.34) }];
-    w.sea = (0..nx * ny).filter(|i| at(*i).y < river.shore).collect();
-    w.tide = river.tide + event.map_or(0.0, |e| e.tide);
+    let waters = site.spec.waters.as_ref().expect("checked by the caller");
+    if let Some(river) = &waters.river {
+        let (lo, hi) = (river.inflow[0].min(river.inflow[1]), river.inflow[0].max(river.inflow[1]));
+        let inlet: Vec<usize> = (0..nx * ny).filter(|i| at(*i).cmpge(lo).all() && at(*i).cmple(hi).all()).collect();
+        // Rivers run faster as they rise: speed grows with discharge to the power 0.34 (Leopold & Maddock 1953).
+        let rate = event.map_or(18.0, |e| e.discharge);
+        w.inflows = vec![Inflow { cells: inlet, rate, flow: river.course.normalize() * 0.5 * rate.powf(0.34) }];
+    }
+    w.sea = (0..nx * ny).filter(|i| at(*i).y < waters.shore).collect();
+    w.tide = waters.tide + event.map_or(0.0, |e| e.tide);
     w.rain = scenario.weather.rain;
-    w.fill(w.tide, (0..nx * ny).filter(|i| at(*i).y < river.shore + 40.0).collect::<Vec<_>>().into_iter());
+    w.fill(w.tide, (0..nx * ny).filter(|i| at(*i).y < waters.shore + 40.0).collect::<Vec<_>>().into_iter());
     if let Some(b) = event.and_then(|e| e.breach.as_ref()) {
         let (lo, hi) = (b.from.min(b.to), b.from.max(b.to));
         let cells = (0..nx * ny).filter(|i| at(*i).cmpge(lo).all() && at(*i).cmple(hi).all()).map(|i| (i, w.bed[i])).filter(|c| c.1 as f64 > b.sill).collect();

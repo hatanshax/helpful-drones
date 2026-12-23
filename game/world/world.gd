@@ -4,6 +4,7 @@ class_name World extends Node3D
 var sky: Sky3D
 var ground: Ground
 var far: Far
+var open_water: OpenWater
 var water: Water
 var masonry: Masonry
 var wires: Wires
@@ -39,10 +40,14 @@ func build(scenery: Dictionary) -> void:
 	RenderingServer.global_shader_parameter_set("wetness", clampf(weather.rain * 0.12 + (0.25 if weather.sky == "misty" else 0.0), 0.0, 1.0))
 	sky.build(weather)
 	ground.build(scenery)
-	water.build(scenery, ground.heights, sky)
-	far.build(scenery.site, sky)
-	if scenery.site.river != null:
-		far.set_levels(scenery.site.river.tide if scenery.scenario.flood == null else scenery.scenario.flood.tide, 2.4 if scenery.scenario.flood == null else 5.4, Water.muddiness(scenery))
+	open_water = OpenWater.new(scenery, sky)
+	water.build(scenery, ground.heights, open_water)
+	far.build(scenery.site, open_water)
+	var waters: Variant = scenery.site.waters
+	if waters != null:
+		var flood: Variant = scenery.scenario.flood
+		var sea: float = waters.tide if flood == null else flood.tide
+		far.set_levels(sea, sea if waters.river == null else 2.4 if flood == null else 5.4)
 	wires.build(scenery.wires)
 	var dark := 1.0 - clampf(sky.day.get_luminance() * 1.6, 0.0, 1.0)
 	masonry.light(0.0 if scenery.scenario.ground != null else 0.03 + 0.35 * dark, sky.day)
@@ -60,7 +65,7 @@ func build(scenery: Dictionary) -> void:
 
 func draw(frame: Dictionary, span: float, cameras: Array[Camera3D]) -> void:
 	RenderingServer.global_shader_parameter_set("wind", frame.wind)
-	water.draw(frame.time)
+	open_water.draw(frame.time)
 	fleet.draw(frame.units, span)
 	visitor.draw(frame.visitor, frame.hook, frame.wind, span)
 	woods.focus(cameras)

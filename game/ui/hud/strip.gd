@@ -58,7 +58,7 @@ func _draw_mine(area: Rect2, u: Dictionary) -> void:
 	var y := at.y + 30.0
 	x += _value(Vector2(x, y), "%.1f" % u.speed, "m/s", 92)
 	if "mode" in u:
-		x += _value(Vector2(x, y), "%d" % roundi(u.height), "m", 82, "height")
+		x += _value(Vector2(x, y), ("%.1f" if u.height < 9.95 else "%.0f") % u.height, "m", 82, "height")
 		x += _wind(Vector2(x, y), u)
 	else:
 		var lean := rad_to_deg(maxf(absf(u.pitch), absf(u.roll)))
@@ -150,14 +150,18 @@ static func _power(u: Dictionary) -> Color:
 	return Ui.AMBER if u.charge < 0.3 or u.left < u.back * 1.8 + 60.0 else Ui.GOOD
 
 
-static func _state(u: Dictionary) -> Array:
+func _state(u: Dictionary) -> Array:
 	if u.harm != null:
 		return [Words.say("mode_harmed"), Ui.DANGER]
 	if u.control < 0.05:
 		return [Words.say("mode_lost"), Ui.DANGER]
 	if u.service != null:
 		return ["%s %s" % [Words.say("mode_service"), Ui.clock(u.service)], Ui.AMBER]
+	if u.remote:
+		return [Words.say("mode_remote"), Ui.OWN]
 	var doing: String = u.mode if "mode" in u else u.course
+	if doing == "hold" and desk.lesson.is_on():
+		doing = "manual"
 	if doing == "manual" and u.speed < 0.05 or ("mode" in u and not u.flying and doing in ["off", "hold", "land"]):
 		return [Words.say("mode_ready"), Ui.DIM]
 	return [Words.say("mode_" + doing), Ui.AMBER if u.duty != null or doing == "attitude" else Ui.DIM]

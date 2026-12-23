@@ -1,30 +1,20 @@
 //! Runs a simulation on its own thread, in step with the clock, so that whatever shows it never waits for it.
 
 use crate::Frame;
+use crate::operators::Operator;
+use crate::station::{Autopilot, Station};
 use hd_sim::log::Entry;
 use hd_sim::order::Order;
 use hd_sim::site::Fault;
 use hd_sim::view::Board;
 use hd_sim::{DT, Refusal, Sim};
 use std::collections::VecDeque;
+use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-
-/// Whoever is at the controls besides the player: the coach, a script, a program on the network.
-pub trait Operator: Send {
-    /// What to do now, judging by the board alone. Asked ten times per simulated second.
-    fn act(&mut self, board: &Board) -> Vec<Order>;
-    /// The answer to an order given.
-    fn told(&mut self, _order: &Order, _answer: &Result<(), Refusal>, _time: f64) {}
-}
-
-/// How a program outside takes part in every physics sub-step.
-pub trait Autopilot: Send {
-    fn exchange(&mut self, world: &mut hd_sim::physics::World, units: &mut [hd_sim::Unit], time: f64, h: f64);
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum State {
@@ -33,13 +23,10 @@ pub enum State {
     Failed(String),
 }
 
-type Job = Box<dyn FnOnce(&mut Sim) + Send>;
+type Job = Box<dyn FnOnce(&mut Station) + Send>;
 
 enum Message {
     Job(Job),
-    Seat(Box<dyn Operator>),
-    Stand,
-    Pilot(Option<Box<dyn Autopilot>>),
     Skip(f64, Sender<()>),
 }
 
@@ -63,37 +50,35 @@ const DELAY: f64 = 0.03;
 /// Time that may be made up after a hiccup, s. Anything beyond is dropped.
 const ARREARS: f64 = 0.2;
 
-pub struct Host {
+/// A connection to a running simulation. Anybody may hold one; it goes dead when the host is gone.
+#[derive(Clone)]
+pub struct Line {
     tell: Sender<Message>,
     shared: Arc<Shared>,
+}
+
+/// Owns the thread, and hands out the instants to draw.
+pub struct Host {
+    line: Line,
     thread: Option<JoinHandle<()>>,
     shown: f64,
+}
+
+impl Deref for Host {
+    type Target = Line;
+    fn deref(&self) -> &Line {
+        &self.line
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|broken| broken.into_inner())
 }
 
-impl Host {
-    /// Loads and starts in the background; see [`Host::state`].
-    pub fn start(open: impl FnOnce() -> Result<Sim, Fault> + Send + 'static) -> Self {
-        let (tell, hear) = channel();
-        let shared = Arc::new(Shared {
-            state: Mutex::new(State::Loading),
-            frames: Mutex::default(),
-            board: Mutex::default(),
-            facts: Mutex::default(),
-            refused: Mutex::default(),
-            speed: AtomicU64::new(1.0_f64.to_bits()),
-            pace: AtomicU64::new(1.0_f64.to_bits()),
-            stop: AtomicBool::new(false),
-        });
-        let mine = shared.clone();
-        let thread = std::thread::Builder::new().name("simulation".into()).spawn(move || match open() {
-            Ok(sim) => run(sim, &mine, &hear),
-            Err(why) => *lock(&mine.state) = State::Failed(why.to_string()),
-        });
-        Self { tell, shared, thread: thread.ok(), shown: 0.0 }
+impl Line {
+    /// Whether both lead to the same simulation.
+    pub fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.shared, &other.shared)
     }
 
     pub fn state(&self) -> State {
@@ -113,34 +98,36 @@ impl Host {
     }
 
     /// Runs something on the simulation thread, between two steps.
-    pub fn with<R: Send + 'static>(&self, what: impl FnOnce(&mut Sim) -> R + Send + 'static) -> Receiver<R> {
+    pub fn at<R: Send + 'static>(&self, what: impl FnOnce(&mut Station) -> R + Send + 'static) -> Receiver<R> {
         let (answer, wait) = channel();
-        let job: Job = Box::new(move |sim| {
-            let _ = answer.send(what(sim));
+        let job: Job = Box::new(move |station| {
+            let _ = answer.send(what(station));
         });
         let _ = self.tell.send(Message::Job(job));
         wait
     }
+    pub fn with<R: Send + 'static>(&self, what: impl FnOnce(&mut Sim) -> R + Send + 'static) -> Receiver<R> {
+        self.at(|station| what(&mut station.sim))
+    }
 
-    /// Gives an order. A refusal turns up in [`Host::refused`].
+    /// Gives an order. A refusal turns up in [`Line::refused`].
     pub fn order(&self, order: Order) {
         let shared = self.shared.clone();
-        let _ = self.tell.send(Message::Job(Box::new(move |sim| {
+        self.with(move |sim| {
             if let Err(why) = sim.order(order.clone()) {
                 lock(&shared.refused).push((order, why));
             }
-        })));
+        });
     }
     pub fn refused(&self) -> Vec<(Order, Refusal)> {
         std::mem::take(&mut lock(&self.shared.refused))
     }
 
-    /// Lets somebody else operate as well; `None` sends them away.
     pub fn seat(&self, operator: Option<Box<dyn Operator>>) {
-        let _ = self.tell.send(operator.map_or(Message::Stand, Message::Seat));
+        self.at(|station| station.seat(operator));
     }
-    pub fn pilot(&self, autopilot: Option<Box<dyn Autopilot>>) {
-        let _ = self.tell.send(Message::Pilot(autopilot));
+    pub fn pilot(&self, unit: usize, autopilot: Option<Box<dyn Autopilot>>) {
+        self.at(move |station| station.pilot(unit, autopilot));
     }
 
     /// Runs ahead as fast as it can, with everybody at the controls. The answer comes when it is there.
@@ -159,12 +146,40 @@ impl Host {
         let facts = lock(&self.shared.facts);
         facts[from.min(facts.len())..].to_vec()
     }
+}
+
+impl Host {
+    /// Loads and starts in the background; see [`Line::state`].
+    pub fn start(open: impl FnOnce() -> Result<Sim, Fault> + Send + 'static) -> Self {
+        let (tell, hear) = channel();
+        let shared = Arc::new(Shared {
+            state: Mutex::new(State::Loading),
+            frames: Mutex::default(),
+            board: Mutex::default(),
+            facts: Mutex::default(),
+            refused: Mutex::default(),
+            speed: AtomicU64::new(1.0_f64.to_bits()),
+            pace: AtomicU64::new(1.0_f64.to_bits()),
+            stop: AtomicBool::new(false),
+        });
+        let mine = shared.clone();
+        let thread = std::thread::Builder::new().name("simulation".into()).spawn(move || match open() {
+            Ok(sim) => run(sim, &mine, &hear),
+            Err(why) => *lock(&mine.state) = State::Failed(why.to_string()),
+        });
+        Self { line: Line { tell, shared }, thread: thread.ok(), shown: 0.0 }
+    }
+
+    /// A connection of its own for somebody else.
+    pub fn line(&self) -> Line {
+        self.line.clone()
+    }
 
     /// The instant to draw after another `dt` seconds of real time. Runs smoothly even when the simulation does not.
     pub fn frame(&mut self, dt: f64) -> Option<Frame> {
-        let frames = lock(&self.shared.frames);
+        let frames = lock(&self.line.shared.frames);
         let newest = frames.back()?.time;
-        let speed = self.speed();
+        let speed = self.line.speed();
         let goal = newest - DELAY * speed.max(0.2);
         self.shown += dt * speed;
         let off = goal - self.shown;
@@ -180,42 +195,8 @@ impl Host {
 impl Drop for Host {
     fn drop(&mut self) {
         self.shared.stop.store(true, Relaxed);
-        let _ = self.tell.send(Message::Stand);
         if let Some(t) = self.thread.take() {
             let _ = t.join();
-        }
-    }
-}
-
-/// The simulation and everybody who has a hand in it.
-struct Station {
-    sim: Sim,
-    operator: Option<Box<dyn Operator>>,
-    autopilot: Option<Box<dyn Autopilot>>,
-    /// When the operator looks at the board next.
-    review: f64,
-}
-
-impl Station {
-    fn step(&mut self) {
-        let sim = &mut self.sim;
-        if let Some(who) = self.operator.as_mut().filter(|_| sim.time >= self.review) {
-            self.review = sim.time + 0.1;
-            let board = Board::of(sim);
-            for order in who.act(&board) {
-                let answer = sim.order(order.clone());
-                who.told(&order, &answer, sim.time);
-            }
-        }
-        match &mut self.autopilot {
-            Some(who) => {
-                let mut time = sim.time;
-                sim.step_with(|world, units, h| {
-                    time += h;
-                    who.exchange(world, units, time, h);
-                });
-            }
-            None => sim.step(),
         }
     }
 }
@@ -224,7 +205,7 @@ fn run(sim: Sim, shared: &Shared, hear: &Receiver<Message>) {
     let mut last = Instant::now();
     let (mut owed, mut told, mut since) = (0.0_f64, 0, (Instant::now(), sim.time));
     let mut posted = Instant::now();
-    let mut station = Station { review: sim.time, sim, operator: None, autopilot: None };
+    let mut station = Station::new(sim);
     let publish = |sim: &Sim| {
         let mut frames = lock(&shared.frames);
         if frames.len() == KEPT {
@@ -244,10 +225,7 @@ fn run(sim: Sim, shared: &Shared, hear: &Receiver<Message>) {
         let mut stepped = false;
         loop {
             match message {
-                Ok(Message::Job(job)) => job(&mut station.sim),
-                Ok(Message::Seat(who)) => station.operator = Some(who),
-                Ok(Message::Stand) => station.operator = None,
-                Ok(Message::Pilot(who)) => station.autopilot = who,
+                Ok(Message::Job(job)) => job(&mut station),
                 Ok(Message::Skip(seconds, answer)) => {
                     let until = station.sim.time + seconds;
                     while station.sim.time < until && !shared.stop.load(Relaxed) {

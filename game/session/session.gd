@@ -39,6 +39,11 @@ var _live := false
 var _time := 0.0
 
 
+## Lets programs outside join whatever mission is on, at `HOST:PORT` or a port for this computer alone. Tells where.
+func listen(at: String) -> String:
+	return _simulation.listen(at)
+
+
 ## The heads of all scenarios: `name`, `title`, `brief`, `units`, `weather`, `limit` and so on.
 func missions() -> Array:
 	if _missions.is_empty():

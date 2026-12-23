@@ -5,9 +5,9 @@
 use crate::env::Water;
 use crate::layer;
 use crate::sense::Eye;
-use hd_physics::{Hull, Pose, Terrain, Vec2, Vec3, World};
+use hd_physics::{Aabb, Hull, Pose, Terrain, Vec2, Vec3, World};
 use rayon::prelude::*;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -59,6 +59,22 @@ pub enum Way {
     Blocked,
 }
 
+/// What the map shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Layer {
+    /// The ground as it was before, m.
+    Ground,
+    /// When it was last looked at, s.
+    Seen,
+    /// How much higher it lies now, m.
+    Change,
+    /// How easily it can be crossed on foot: 1 like a road, 0 not at all.
+    Passage,
+    /// How deep the water stands, m.
+    Water,
+}
+
 const AROUND: [(i64, i64); 8] = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)];
 
 pub struct Twin {
@@ -67,9 +83,10 @@ pub struct Twin {
     pub ny: usize,
     truth: Vec<Truth>,
     before: Vec<f32>,
-    /// The old map: how high the building over a cell reached, if there was one, neighbours a fence cuts off (a bit each),
-    /// and metres to the nearest fence.
+    /// The old map: how high the building over a cell reached, if there was one, and trees; neighbours a fence cuts off (a
+    /// bit each), and metres to the nearest fence.
     roof: Vec<Option<f32>>,
+    canopy: Vec<f32>,
     fenced: Vec<u8>,
     berth: Vec<f32>,
     /// Outlines of buildings that can be driven into, and the cells under their roofs.
@@ -97,6 +114,7 @@ impl Twin {
             truth: vec![Truth::default(); nx * ny],
             before: Vec::new(),
             roof: Vec::new(),
+            canopy: vec![f32::NEG_INFINITY; nx * ny],
             fenced: vec![0; nx * ny],
             berth: vec![9.0; nx * ny],
             halls,
@@ -114,6 +132,7 @@ impl Twin {
         twin.roof = (0..nx * ny).map(|i| roof(twin.centre(i)).map(|z| z as f32)).collect();
         twin.indoors = (0..nx * ny).map(|i| twin.enclosed(twin.centre(i))).collect();
         fences.for_each(|f| twin.fence(f));
+        world.fixed().iter().filter(|f| f.layer & layer::FOLIAGE != 0).for_each(|f| twin.grow(&f.hull.aabb(&f.pose)));
         twin.refresh(world, None);
         twin
     }
@@ -130,6 +149,16 @@ impl Twin {
     /// Whether a place lies under the roof of a building that can be entered.
     pub fn enclosed(&self, p: Vec2) -> bool {
         self.halls.iter().any(|h| inside(h, p))
+    }
+
+    /// Notes how high a tree reaches.
+    fn grow(&mut self, tree: &Aabb) {
+        let cells = |k: usize| ((tree.min[k] - self.origin[k]) / CELL).floor() as i64..=((tree.max[k] - self.origin[k]) / CELL).floor() as i64;
+        for p in cells(1).flat_map(|y| cells(0).map(move |x| Vec2::new(x as f64 + 0.5, y as f64 + 0.5) * CELL)) {
+            if let Some(i) = self.index(self.origin + p) {
+                self.canopy[i] = self.canopy[i].max(tree.max.z as f32);
+            }
+        }
     }
 
     /// Cuts the links between cells on either side of a fence.
@@ -545,19 +574,26 @@ impl Twin {
         out
     }
 
-    /// Height below which something may stand along a straight line, with room to either side: whatever has been seen, or
-    /// stood there on the old map, and trees and wires anywhere.
+    /// How high a cell is known to be filled: something has been seen, or stood there when the place was last surveyed.
+    fn filled(&self, i: usize) -> f64 {
+        let stands = if self.seen[i] >= 0.0 { self.truth[i].top } else { self.roof[i].unwrap_or(self.before[i]) };
+        stands.max(self.canopy[i]) as f64
+    }
+
+    /// The highest of what is known to stand at a place and close by.
+    pub fn top(&self, p: Vec2) -> f64 {
+        let near = (-2..=2).flat_map(|y| (-2..=2).map(move |x| Vec2::new(x as f64, y as f64) * CELL));
+        near.filter_map(|d| self.index(p + d)).map(|i| self.filled(i)).fold(f64::NEG_INFINITY, f64::max)
+    }
+
+    /// Height below which something may stand along a straight line, with room to either side: what is known, and wires
+    /// anywhere.
     pub fn skyline(&self, from: Vec2, to: Vec2) -> f64 {
-        const TREES: f64 = 12.0;
+        const WIRES: f64 = 12.0;
         let steps = ((to - from).length() / CELL).ceil().max(1.0) as usize;
         let beside = (to - from).normalize_or(Vec2::X).perp() * 2.0 * CELL;
-        let known = |p: Vec2| {
-            let i = self.index(p)?;
-            let floor = self.before[i];
-            let stands = if self.seen[i] >= 0.0 { self.truth[i].top } else { self.roof[i].unwrap_or(floor) };
-            Some((floor as f64 + TREES).max(stands as f64))
-        };
-        (0..=steps).flat_map(|k| [-1.0, 0.0, 1.0].map(|s| from.lerp(to, k as f64 / steps as f64) + beside * s)).filter_map(known).fold(f64::NEG_INFINITY, f64::max)
+        let line = (0..=steps).flat_map(|k| [-1.0, 0.0, 1.0].map(|s| from.lerp(to, k as f64 / steps as f64) + beside * s));
+        line.filter_map(|p| self.index(p)).map(|i| self.filled(i).max(self.before[i] as f64 + WIRES)).fold(f64::NEG_INFINITY, f64::max)
     }
 
     /// A way for a small boat: deep water between the walls, and out of the strongest current.
@@ -700,6 +736,28 @@ impl Twin {
         (0..self.truth.len())
             .filter(|i| self.truth[*i].effort > 0.0 && (self.centre(*i) - p).length() < 9.0)
             .min_by(|a, b| (self.centre(*a) - p).length().total_cmp(&(self.centre(*b) - p).length()))
+    }
+
+    /// One value per cell, row by row from the south-west; nothing where nobody has looked yet.
+    pub fn layer(&self, layer: Layer, water: Option<&Water>) -> Vec<Option<f32>> {
+        (0..self.truth.len())
+            .map(|i| {
+                let t = self.truth[i];
+                (layer == Layer::Ground || self.seen[i] >= 0.0).then(|| match layer {
+                    Layer::Ground => self.before[i],
+                    Layer::Seen => self.seen[i],
+                    Layer::Change => t.floor - self.before[i],
+                    Layer::Passage => {
+                        if t.effort > 0.0 {
+                            1.0 / t.effort
+                        } else {
+                            0.0
+                        }
+                    }
+                    Layer::Water => water.and_then(|w| w.at(self.centre(i))).map_or(0.0, |h| h.depth as f32),
+                })
+            })
+            .collect()
     }
 
     /// Per cell for the map: seen (0 or 255), change (128 is none, 25 per metre), passability, water depth.

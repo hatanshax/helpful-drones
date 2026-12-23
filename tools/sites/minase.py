@@ -15,6 +15,7 @@ from scipy.spatial import cKDTree
 
 sys.path.insert(0, str(Path(__file__).parent))
 import far  # noqa: E402
+import preview  # noqa: E402
 from ground import SURFACE, Land, curve, mix, save, scatter, smooth, write  # noqa: E402
 
 OUT = Path(__file__).resolve().parents[2] / "sites" / "minase"
@@ -433,7 +434,7 @@ far.save(OUT, heights, picture)
 site = dict(
     id="minase", name=dict(ja="水無瀬町", en="Minase"), credit="Fictional town, authored for this project.",
     geo=dict(lat=37.2, lon=136.6, alt=0.0), grid=dict(origin=(-320.0, -320.0), cell=1.0, nx=land.n, ny=land.n),
-    river=dict(inflow=[(-178, 304), (-148, 318)], course=(0.16, -0.99), shore=-262.0, tide=0.0),
+    waters=dict(shore=-262.0, tide=0.0, river=dict(inflow=[(-178, 304), (-148, 318)], course=(0.16, -0.99))),
     roads=roads, buildings=buildings, fences=fences, poles=poles, wires=wires, bridges=[bridge], galleries=[gallery], props=props, places=places, trees=trees, far=round_)
 write(OUT, "site.json", site)
 save(OUT, None, land)
@@ -470,27 +471,4 @@ save(OUT, "quake", after)
 print(f"{len(buildings)} buildings, {len(fences)} fences, {len(poles)} poles, {len(props)} props, {sum(map(len, trees.values()))} trees; heights {land.z.min():.1f} to {land.z.max():.1f} m; around it {len(round_['houses'])} houses, {sum(map(len, round_['trees'].values()))} trees")
 
 if "--preview" in sys.argv:
-    from PIL import Image, ImageDraw
-    k = 3
-    palette = np.array([[70, 70, 74], [150, 150, 148], [120, 95, 65], [105, 140, 75], [95, 85, 60], [150, 145, 130], [205, 190, 150]] + [[255, 0, 255]] * 10)
-    gy, gx = np.gradient(after.z)
-    shade = np.clip(0.75 + 0.9 * (-gx * 0.6 + gy * 0.5), 0.35, 1.3)
-    rgb = np.clip(palette[after.kind] * shade[..., None], 0, 255)
-    rgb[after.z < 0.2] = (60, 95, 120)
-    image = Image.fromarray(rgb[::-1].astype(np.uint8)).resize((land.n * k, land.n * k), Image.NEAREST)
-    draw = ImageDraw.Draw(image)
-    to = lambda p: ((p[0] + 320) * k, (320 - p[1]) * k)  # noqa: E731
-    for b in buildings:
-        a = math.radians(b["yaw"])
-        c, s = math.cos(a), math.sin(a)
-        w, h = b["size"][0] / 2, b["size"][1] / 2
-        draw.polygon([to((b["at"][0] + c * u - s * v, b["at"][1] + s * u + c * v)) for u, v in [(-w, -h), (w, -h), (w, h), (-w, h)]], fill=(190, 90, 70), outline=(40, 20, 20))
-        draw.text(to(b["at"]), b["id"], fill=(255, 255, 255))
-    for name, color in [("cedar", (30, 70, 35)), ("oak", (60, 105, 40)), ("pine", (20, 60, 50))]:
-        for t in trees[name]:
-            p = to(t)
-            draw.ellipse([p[0] - 5, p[1] - 5, p[0] + 5, p[1] + 5], fill=color)
-    for p in poles:
-        q = to(p["at"])
-        draw.rectangle([q[0] - 2, q[1] - 2, q[0] + 2, q[1] + 2], fill=(255, 230, 80))
-    image.save(sys.argv[sys.argv.index("--preview") + 1])
+    preview.save(sys.argv[sys.argv.index("--preview") + 1], after, buildings, trees, poles)

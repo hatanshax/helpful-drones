@@ -158,22 +158,21 @@ fn finish(s: &mut Sim) {
 /// Watches a skill test, every step.
 pub fn examine(s: &mut Sim, trial: &mut Trial) {
     let Some(k) = s.unit(&trial.exam.unit) else { return };
+    if trial.verdict.is_some() {
+        return;
+    }
     let u = &s.units[k];
     let frame = u.frame(&s.world);
-    let faults = trial.faults.len();
-    let open = trial.verdict.is_none();
+    let (before, part) = (trial.faults.len(), trial.part);
     // Heights are judged at the skids, as an examiner standing beside the course would.
-    let truth = frame.p - hd_physics::Vec3::Z * u.stance();
-    trial.watch(u, truth, &u.eye.pose(&frame), s.time, crate::DT);
-    for (_, fault) in trial.faults[faults..].iter().copied() {
+    trial.watch(u, frame.p - hd_physics::Vec3::Z * u.stance(), &u.eye.pose(&frame), crate::DT);
+    for fault in trial.faults[before..].iter().copied() {
         s.note(Some(k), Fact::Docked { fault, points: fault.points() });
     }
-    let late = s.scenario.limit > 0.0 && s.time > s.scenario.limit;
-    if late && trial.verdict.is_none() {
-        trial.verdict = Some(Verdict::Failed);
-        s.note(Some(k), Fact::Docked { fault: crate::exam::Fault::Overtime, points: 100.0 });
+    if trial.part > part {
+        s.note(Some(k), Fact::PartDone { title: trial.exam.parts[part].title.clone(), marks: trial.marks });
     }
-    if open && let Some(verdict) = trial.verdict {
+    if let Some(verdict) = trial.verdict {
         s.note(Some(k), Fact::Judged { verdict, marks: trial.marks });
         s.close(verdict == Verdict::Passed);
     }

@@ -1,4 +1,4 @@
-//! Everything an operator can ask for. The game, the command line, Python and remote clients all speak this.
+//! Everything an operator can ask for. The game, the command line and programs on the network all speak this.
 
 use crate::log::Mark;
 use crate::people::Tag;
@@ -55,6 +55,7 @@ pub enum Order {
         unit: String,
         x: f64,
         y: f64,
+        /// Of an aircraft: above the place of take-off, but never close to what is known to stand there.
         #[serde(default)]
         z: Option<f64>,
         #[serde(default)]
@@ -198,6 +199,10 @@ pub enum Refusal {
     /// Nobody has talked to or looked closely at this person yet.
     Unassessed,
     NothingInView,
+    /// A test is taken by hand, and with the help that belongs to it.
+    ByHand,
+    /// Somebody outside flies or drives this vehicle.
+    Remote,
     LowBattery,
     NoFix,
     NotCarried,

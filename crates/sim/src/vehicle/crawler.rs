@@ -14,7 +14,7 @@ pub const FLIPPER: f64 = 0.33;
 pub const FLIPPER_ROOT: f64 = 0.085;
 pub const FLIPPER_TIP: f64 = 0.05;
 const FLIPPER_WIDTH: f64 = 0.05;
-const TOP_SPEED: f64 = 1.5;
+pub const TOP_SPEED: f64 = 1.5;
 /// Traction one side can deliver, N.
 const PULL: f64 = 420.0;
 /// Skid steering slips sideways, so the tracks must run faster than geometry suggests.
@@ -44,6 +44,8 @@ pub struct Crawler {
     /// Wanted forward speed (m/s) and yaw rate (rad/s, left positive).
     pub drive: f64,
     pub turn: f64,
+    /// Raw commands for the left and the right track, -1 to 1, that bypass both when set.
+    pub direct: Option<[f64; 2]>,
     /// Wanted flipper elevation, front and rear, rad. Zero is level and outstretched.
     pub lift: [f64; 2],
     /// Rights itself with its flippers.
@@ -123,6 +125,7 @@ impl Crawler {
             battery: Battery::new(Rating { volts: 44.4, amp_hours: 16.0, milliohms: 30.0 }),
             drive: 0.0,
             turn: 0.0,
+            direct: None,
             lift: [1.2, 1.2],
             heave: false,
             belts: [0.0; 2],
@@ -170,7 +173,10 @@ impl Crawler {
         let (v, w) = if live { (self.drive.clamp(-TOP_SPEED, TOP_SPEED), self.turn.clamp(-2.0, 2.0)) } else { (0.0, 0.0) };
         let split = w * GAUGE * 0.5 * SKID;
         let over = ((v.abs() + split.abs()) / TOP_SPEED).max(1.0);
-        let want = [(v - split) / over, (v + split) / over];
+        let want = match self.direct {
+            Some(raw) if live => raw.map(|x| x.clamp(-1.0, 1.0) * TOP_SPEED),
+            _ => [(v - split) / over, (v + split) / over],
+        };
 
         let q = world.body(self.body).pose.q;
         let nose = q * Vec3::X;

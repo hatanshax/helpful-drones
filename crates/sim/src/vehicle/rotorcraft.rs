@@ -41,11 +41,12 @@ pub struct Airframe {
     pub pack: Rating,
 }
 
+/// Counted counter-clockwise from the nose, seen from above. As customary, the one on the front right turns that way, too.
 fn ring_of(count: usize, radius: f64, height: f64, first: f64) -> Vec<Mount> {
     (0..count)
         .map(|i| {
             let a = first + std::f64::consts::TAU * i as f64 / count as f64;
-            Mount { at: Vec3::new(radius * a.cos(), radius * a.sin(), height), turn: if i % 2 == 0 { 1.0 } else { -1.0 } }
+            Mount { at: Vec3::new(radius * a.cos(), radius * a.sin(), height), turn: if i % 2 == 0 { -1.0 } else { 1.0 } }
         })
         .collect()
 }
@@ -144,7 +145,7 @@ pub struct Rotorcraft {
     pub body: BodyId,
     pub battery: Battery,
     pub pilot: Pilot,
-    /// Raw motor commands, 0 to 1, that bypass the autopilot when set.
+    /// Raw motor commands, 0 to 1, that bypass the pilot when set.
     pub direct: Option<Vec<f64>>,
     pub failed: Vec<bool>,
     pub spins: Vec<Spin>,
@@ -193,7 +194,7 @@ impl Rotorcraft {
     }
 
     pub fn flying(&self) -> bool {
-        self.pilot.live() || self.direct.is_some()
+        self.pilot.live() || self.direct.as_ref().is_some_and(|m| m.iter().any(|x| *x > 0.02))
     }
 
     /// Outer loops, once per step.

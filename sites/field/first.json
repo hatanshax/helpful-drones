@@ -1,0 +1,79 @@
+{
+  "title": {"ja": "一等操縦士の実技", "en": "First-class licence: the flying test"},
+  "brief": [
+    {"ja": "3科目すべてを、位置を保持する機能なしで飛ばす。80点を残せば合格。", "en": "All three figures without position hold. Keep 80 marks to pass."},
+    {"ja": "風を読み、流される前に当て舵を。小さく、早く。", "en": "Read the wind and lean against it before it moves you: small and early."}
+  ],
+  "level": 4,
+  "seed": 5,
+  "weather": { "wind": 1.8, "gust": 2.8, "from": 230, "rain": 0, "celsius": 17, "visibility": 22000, "hour": 10.0, "sky": "fair" },
+  "base": [0, 21.5],
+  "corrected": true,
+  "units": [
+    { "id": "tsubame", "name": { "ja": "ツバメ", "en": "Tsubame" }, "model": "quad", "at": [0, 30], "yaw": 90 }
+  ],
+  "staff": [
+    {"look": "man_b", "at": [1.9, 20.7], "yaw": 95},
+    {"look": "rescuer_a", "at": [-10.8, 20.3], "yaw": 40},
+    {"look": "woman_b", "at": [-13.62, 14.16], "seat": 0.47, "yaw": 92},
+    {"look": "man_a", "at": [-13.8, 15.9], "yaw": 268, "talks": true},
+    {"look": "woman_a", "at": [12.8, 14.9], "yaw": 8, "talks": true},
+    {"look": "rescuer_b", "at": [14.2, 15.1], "yaw": 186}
+  ],
+  "exam": {
+    "unit": "tsubame", "pass": 80, "datum": 3.0, "pace": 3.0,
+    "says": {
+      "up35": {"ja": "離陸し、高度3.5メートルで5秒間ホバリングしてください。", "en": "Take off and hover at 3.5 metres for five seconds."},
+      "up15": {"ja": "離陸し、高度1.5メートルで5秒間ホバリングしてください。", "en": "Take off and hover at 1.5 metres for five seconds."},
+      "a_first": {"ja": "機首を手前に向け、A地点へ移動してください。", "en": "Turn the nose towards you and fly to point A."},
+      "b": {"ja": "機首をB地点に向け、移動してください。", "en": "Nose to point B, and fly there."},
+      "c_up": {"ja": "機首をC地点に向け、高度3.5メートルまで上昇しながら移動してください。", "en": "Nose to point C, climbing to 3.5 metres on the way."},
+      "d": {"ja": "機首をD地点に向け、移動してください。", "en": "Nose to point D, and fly there."},
+      "e_down": {"ja": "機首をE地点に向け、高度1.5メートルまで降下しながら移動してください。", "en": "Nose to point E, sinking to 1.5 metres on the way."},
+      "a": {"ja": "機首をA地点に向け、移動してください。", "en": "Nose to point A, and fly there."},
+      "pad": {"ja": "機首を離着陸地点に向け、その上空へ移動してください。", "en": "Nose to the pad, and fly above it."},
+      "land": {"ja": "着陸してください。", "en": "Land, please."},
+      "turn": {"ja": "左まわりに1回転してください。20秒ほどかけて、ゆっくりと。", "en": "One full turn to the left, slowly: about twenty seconds."},
+      "eight_go": {"ja": "機首を進行方向に向け、左の円から8の字飛行を続けてください。", "en": "Fly figure eights, left circle first, nose along the way."},
+      "on": {"ja": "そのまま続けてください。", "en": "Carry on."},
+      "halt": {"ja": "緊急事態発生！その場でホバリングしてください。", "en": "Emergency! Stop and hover where you are."},
+      "out": {"ja": "最短の経路で離着陸地点の上空へ移動し、着陸してください。", "en": "Take the shortest way to above the pad, and land."}
+    },
+    "parts": [
+      {
+        "title": {"ja": "高度変化を伴うスクエア飛行", "en": "Square with a change of height"}, "limit": 360, "mode": "attitude",
+        "legs": [
+          { "say": "up15", "go": "hover", "at": [0, 30, 1.5], "seconds": 5 },
+          { "say": "a_first", "go": "line", "to": [0, 27.5, 1.5], "wide": true },
+          { "say": "b", "go": "line", "to": [6.5, 27.5, 1.5] },
+          { "say": "c_up", "go": "line", "to": [6.5, 32.5, 3.5] },
+          { "say": "d", "go": "line", "to": [-6.5, 32.5, 3.5] },
+          { "say": "e_down", "go": "line", "to": [-6.5, 27.5, 1.5] },
+          { "say": "a", "go": "line", "to": [0, 27.5, 1.5] },
+          { "say": "pad", "go": "line", "to": [0, 30, 1.5], "wide": true },
+          { "say": "land", "go": "land", "at": [0, 30] }
+        ]
+      },
+      {
+        "title": {"ja": "ピルエットホバリング", "en": "Pirouette"}, "limit": 180, "mode": "attitude",
+        "legs": [
+          { "say": "up35", "go": "hover", "at": [0, 30, 3.5], "seconds": 5 },
+          { "say": "turn", "go": "spin", "at": [0, 30, 3.5], "turns": 1, "seconds": 20 },
+          { "say": "land", "go": "land", "at": [0, 30] }
+        ]
+      },
+      {
+        "title": {"ja": "緊急着陸を伴う8の字飛行", "en": "Figure eight with an emergency"}, "limit": 300, "mode": "attitude",
+        "legs": [
+          { "say": "up15", "go": "hover", "at": [0, 30, 1.5], "seconds": 5 },
+          { "say": "eight_go", "go": "arc", "centre": [-2.5, 30], "radius": 2.5, "turns": 1.0, "height": 1.5 },
+          { "say": "on", "go": "arc", "centre": [2.5, 30], "radius": -2.5, "turns": 1.0, "height": 1.5 },
+          { "say": "on", "go": "arc", "centre": [-2.5, 30], "radius": 2.5, "turns": 0.6, "height": 1.5 },
+          { "say": "halt", "go": "halt", "seconds": 3 },
+          { "say": "out", "go": "line", "to": [0, 30, 1.5], "heading": 0, "wide": true },
+          { "say": "land", "go": "land", "at": [0, 30] }
+        ]
+      }
+    ]
+  }
+}
