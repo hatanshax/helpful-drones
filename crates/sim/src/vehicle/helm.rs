@@ -29,8 +29,7 @@ pub struct Helm {
     pub speed: f64,
     /// Lets the robot choose its own flipper angles.
     pub auto_flip: bool,
-    /// Pinned until it has made no headway for this long, s.
-    pub stuck: f64,
+    hitch: Hitch,
     /// The boat's eye for current and obstacles.
     pub cox: Coxswain,
     crumbs: Vec<Vec2>,
@@ -38,19 +37,75 @@ pub struct Helm {
     /// Where the present leg began.
     from: Option<Vec2>,
     push: f64,
+    /// Seconds a robot has been lying on its back or side.
+    over: f64,
+}
+
+/// Trouble with getting on.
+#[derive(Clone, Copy, Debug, Default)]
+struct Hitch {
+    /// Last place and heading at which there was progress, and seconds since.
+    mark: (Vec2, f64),
+    since: f64,
+    /// Seconds left of backing off, and how often that was needed around here.
+    back: f64,
+    count: u32,
+    first: Vec2,
+}
+
+impl Hitch {
+    /// For a boat: gets no nearer to where it is going, however it turns.
+    fn stall(&mut self, left: f64, dt: f64) {
+        if left < self.mark.1 - 0.5 || self.mark.1 == 0.0 {
+            (self.mark.1, self.since) = (left, 0.0);
+        }
+        self.since += dt;
+        self.back = (self.back - dt).max(0.0);
+        // Close by it is feeling its way along a wall, or has come as near as it gets.
+        if self.since > if left > 3.5 { 9.0 } else { 30.0 } {
+            // Reported until it gets a new order; meanwhile it frees itself.
+            (self.count, self.back, self.mark.1, self.since) = (3, 2.5, 0.0, 0.0);
+        }
+    }
+
+    /// Seconds without progress before backing off, and how long that takes.
+    const PATIENCE: f64 = 1.8;
+    const BACK: f64 = 1.5;
+
+    fn watch(&mut self, at: Vec2, yaw: f64, trying: bool, dt: f64) {
+        if (at - self.mark.0).length() > 0.45 || wrap(yaw - self.mark.1).abs() > 0.5 || !trying {
+            (self.mark, self.since) = ((at, yaw), 0.0);
+        } else {
+            self.since += dt;
+        }
+        if (at - self.first).length() > 3.0 {
+            self.count = 0;
+        }
+        self.back = (self.back - dt).max(0.0);
+        if self.since > Self::PATIENCE && self.back == 0.0 {
+            if self.count == 0 {
+                self.first = at;
+            }
+            self.count += 1;
+            (self.back, self.since) = (Self::BACK, 0.0);
+        }
+    }
 }
 
 impl Default for Helm {
     fn default() -> Self {
-        Self { course: Course::Manual, route: VecDeque::new(), x: 0.0, r: 0.0, speed: 0.8, auto_flip: true, stuck: 0.0, cox: Coxswain::default(), crumbs: Vec::new(), anchor: None, from: None, push: 0.0 }
+        Self { course: Course::Manual, route: VecDeque::new(), x: 0.0, r: 0.0, speed: 0.8, auto_flip: true, hitch: Hitch::default(), cox: Coxswain::default(), crumbs: Vec::new(), anchor: None, from: None, push: 0.0, over: 0.0 }
     }
 }
 
 impl Helm {
+    /// Seconds on its back before a robot begins to right itself.
+    const WAIT: f64 = 1.5;
+
     pub fn set(&mut self, course: Course) {
         self.course = course;
         (self.anchor, self.from) = (None, None);
-        self.stuck = 0.0;
+        self.hitch = Hitch::default();
         if course != Course::Route {
             self.route.clear();
         }
@@ -60,6 +115,11 @@ impl Helm {
         self.set(Course::Route);
         self.route = route.into();
         self.speed = speed;
+    }
+
+    /// Backing off has not helped: somebody has to find another way.
+    pub fn stuck(&self) -> bool {
+        self.hitch.count > 2
     }
 
     fn remember(&mut self, at: Vec2) {
@@ -104,7 +164,9 @@ impl Helm {
             Course::Route | Course::Retrace => match self.next(at, 0.45, 0.45) {
                 Some(goal) => {
                     let to = goal - at;
-                    let mut off = wrap(to.y.atan2(to.x) - nav.yaw());
+                    let ahead = to.y.atan2(to.x);
+                    let ahead = if self.course == Course::Route { around(world, c.body, nav, ahead, to.length().min(1.7)) } else { ahead };
+                    let mut off = wrap(ahead - nav.yaw());
                     // Backing out is safer than turning inside a crawlway.
                     let back = self.course == Course::Retrace && off.abs() > 1.9;
                     if back {
@@ -116,11 +178,36 @@ impl Helm {
                 None => self.set(Course::Hold),
             },
         }
-        let moving = nav.vel.length() > 0.05;
-        self.stuck = if x.abs() > 0.15 && !moving { self.stuck + dt } else { 0.0 };
-        (c.drive, c.turn) = (x, r);
+        let driven = matches!(self.course, Course::Route | Course::Retrace);
+        self.hitch.watch(at, nav.yaw(), driven && (x.abs() > 0.1 || r.abs() > 0.2), dt);
+        if driven && self.hitch.back > 0.0 {
+            (x, r) = (-0.5, 0.0);
+        }
         if self.auto_flip {
-            c.lift = posture(world, c.body, nav, x);
+            let (lift, pace) = posture(world, c.body, nav, x);
+            c.lift = lift;
+            x = x.clamp(-pace, pace);
+            // About to go over backwards: let it down again.
+            let nose = nav.q * Vec3::X;
+            if nose.z.abs() > 0.82 {
+                x = -0.35 * nose.z.signum();
+            }
+        }
+        (c.drive, c.turn) = (x, r);
+        self.righting(c, world, nav, dt);
+    }
+
+    /// On its back, it pushes itself over with its flippers.
+    fn righting(&mut self, c: &mut Crawler, world: &World, nav: &Nav, dt: f64) {
+        let up = (nav.q * Vec3::Z).z;
+        let begun = self.over > Self::WAIT;
+        self.over = if begun && up < 0.75 || up < 0.2 && world.body(c.body).spin.length() < 0.6 { self.over + dt } else { 0.0 };
+        c.heave = begun && self.auto_flip;
+        if begun {
+            (c.drive, c.turn) = (0.0, 0.0);
+            if self.auto_flip {
+                c.lift = [1.5, -1.5];
+            }
         }
     }
 
@@ -165,6 +252,17 @@ impl Helm {
                     let mark = self.from.filter(|_| self.course == Course::Route);
                     self.set(Course::Hold);
                     self.anchor = mark;
+                } else {
+                    let mut left = 0.0;
+                    self.route.iter().fold(at, |p, q| {
+                        left += (*q - p).length();
+                        *q
+                    });
+                    self.hitch.stall(left, dt);
+                    if self.hitch.back > 0.0 {
+                        b.throttle = [-0.8, -0.8];
+                        return;
+                    }
                 }
                 let (goal, lane) = self.carrot(at, (self.speed * OUTLOOK).max(1.0)).unwrap_or((self.anchor.unwrap_or(at), None));
                 Aim { at: goal, lane, limit: self.speed }
@@ -176,7 +274,7 @@ impl Helm {
         let ahead = if want < 0.0 { want } else { want * off.cos().max(0.0) };
         let surge = (vel - flow).dot(heading(nav));
         let mass = Boat::MASS + b.aboard();
-        self.push = (self.push + (ahead - surge) * 25.0 * dt).clamp(-40.0, 60.0);
+        self.push = (self.push + (ahead - surge) * 25.0 * dt).clamp(-60.0, 160.0);
         let turn = ((off * 1.4).clamp(-1.2, 1.2) - spin) * mass * 1.6;
         b.thrust((ahead - surge) * mass * 1.2 + b.drag(ahead) + self.push, turn, surge);
     }
@@ -193,21 +291,42 @@ fn heading(nav: &Nav) -> Vec2 {
     Vec2::new(nav.yaw().cos(), nav.yaw().sin())
 }
 
-/// Flipper angles for what lies ahead: folded to travel, raised to mount a step, flat to bridge.
-fn posture(world: &World, body: BodyId, nav: &Nav, drive: f64) -> [f64; 2] {
+/// The heading closest to the wanted one along which nothing stands that is too high to climb over.
+fn around(world: &World, body: BodyId, nav: &Nav, want: f64, reach: f64) -> f64 {
+    let up = nav.q * Vec3::Z;
+    let free = |yaw: f64| {
+        let flat = Vec3::new(yaw.cos(), yaw.sin(), 0.0);
+        let way = (flat - up * flat.dot(up)).normalize_or(flat);
+        let side = up.cross(way);
+        [-0.36, 0.0, 0.36].iter().map(|s| world.ray(nav.pos + side * *s + up * 0.22, way, reach, crate::layer::SOLID, Some(body)).map_or(reach, |h| h.distance)).fold(f64::INFINITY, f64::min)
+    };
+    let mut best = (f64::NEG_INFINITY, want);
+    for k in 0..15 {
+        let turn = (k + 1) / 2 * if k % 2 == 1 { 1 } else { -1 };
+        let yaw = want + turn as f64 * 0.21;
+        let score = free(yaw) - 0.10 * (turn as f64).abs();
+        if score > best.0 + 1e-6 {
+            best = (score, yaw);
+        }
+    }
+    best.1
+}
+
+/// Flipper angles for what lies ahead, and the most speed for it: folded to travel, raised to mount a step, flat to bridge.
+fn posture(world: &World, body: BodyId, nav: &Nav, drive: f64) -> ([f64; 2], f64) {
     let nose = nav.q * Vec3::X;
     let climb = nose.z.asin();
     if climb > 0.20 {
-        return if climb > 0.45 { [-0.15, -0.05] } else { [0.15, -0.10] };
+        return if climb > 0.45 { ([-0.15, -0.05], 0.35) } else { ([0.15, -0.10], 0.6) };
     }
     if climb < -0.25 {
-        return [0.30, 0.0];
+        return ([0.30, 0.0], 0.5);
     }
     let way = nose.truncate().normalize_or(Vec2::X).extend(0.0) * if drive < -0.05 { -1.0 } else { 1.0 };
     let step = [0.04, 0.16].iter().any(|z| world.ray(nav.pos + Vec3::Z * z, way, 0.95, crate::layer::SOLID, Some(body)).is_some_and(|h| h.normal.z < 0.6));
     match (step, drive < -0.05) {
-        (true, false) => [0.65, 0.0],
-        (true, true) => [0.0, 0.65],
-        _ => [1.25, 1.25],
+        (true, false) => ([0.65, 0.0], 0.45),
+        (true, true) => ([0.0, 0.65], 0.45),
+        _ => ([1.25, 1.25], f64::INFINITY),
     }
 }

@@ -40,7 +40,10 @@ fn begin(s: &mut Sim, event: Event) {
             let over = lift.iter().filter_map(|id| s.people.iter().find(|p| p.spec.id == *id)).map(|p| p.at).next();
             s.visitor = Some(Visitor { line, start: at, seconds, over, lift });
         }
-        Event::Note { text, .. } => s.note(None, Fact::Note { text }),
+        Event::Note { text, place, .. } => {
+            s.ops.calls.extend(place.map(|p| (s.time, p)));
+            s.log.add(s.time, place, Fact::Note { text });
+        }
     }
 }
 

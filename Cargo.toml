@@ -15,6 +15,7 @@ rayon = "1"
 hd-physics = { path = "crates/physics" }
 hd-sim = { path = "crates/sim" }
 hd-coach = { path = "crates/coach" }
+hd-link = { path = "crates/link" }
 
 [workspace.lints.clippy]
 too_many_arguments = "allow"

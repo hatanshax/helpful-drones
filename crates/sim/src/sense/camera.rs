@@ -36,6 +36,14 @@ impl Eye {
         self.want = (wrap(yaw), pitch.clamp(self.pitch_range.0, self.pitch_range.1), fov.clamp(self.fov_range.0, self.fov_range.1));
     }
 
+    /// Aims at a place, as seen from where the vehicle believes to be.
+    pub fn face(&mut self, body: &Pose, goal: Vec3) {
+        let d = goal - body.point(self.mount);
+        let nose = body.q * Vec3::X;
+        let d = if self.stable { Quat::from_rotation_z(-nose.y.atan2(nose.x)) * d } else { body.q.inverse() * d };
+        self.aim(d.y.atan2(d.x), d.z.atan2(d.truncate().length()), self.want.2);
+    }
+
     pub fn step(&mut self, dt: f64) {
         let step = self.turn * dt;
         self.yaw = wrap(self.yaw + wrap(self.want.0 - self.yaw).clamp(-step, step));
@@ -96,6 +104,19 @@ pub struct Target {
     pub lively: bool,
 }
 
+/// How surely a detector recognises a person this many lines long in the picture. Johnson's criterion: about a dozen
+/// lines to recognise somebody, fewer by heat or movement.
+pub fn notice(pixels: f64, thermal: bool, lively: bool) -> f64 {
+    let need = if thermal {
+        9.0
+    } else if lively {
+        14.0
+    } else {
+        20.0
+    };
+    1.0 - (-(pixels / need).powi(2) * 0.7).exp()
+}
+
 /// Chance per second-long look that a detector recognises a target, from its size in the picture,
 /// how much of it is uncovered, and how much the air dims it.
 pub fn recognise(world: &World, eye: &Eye, pose: &Pose, me: BodyId, target: &Target, clear: impl Fn(Vec3, Vec3) -> f64) -> Option<(f64, [f64; 4])> {
@@ -121,16 +142,7 @@ pub fn recognise(world: &World, eye: &Eye, pose: &Pose, me: BodyId, target: &Tar
     if hi.x < -wide || lo.x > wide || hi.y < -1.0 || lo.y > 1.0 || seen == 0 {
         return None;
     }
-    let pixels = (hi - lo).max_element() * 0.5 * LINES;
-    // Johnson-style criterion: about a dozen lines to recognise a person, fewer by heat or movement.
-    let need = if eye.thermal {
-        9.0
-    } else if target.lively {
-        14.0
-    } else {
-        20.0
-    };
-    let size = 1.0 - (-(pixels / need).powi(2) * 0.7).exp();
+    let size = notice((hi - lo).max_element() * 0.5 * LINES, eye.thermal, target.lively);
     let open = seen as f64 / total as f64;
     let score = size * open.powf(0.6) * clear(pose.p, middle);
     Some((score, [lo.x, lo.y, hi.x, hi.y]))

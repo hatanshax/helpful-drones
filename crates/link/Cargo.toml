@@ -1,0 +1,14 @@
+[package]
+name = "hd-link"
+description = "Connects a running simulation to displays, programs and real autopilots."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+hd-sim.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -9,6 +9,8 @@ use hd_physics::{BodyId, Vec3};
 
 /// A machine without a body of its own.
 const NOBODY: BodyId = BodyId(u32::MAX);
+/// Quiet enough to hear somebody knock, dB.
+const STILL: f64 = 42.0;
 /// Share of the lower explosive limit at which a detector sounds, %.
 pub const ALARM: f64 = 10.0;
 
@@ -32,7 +34,7 @@ pub fn radio(s: &mut Sim, dt: f64) {
 pub fn sight(s: &mut Sim, dt: f64) {
     let targets: Vec<Option<Target>> = s.people.iter().map(|p| (p.stage < Stage::Safe && p.aboard.is_none() && p.crew.is_none()).then(|| p.target())).collect();
     let far = s.scenario.weather.visibility;
-    let Sim { units, world, twin, smoke, time, .. } = s;
+    let Sim { units, people, world, twin, smoke, time, .. } = s;
     let smoke = smoke.as_ref();
     for u in units.iter_mut() {
         let thermal = u.eye.thermal;
@@ -40,6 +42,11 @@ pub fn sight(s: &mut Sim, dt: f64) {
         let fog = if thermal { 1.4 } else { 3.0 } / far;
         let lit = u.lamp;
         u.look(world, &targets, dt, |a, b| (-fog * (b - a).length()).exp() * smoke.map_or(1.0, |m| m.clear(a, b, thermal)) * if lit { 1.0 } else { 0.97 });
+        for v in u.watch.sightings.iter().filter(|v| v.confidence > 0.5) {
+            if let Some(i) = v.person {
+                people[i].sighted = true;
+            }
+        }
         if u.harm.is_some() || u.link.video < 0.15 || (matches!(u.craft, Craft::Air(_)) && !u.airborne()) {
             continue;
         }
@@ -51,7 +58,7 @@ pub fn sight(s: &mut Sim, dt: f64) {
 
 pub fn sound(s: &mut Sim) {
     let time = s.time;
-    let calls: Vec<(usize, Vec3, f64)> = s.people.iter().enumerate().filter_map(|(i, p)| p.calling(time).map(|l| (i, p.at + Vec3::Z * 0.4, l))).collect();
+    let calls: Vec<(usize, Vec3, f64, bool)> = s.people.iter().enumerate().filter_map(|(i, p)| p.calling(time).map(|l| (i, p.at + Vec3::Z * 0.4, l, p.spec.call == Some(crate::scenario::Call::Knock)))).collect();
     let mut noises: Vec<(BodyId, Vec3, f64)> = s.units.iter().map(|u| (u.body(), u.frame(&s.world).p, u.loudness().0)).collect();
     let quiet = time < s.quiet_until;
     noises.extend(s.crews.iter().filter_map(|c| c.loudness(quiet).map(|l| (NOBODY, c.at + Vec3::Z, l))));
@@ -61,6 +68,12 @@ pub fn sound(s: &mut Sim) {
     let mut found = Vec::new();
     for (k, u) in s.units.iter_mut().enumerate() {
         u.hark(&s.world, &calls, &noises, ambient);
+        if u.model == Model::Crawler && u.noise < STILL && u.harm.is_none() {
+            let at = u.nav.pos.truncate();
+            for (t, _) in s.ops.listened.iter_mut().zip(&s.site.buildings).filter(|(_, b)| b.ruin.is_some() && b.covers(at, 12.0)) {
+                *t += 0.1;
+            }
+        }
         if u.link.video > 0.1
             && u.harm.is_none()
             && let Some(h) = u.hearing.filter(|h| h.margin > 3.0)

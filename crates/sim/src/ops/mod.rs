@@ -5,6 +5,8 @@ mod events;
 mod help;
 mod watch;
 
+pub use help::{CLIMB, seat_of};
+
 use crate::exam::{Trial, Verdict};
 use crate::log::Fact;
 use crate::people::Stage;
@@ -16,6 +18,12 @@ use std::collections::HashMap;
 pub struct State {
     pub(crate) before: Vec<watch::Before>,
     pub coverage: Vec<f64>,
+    /// The best place to look next in each sector.
+    pub gaps: Vec<Option<hd_physics::Vec2>>,
+    /// Places people have called about.
+    pub calls: Vec<(f64, hd_physics::Vec2)>,
+    /// Seconds a robot has listened, in silence, beside each building.
+    pub listened: Vec<f64>,
     /// Twin cells of each sector.
     sectors: Vec<Vec<usize>>,
     /// When something was last pointed out, so that it is not repeated every tick.
@@ -27,8 +35,9 @@ pub struct State {
 }
 
 impl State {
-    pub fn new(units: usize, sectors: Vec<Vec<usize>>) -> Self {
-        Self { before: vec![watch::Before::default(); units], coverage: vec![0.0; sectors.len()], sectors, ..Default::default() }
+    pub fn new(units: usize, buildings: usize, sectors: Vec<Vec<usize>>) -> Self {
+        let n = sectors.len();
+        Self { before: vec![watch::Before::default(); units], coverage: vec![0.0; n], gaps: vec![None; n], listened: vec![0.0; buildings], sectors, ..Default::default() }
     }
 
     /// True once per `gap` seconds for the same matter.
@@ -59,6 +68,9 @@ pub fn tick(s: &mut Sim, dt: f64) {
     help::board(s, dt);
     help::harm(s);
     crews::step(s, dt);
+    if n.is_multiple_of(5) {
+        crews::scout(s, n as usize / 5);
+    }
     let calm = s.trial.is_some();
     for p in &mut s.people {
         if !calm {
@@ -78,6 +90,7 @@ fn survey(s: &mut Sim) {
         let had = s.ops.coverage[k];
         let now = s.twin.coverage(&s.ops.sectors[k]);
         s.ops.coverage[k] = now;
+        s.ops.gaps[k] = s.twin.gap(&s.ops.sectors[k]);
         if had < 0.9 && now >= 0.9 && s.ops.fresh("sector", k, 0, s.time, f64::INFINITY) {
             s.note(None, Fact::Searched { sector: k });
         }

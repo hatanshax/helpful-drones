@@ -14,7 +14,7 @@ const GREETING: f64 = 5.0;
 /// Average weight of a person, kg.
 const WEIGHT: f64 = 62.0;
 /// Seconds it takes to climb aboard.
-const CLIMB: f64 = 3.0;
+pub const CLIMB: f64 = 3.0;
 
 fn say(s: &mut Sim, i: usize, fact: Fact) {
     let at = s.people[i].at.truncate();
@@ -23,6 +23,11 @@ fn say(s: &mut Sim, i: usize, fact: Fact) {
 
 fn advance(s: &mut Sim, i: usize, stage: Stage) {
     if s.people[i].advance(stage, s.time) {
+        if stage == Stage::Contacted {
+            // Talking tells where they really are.
+            let at = s.people[i].at;
+            s.reports.iter_mut().filter(|r| !r.gone && r.person == Some(i)).for_each(|r| r.at = at);
+        }
         let person = s.people[i].spec.id.clone();
         say(s, i, Fact::Progress { person, stage });
     }
@@ -139,7 +144,7 @@ pub fn walk(s: &mut Sim, dt: f64) {
         }
         let from = p.at.truncate();
         if p.path.is_empty() {
-            if p.talked < GREETING * 1.5 || !s.ops.fresh("way", i, 0, s.time, 4.0) {
+            if p.told < p.spec.story.len() || !s.ops.fresh("way", i, 0, s.time, 4.0) {
                 continue;
             }
             match crate::ops::crews::way(s, from, s.scenario.base, 5.0, false) {
@@ -148,7 +153,7 @@ pub fn walk(s: &mut Sim, dt: f64) {
                     (p.path, p.posture, p.wants) = (path.into(), Posture::Walking, None);
                     advance(s, i, Stage::Extracting);
                 }
-                Err(look) => s.people[i].wants = look,
+                Err(look) => (s.people[i].wants, s.people[i].open) = (look, false),
             }
             continue;
         }
@@ -185,7 +190,7 @@ pub fn board(s: &mut Sim, dt: f64) {
         let vel = s.world.body(id).vel;
         // Ducted jets are safe to approach as long as they only hold the boat in place.
         let calm = b.jets.iter().all(|j| j.abs() < 0.65);
-        let room = ((crate::vehicle::Boat::PAYLOAD - b.aboard()) / WEIGHT) as usize;
+        let full = b.aboard() + WEIGHT > crate::vehicle::Boat::PAYLOAD;
         let seated: Vec<usize> = (0..s.people.len()).filter(|i| s.people[*i].aboard == Some(k)).collect();
         for (seat, i) in seated.iter().enumerate() {
             s.people[*i].at = frame.point(seat_of(seat));
@@ -205,15 +210,15 @@ pub fn board(s: &mut Sim, dt: f64) {
             }
             continue;
         }
-        if !calm || room == 0 || s.units[k].harm.is_some() {
+        if !calm || full || s.units[k].harm.is_some() {
             continue;
         }
         let mut boarded = false;
         for i in 0..s.people.len() {
             let p = &s.people[i];
-            // Across to a pole or a car, or up the boarding ladder to a roof edge.
+            // Across to a pole or a car, or down the boarding ladder from a roof edge.
             let local = frame.inv_point(p.at);
-            let beside = local.x.abs() < 2.4 && local.y.abs() < 2.3 && (-1.0..2.3).contains(&local.z);
+            let beside = local.x.abs() < 2.5 && local.y.abs() < 2.4 && (-1.0..2.6).contains(&local.z);
             let still = {
                 let flow = if p.posture == Posture::Floating { s.water.as_ref().and_then(|w| w.at(p.at.truncate())).map_or(Vec2::ZERO, |h| h.flow) } else { Vec2::ZERO };
                 (vel.truncate() - flow).length() < 0.7
@@ -223,7 +228,7 @@ pub fn board(s: &mut Sim, dt: f64) {
                 continue;
             }
             s.people[i].climb += dt;
-            if s.people[i].climb > CLIMB && !boarded && seated.len() < room {
+            if s.people[i].climb > CLIMB && !boarded {
                 boarded = true;
                 let seat = seated.len();
                 let load = |b: &crate::vehicle::Boat| {

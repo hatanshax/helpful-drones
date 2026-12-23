@@ -3,7 +3,7 @@
 use hd_physics::{Fixed, Hull, Pose, Quat, Terrain, Vec2, Vec3, World};
 use hd_sim::env::{Air, Water, Weather};
 use hd_sim::vehicle::boat::{BEAM, LENGTH};
-use hd_sim::vehicle::{Boat, Crawler};
+use hd_sim::vehicle::{Boat, Crawler, Fix, Helm, Nav};
 use hd_sim::{DT, SUBSTEPS, Surface, layer};
 use std::sync::Arc;
 
@@ -83,6 +83,28 @@ fn climbs_stairs_with_flippers() {
     let up = w.body(c.body).pose.q * Vec3::Z;
     println!("on the stairs: {:?}, up {:.2}", place(&w, &c), up.z);
     assert!(place(&w, &c).z > 1.7 && up.z > 0.7);
+}
+
+#[test]
+fn rights_itself_with_its_flippers() {
+    for (name, lying) in [("on its back", std::f64::consts::PI), ("on its side", 1.8)] {
+        let mut w = ground(Surface::Asphalt, 0.0);
+        let mut c = Crawler::new(&mut w, Pose::new(Vec3::Z * 0.35, Quat::from_rotation_x(lying)));
+        let mut helm = Helm::default();
+        let mut upright = None;
+        for i in 0..(12.0 / DT) as usize {
+            let (f, vel) = (w.body(c.body).frame(), w.body(c.body).vel);
+            helm.crawler(&mut c, &w, &Nav { pos: f.p, vel, q: f.q, fix: Fix::Rtk, height: 0.0, touching: true }, DT);
+            c.think(&mut w, DT);
+            w.step(DT, SUBSTEPS, |w, _| c.actuate(w));
+            if (f.q * Vec3::Z).z > 0.95 {
+                upright.get_or_insert(i as f64 * DT);
+            }
+        }
+        let f = w.body(c.body).frame();
+        println!("{name}: upright after {upright:?} s, resting at {:.2} m", f.p.z);
+        assert!((f.q * Vec3::Z).z > 0.95 && f.p.z < 0.2);
+    }
 }
 
 #[test]

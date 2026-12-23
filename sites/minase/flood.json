@@ -6,7 +6,7 @@
     { "ja": "水の中の人は低体温で長くはもたない。浮き輪を先に。", "en": "People in the water have little time. Get a lifebuoy to them first." }
   ],
   "seed": 21,
-  "weather": { "wind": 6.0, "gust": 10.5, "from": 160, "rain": 12, "celsius": 13, "visibility": 2600, "hour": 6.6, "sky": "overcast" },
+  "weather": { "wind": 6.0, "gust": 10.5, "from": 160, "rain": 12, "celsius": 13, "visibility": 3600, "hour": 6.6, "sky": "overcast" },
   "flood": { "discharge": 1700, "tide": 0.9, "lead": 1000, "breach": { "from": [-94, -46], "to": [-68, -2], "sill": 3.1, "start": 240, "duration": 120 } },
   "base": [-40, 36],
   "landings": [[-33, 28]],
@@ -21,7 +21,7 @@
     {
       "id": "ryo", "name": { "ja": "中野 亮", "en": "Ryo Nakano" }, "age": 34, "look": "man_b",
       "at": [-54.4, -58.6], "spot": "water", "yaw": 90, "posture": "clinging",
-      "vitality": 0.66, "decline": 0.0, "call": "shout",
+      "needs": "life_buoy", "vitality": 0.66, "decline": 0.0, "call": "shout",
       "story": [
         { "ja": "電柱につかまってる！ 手がもう……感覚がない。", "en": "I'm holding on to a pole! I can't feel my hands." },
         { "ja": "ボートが見えた。そっちへ寄せてくれ！", "en": "I see the boat. Bring it alongside!" }
@@ -47,7 +47,7 @@
     {
       "id": "sayuri", "name": { "ja": "原田 小百合", "en": "Sayuri Harada" }, "age": 58, "look": "woman_b",
       "at": [80.0, -54.0], "spot": "top", "yaw": -90, "posture": "waving",
-      "vitality": 0.7, "decline": 0.014,
+      "needs": "medicine", "vitality": 0.7, "decline": 0.014,
       "story": [
         { "ja": "団地の屋上に避難しました。インスリンが流されてしまって。", "en": "We reached the roof of the flats. My insulin was washed away." },
         { "ja": "ふらふらします。薬だけでも届きませんか。", "en": "I feel faint. Could you get the medicine to me?" }
@@ -68,8 +68,8 @@
     { "name": { "ja": "堤防", "en": "Levee" }, "outline": [[-86, 44], [-66, 44], [-66, 150], [-86, 150]] }
   ],
   "events": [
-    { "kind": "note", "at": 20, "text": { "ja": "通報：中町の電柱に人がつかまっている。流れが速い。", "en": "Call received: a man is clinging to a utility pole in Nakamachi. Strong current." } },
-    { "kind": "note", "at": 120, "text": { "ja": "水防団の松井さんが戻らない。最後は橋の北の堤防で作業。", "en": "Mr Matsui of the flood corps has not come back. Last seen on the levee north of the bridge." } },
+    { "kind": "note", "at": 20, "place": [-52, -58], "text": { "ja": "通報：中町の電柱に人がつかまっている。流れが速い。", "en": "Call received: a man is clinging to a utility pole in Nakamachi. Strong current." } },
+    { "kind": "note", "at": 120, "place": [-80, 95], "text": { "ja": "水防団の松井さんが戻らない。最後は橋の北の堤防で作業。", "en": "Mr Matsui of the flood corps has not come back. Last seen on the levee north of the bridge." } },
     { "kind": "helicopter", "at": 720, "warning": 60, "seconds": 120, "line": [[310, 200, 150], [310, -300, 160]], "lift": ["sayuri"] }
   ],
   "props": []

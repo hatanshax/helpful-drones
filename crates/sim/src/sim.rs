@@ -205,7 +205,7 @@ impl Sim {
         }
         let mut people = scenario.people.iter().map(|p| place(p, &site, &world, water.as_ref())).collect::<Result<Vec<_>, _>>()?;
         let crews = scenario.crews.iter().map(|c| Crew::new(c, ground(c.at))).collect();
-        let mut twin = Twin::new(&world, &site.before);
+        let mut twin = Twin::new(&world, &site.before, |p| site.buildings.iter().any(|b| b.covers(p, 0.4)), site.spec.fences.iter().flat_map(|f| f.points.windows(2).map(|w| [w[0], w[1]])));
         for p in &mut people {
             p.solid = shape(p).map(|f| world.fix(f));
         }
@@ -221,7 +221,7 @@ impl Sim {
         log.add(0.0, None, Fact::Started);
         Ok(Self {
             trial: scenario.exam.clone().map(Trial::new),
-            ops: ops::State::new(units.len(), scenario.sectors.iter().map(|k| twin.inside(&k.outline)).collect()),
+            ops: ops::State::new(units.len(), site.buildings.len(), scenario.sectors.iter().map(|k| twin.inside(&k.outline)).collect()),
             leaks: scenario.leaks.clone(),
             scenario,
             site,

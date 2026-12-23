@@ -16,6 +16,8 @@ const BLINK: f64 = 0.2;
 const HEADINGS: usize = 24;
 /// The hull as two discs along the keel: their offset and radius, m.
 const DISC: (f64, f64) = (0.62, 0.74);
+/// Near enough to a place to rest there, m, and the current in which it has to point upstream for that, m/s.
+const REST: (f64, f64) = (0.7, 0.4);
 
 /// Where to go: a point, and the direction of the lane that leads through it unless it is the end.
 #[derive(Clone, Copy, Debug)]
@@ -105,12 +107,18 @@ impl Coxswain {
             let through = (to / pace).clamp_length_max(aim.limit) - now.flow;
             plans.push((if through.length() > 0.22 { through.y.atan2(through.x) } else { now.yaw }, through.length().min(Boat::SPEED)));
         }
+        // Once there it lies still, bow into the current if there is one, rather than chase every half metre.
+        let rest = (aim.lane.is_none() && to.length() < REST.0).then(|| {
+            let yaw = if now.flow.length() > REST.1 { (-now.flow.y).atan2(-now.flow.x) } else { now.yaw };
+            (yaw, (to / OUTLOOK - now.flow).dot(way(yaw)).clamp(-0.6, Boat::SPEED))
+        });
+        plans.extend(rest);
         let mut best = f64::INFINITY;
         let mut path = [Vec2::ZERO; STEPS];
         for plan in plans {
             let cost = self.weigh(now, plan, aim, &mut path);
             // Changing one's mind has to pay.
-            let cost = cost + 0.25 * wrap(plan.0 - self.choice.0).abs().min(1.0);
+            let cost = cost + if rest == Some(plan) { -0.8 } else { 0.25 * wrap(plan.0 - self.choice.0).abs().min(1.0) };
             if cost < best {
                 best = cost;
                 self.wake.clear();
@@ -129,7 +137,8 @@ impl Coxswain {
         // Already touching something, only pressing on into it counts as a new collision.
         let touching = self.room(at, yaw).min(0.0) - 0.03;
         // Coming alongside is done slowly and close; at speed it wants more room.
-        let berth = 0.2 + 0.16 * aim.limit;
+        let there = aim.lane.is_none() && (aim.at - now.at).length() < REST.0;
+        let berth = if there { 0.1 } else { 0.2 + 0.16 * aim.limit };
         let (mut worst, mut sum, mut fast) = (0.0_f64, 0.0, 0.0_f64);
         for (k, spot) in path.iter_mut().enumerate() {
             let t = dt * (k + 1) as f64;

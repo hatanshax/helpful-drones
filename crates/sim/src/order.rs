@@ -41,6 +41,20 @@ pub enum Order {
     },
     Mode { unit: String, mode: Mode },
     Go { unit: String, route: Vec<Stop> },
+    /// Finds its own way to a place on the shared map: round buildings and what is known to block it on the ground,
+    /// between the walls and out of the strongest current on the water, straight there in the air.
+    Reach {
+        unit: String,
+        x: f64,
+        y: f64,
+        #[serde(default)]
+        z: Option<f64>,
+        #[serde(default)]
+        speed: Option<f64>,
+        /// How close is close enough, m. As close as can be when left out.
+        #[serde(default)]
+        near: Option<f64>,
+    },
     Hold { unit: String },
     /// Height above home at which it returns.
     Transit { unit: String, height: f64 },
@@ -51,6 +65,12 @@ pub enum Order {
         pitch: f64,
         #[serde(default)]
         fov: Option<f64>,
+    },
+    /// Keeps the camera on a place while the vehicle moves; leave `at` out to let go.
+    Track {
+        unit: String,
+        #[serde(default)]
+        at: Option<Vec3>,
     },
     Thermal { unit: String, on: bool },
     Lamp { unit: String, on: bool },

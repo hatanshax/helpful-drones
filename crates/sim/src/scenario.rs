@@ -184,6 +184,9 @@ pub struct PersonSpec {
     /// Can go on foot once shown the way.
     #[serde(default)]
     pub walks: bool,
+    /// What would help most, as they will tell.
+    #[serde(default)]
+    pub needs: Option<Item>,
     /// Minutes a crew needs to free this person.
     #[serde(default)]
     pub pinned: f64,
@@ -225,8 +228,13 @@ pub enum Event {
         #[serde(default)]
         lift: Vec<String>,
     },
-    /// A radio message.
-    Note { at: f64, text: Text },
+    /// A radio message, with the place it speaks of if that is known.
+    Note {
+        at: f64,
+        text: Text,
+        #[serde(default)]
+        place: Option<Vec2>,
+    },
 }
 
 impl Event {

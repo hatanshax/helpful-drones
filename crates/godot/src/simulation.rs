@@ -1,0 +1,425 @@
+//! The one class the game talks to.
+
+use crate::axes::{flat, place, point, solid, view};
+use crate::convert::{to_value, to_variant};
+use crate::layout::{Batch, FINE, Layout, STRIDE, Strip};
+use godot::builtin::{Aabb, PackedByteArray, PackedFloat32Array, PackedVector2Array, PackedVector3Array, VarArray, VarDictionary, Vector2, Vector3, vdict};
+use godot::prelude::*;
+use half::f16;
+use hd_coach::{Coach, Guide, Post};
+use hd_link::frame::{Act, Figure, Frame, Machine};
+use hd_link::{Host, Operator, State};
+use hd_sim::order::Order;
+use hd_sim::physics::Terrain;
+use hd_sim::view::Board;
+use hd_sim::{Refusal, Scenario, Sim, layer};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::Receiver;
+
+/// Pictures of the surroundings, made on the simulation thread when something changed.
+#[derive(Default)]
+struct Pictures {
+    water: Option<Vec<u8>>,
+    smoke: Option<Vec<u8>>,
+    twin: Option<Vec<u8>>,
+    debris: Option<Vec<Batch>>,
+    seen: Seen,
+}
+
+/// What the display already has.
+#[derive(Clone, Copy, Default)]
+struct Seen {
+    water: f64,
+    smoke: f64,
+    twin: u64,
+    twin_at: f64,
+    debris: usize,
+}
+
+/// Seconds the player has to sort people before the command post does it.
+const PATIENCE: f64 = 25.0;
+
+struct CommandPost(Post);
+
+impl Operator for CommandPost {
+    fn act(&mut self, board: &Board) -> Vec<Order> {
+        let mut out = Vec::new();
+        self.0.act(board, &mut out);
+        out
+    }
+}
+
+struct Demonstration(Coach);
+
+impl Operator for Demonstration {
+    fn act(&mut self, board: &Board) -> Vec<Order> {
+        self.0.act(board)
+    }
+    fn told(&mut self, order: &Order, answer: &Result<(), Refusal>, time: f64) {
+        self.0.told(order, answer, time);
+    }
+}
+
+#[derive(GodotClass)]
+#[class(base=RefCounted, init)]
+struct Simulation {
+    host: Option<Host>,
+    pictures: Option<Receiver<Pictures>>,
+    seen: Seen,
+    board: Option<Arc<Board>>,
+    guide: Guide,
+    boom: Option<Receiver<f64>>,
+    #[init(val = 1.0)]
+    free: f64,
+}
+
+#[godot_api]
+impl Simulation {
+    /// Heads of all scenarios below a folder of sites, as dictionaries, in order of file name.
+    #[func]
+    fn list(sites: GString) -> VarArray {
+        let sites = PathBuf::from(sites.to_string());
+        let folders = |p: &PathBuf| std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
+        let mut names: Vec<String> = Vec::new();
+        for site in folders(&sites).into_iter().filter(|p| p.join("site.json").exists()) {
+            for file in folders(&site).into_iter().filter(|f| f.extension().is_some_and(|e| e == "json") && f.file_name().is_some_and(|n| n != "site.json")) {
+                if let (Some(a), Some(b)) = (site.file_name(), file.file_stem()) {
+                    names.push(format!("{}/{}", a.to_string_lossy(), b.to_string_lossy()));
+                }
+            }
+        }
+        names.sort();
+        names
+            .iter()
+            .filter_map(|n| {
+                let s = Scenario::read(&sites, n).ok()?;
+                let mut v = serde_json::to_value(&s).ok()?;
+                let o = v.as_object_mut()?;
+                // The menu needs no answers to the mission.
+                for secret in ["people", "falls", "events", "leaks", "props"] {
+                    o.remove(secret);
+                }
+                o.insert("name".into(), n.as_str().into());
+                Some(to_variant(&v))
+            })
+            .collect()
+    }
+
+    /// Loads in the background; watch [`Self::state`].
+    #[func]
+    fn open(&mut self, sites: GString, name: GString) {
+        let (sites, name) = (PathBuf::from(sites.to_string()), name.to_string());
+        self.guide = Guide::default();
+        (self.pictures, self.seen, self.board) = (None, Seen { water: -1.0, smoke: -1.0, ..Default::default() }, None);
+        self.host = Some(Host::start(move || Sim::open(&sites, &name)));
+    }
+
+    #[func]
+    fn close(&mut self) {
+        self.host = None;
+    }
+
+    /// `none`, `loading`, `running` or what went wrong.
+    #[func]
+    fn state(&self) -> GString {
+        match self.host.as_ref().map(Host::state) {
+            None => "none".into(),
+            Some(State::Loading) => "loading".into(),
+            Some(State::Running) => "running".into(),
+            Some(State::Failed(why)) => why.as_str().into(),
+        }
+    }
+
+    /// All that stays put, once running. Takes a moment.
+    #[func]
+    fn scenery(&self) -> VarDictionary {
+        let Some(Ok((layout, mut d))) = self.host.as_ref().map(|h| h.with(|s| (Layout::of(s), about(s))).recv()) else { return VarDictionary::new() };
+        let mut out = d.dictionary();
+        out.set("batches", &batches(&layout.batches));
+        out.set("paint", &vdict! { "nx" => layout.fine[0] as i64, "ny" => layout.fine[1] as i64, "cell" => FINE, "data" => &PackedByteArray::from(layout.paint) });
+        out.set("woods", &PackedByteArray::from(layout.woods));
+        out.set("marks", &strip(&layout.marks));
+        out.set("wires", &strip(&layout.wires));
+        out
+    }
+
+    /// The instant to draw, `delta` seconds after the previous one.
+    #[func]
+    fn frame(&mut self, delta: f64) -> VarDictionary {
+        self.host.as_mut().and_then(|h| h.frame(delta)).map_or_else(VarDictionary::new, |f| frame(&f))
+    }
+
+    /// Water, smoke, map and debris, each only when it changed since the last call.
+    #[func]
+    fn pictures(&mut self) -> VarDictionary {
+        let mut out = VarDictionary::new();
+        let Some(host) = &self.host else { return out };
+        if let Some(ready) = &self.pictures {
+            let Ok(p) = ready.try_recv() else { return out };
+            self.seen = p.seen;
+            self.pictures = None;
+            for (key, data) in [("water", p.water), ("smoke", p.smoke), ("twin", p.twin)] {
+                if let Some(data) = data {
+                    out.set(key, &PackedByteArray::from(data));
+                }
+            }
+            if let Some(d) = p.debris {
+                out.set("debris", &batches(&d));
+            }
+        }
+        let seen = self.seen;
+        self.pictures = Some(host.with(move |s| picture(s, seen)));
+        out
+    }
+
+    /// What the control station knows. The same dictionary comes back until there is a newer one.
+    #[func]
+    fn board(&mut self) -> VarDictionary {
+        let Some(board) = self.host.as_ref().and_then(Host::board) else { return VarDictionary::new() };
+        self.board = Some(board.clone());
+        serde_json::to_value(&*board).map_or_else(|_| VarDictionary::new(), |v| to_variant(&v).to())
+    }
+    /// Simulated time of the newest board; negative when there is none.
+    #[func]
+    fn board_time(&self) -> f64 {
+        self.host.as_ref().and_then(Host::board).map_or(-1.0, |b| b.time)
+    }
+
+    #[func]
+    fn facts(&self, from: i64) -> VarArray {
+        let Some(host) = &self.host else { return VarArray::new() };
+        host.facts(from.max(0) as usize).iter().filter_map(|e| serde_json::to_value(e).ok()).map(|v| to_variant(&v)).collect()
+    }
+
+    /// Gives an order. False if it makes no sense; refusals come through [`Self::refused`].
+    #[func]
+    fn order(&self, order: VarDictionary) -> bool {
+        match (serde_json::from_value::<Order>(to_value(&order.to_variant())), &self.host) {
+            (Ok(order), Some(host)) => {
+                host.order(order);
+                true
+            }
+            (Err(why), _) => {
+                godot_error!("order {order}: {why}");
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// Orders turned down since the last call, each as `order` and `refusal`.
+    #[func]
+    fn refused(&mut self) -> VarArray {
+        let Some(host) = &self.host else { return VarArray::new() };
+        let plain = |v: serde_json::Result<serde_json::Value>| v.map_or(Variant::nil(), |v| to_variant(&v));
+        let turned = host.refused();
+        if let Some(board) = &self.board {
+            turned.iter().for_each(|(order, why)| self.guide.refused(board, order, why));
+        }
+        turned.iter().map(|(o, r)| vdict! { "order" => &plain(serde_json::to_value(o)), "refusal" => &plain(serde_json::to_value(r)) }.to_variant()).collect()
+    }
+
+    /// Simulated seconds per second; zero pauses.
+    #[func]
+    fn set_speed(&self, speed: f64) {
+        if let Some(h) = &self.host {
+            h.set_speed(speed);
+        }
+    }
+    #[func]
+    fn pace(&self) -> f64 {
+        self.host.as_ref().map_or(0.0, Host::pace)
+    }
+
+    /// Who else is at the controls: `coach` demonstrates the mission, `post` sorts people and sends crews, empty nobody.
+    #[func]
+    fn staff(&self, who: GString) {
+        let Some(h) = &self.host else { return };
+        h.seat(match who.to_string().as_str() {
+            "coach" => Some(Box::new(Demonstration(Coach::default())) as Box<dyn Operator>),
+            "post" => Some(Box::new(CommandPost(Post::new(PATIENCE)))),
+            _ => None,
+        });
+    }
+
+    /// The next step by the book for a vehicle: `step`, `person`, `place`, `at` and `orders`; empty when there is none.
+    #[func]
+    fn advice(&mut self, unit: i64, assisted: bool) -> VarDictionary {
+        let Some(board) = &self.board else { return VarDictionary::new() };
+        let Some(a) = usize::try_from(unit).ok().and_then(|k| self.guide.next(board, k, assisted)) else { return VarDictionary::new() };
+        let mut out: VarDictionary = serde_json::to_value(&a).map_or_else(|_| VarDictionary::new(), |v| to_variant(&v).to());
+        if let Some(at) = a.at {
+            out.set("at", point(at));
+        }
+        out
+    }
+
+    /// How much of the way from one point to another is free, 0 to 1: for a camera on a boom. The answer is that to the
+    /// call before, so that nobody waits for it.
+    #[func]
+    fn free_way(&mut self, from: Vector3, to: Vector3) -> f64 {
+        let Some(host) = &self.host else { return 1.0 };
+        if let Some(answer) = &self.boom {
+            let Ok(free) = answer.try_recv() else { return self.free };
+            self.free = free;
+        }
+        let (a, way) = (place(from), place(to) - place(from));
+        let far = way.length().max(1e-6);
+        self.boom = Some(host.with(move |s| s.world.ray(a, way / far, far, layer::SOLID, None).map_or(1.0, |h| (h.distance / far).clamp(0.0, 1.0))));
+        self.free
+    }
+
+    /// Runs ahead without drawing, for tests and pictures.
+    #[func]
+    fn skip(&self, seconds: f64) {
+        if let Some(h) = &self.host {
+            let _ = h.with(move |s| s.run(seconds)).recv();
+        }
+    }
+}
+
+/// Static facts, gathered on the simulation thread and turned into variants on the caller's.
+struct About {
+    plain: serde_json::Value,
+    now: Terrain,
+    before: Terrain,
+    water: Option<(hd_sim::physics::Vec2, f64, [usize; 2])>,
+    waves: Vec<f32>,
+    smoke: Option<(hd_sim::physics::Vec3, f64, [usize; 3])>,
+    twin: (hd_sim::physics::Vec2, f64, [usize; 2]),
+}
+
+fn about(s: &Sim) -> About {
+    let text = |v: &hd_sim::site::Text| serde_json::json!({ "ja": v.ja, "en": v.en });
+    About {
+        plain: serde_json::json!({
+            "scenario": s.scenario,
+            "site": { "id": s.site.spec.id, "name": text(&s.site.spec.name), "geo": s.site.spec.geo, "river": s.site.spec.river, "places": s.site.spec.places, "roads": s.site.spec.roads, "far": s.site.spec.far, "folder": s.site.root, "grid": s.site.spec.grid },
+            "buildings": s.site.buildings.iter().map(|b| serde_json::json!({
+                "id": b.spec.id, "outline": b.outline(), "ruined": b.ruin.is_some(), "kind": b.spec.kind, "name": b.spec.name, "at": b.frame.p, "yaw": b.spec.yaw, "size": b.spec.size, "floors": b.spec.floors,
+            })).collect::<Vec<_>>(),
+            "units": s.units.iter().map(|u| serde_json::json!({ "id": u.id, "model": u.model, "name": text(&u.name), "nozzle": u.nozzle, "mount": u.eye.mount })).collect::<Vec<_>>(),
+        }),
+        now: s.site.now.clone(),
+        before: s.site.before.clone(),
+        water: s.water.as_ref().map(|w| (w.origin, w.cell, [w.nx, w.ny])),
+        waves: s.water.as_ref().map_or(Vec::new(), |w| w.ripples.iter().flat_map(|r| [r.k.x as f32, -r.k.y as f32, r.omega as f32, r.amp as f32, r.phase as f32]).collect()),
+        smoke: s.smoke.as_ref().map(|k| (k.origin, k.cell, k.n)),
+        twin: (s.twin.origin, hd_sim::twin::CELL, [s.twin.nx, s.twin.ny]),
+    }
+}
+
+impl About {
+    fn dictionary(&mut self) -> VarDictionary {
+        let mut d: VarDictionary = to_variant(&self.plain).to();
+        let g = &self.now;
+        d.set(
+            "ground",
+            &vdict! {
+                "origin" => flat(g.origin), "cell" => g.cell, "nx" => g.nx as i64, "ny" => g.ny as i64,
+                "heights" => &PackedFloat32Array::from(&g.heights[..]), "before" => &PackedFloat32Array::from(&self.before.heights[..]), "surface" => &PackedByteArray::from(&g.surface[..]),
+            },
+        );
+        if let Some((o, cell, n)) = self.water {
+            d.set("water", &vdict! { "origin" => flat(o), "cell" => cell, "nx" => n[0] as i64, "ny" => n[1] as i64, "waves" => &PackedFloat32Array::from(&self.waves[..]) });
+        }
+        if let Some((o, cell, n)) = self.smoke {
+            d.set("smoke", &vdict! { "origin" => point(o), "cell" => cell, "nx" => n[0] as i64, "ny" => n[1] as i64, "nz" => n[2] as i64 });
+        }
+        let (o, cell, n) = self.twin;
+        d.set("twin", &vdict! { "origin" => flat(o), "cell" => cell, "nx" => n[0] as i64, "ny" => n[1] as i64 });
+        d
+    }
+}
+
+fn batches(list: &[Batch]) -> VarArray {
+    list.iter()
+        .map(|b| {
+            let (lo, hi) = (point(b.lo), point(b.hi));
+            let (min, max) = (Vector3::new(lo.x, lo.y, hi.z), Vector3::new(hi.x, hi.y, lo.z));
+            vdict! { "name" => b.name.as_str(), "count" => (b.data.len() / STRIDE) as i64, "data" => &PackedFloat32Array::from(&b.data[..]), "bounds" => Aabb::new(min, max - min) }.to_variant()
+        })
+        .collect()
+}
+
+fn strip(s: &Strip) -> VarDictionary {
+    vdict! {
+        "at" => &s.at.iter().map(|p| point(*p)).collect::<PackedVector3Array>(),
+        "normal" => &s.normal.iter().map(|p| point(*p)).collect::<PackedVector3Array>(),
+        "uv" => &s.uv.iter().map(|p| Vector2::new(p.x as f32, p.y as f32)).collect::<PackedVector2Array>(),
+    }
+}
+
+fn picture(s: &mut Sim, seen: Seen) -> Pictures {
+    let mut out = Pictures { seen, ..Default::default() };
+    // Calm rivers look the same all day; floods are drawn anew ten times a second.
+    if let Some(w) = s.water.as_ref().filter(|w| seen.water < 0.0 || (!w.steady && (s.time - seen.water).abs() > 0.095)) {
+        out.water = Some(w.frame().flat_map(|c| c.map(|v| f16::from_f32(v).to_le_bytes())).flatten().collect());
+        out.seen.water = s.time;
+    }
+    if let Some(k) = s.smoke.as_ref().filter(|_| seen.smoke < 0.0 || (s.time - seen.smoke).abs() > 0.095) {
+        out.smoke = Some(k.frame().into_flattened());
+        out.seen.smoke = s.time;
+    }
+    if s.twin.version != seen.twin && (seen.twin == 0 || (s.time - seen.twin_at).abs() > 0.45) {
+        out.twin = Some(s.twin.picture(s.water.as_ref()).into_flattened());
+        (out.seen.twin, out.seen.twin_at) = (s.twin.version, s.time);
+    }
+    if s.debris.len() != seen.debris {
+        out.debris = Some(Layout::debris(s));
+        out.seen.debris = s.debris.len();
+    }
+    out
+}
+
+fn frame(f: &Frame) -> VarDictionary {
+    vdict! {
+        "time" => f.time,
+        "units" => &f.units.iter().map(|u| machine(u).to_variant()).collect::<VarArray>(),
+        "people" => &f.people.iter().map(|p| figure(p).to_variant()).collect::<VarArray>(),
+        "crews" => &f.crews.iter().map(|c| vdict! { "at" => point(c.at), "yaw" => c.yaw, "act" => match c.act {
+            Act::Stand => "stand", Act::Walk => "walk", Act::Run => "run", Act::Kneel => "kneel", Act::Carry => "carry", Act::Down => "down",
+        } }.to_variant()).collect::<VarArray>(),
+        "parcels" => &f.parcels.iter().map(|p| vdict! { "item" => &to_variant(&serde_json::to_value(p.item).unwrap_or_default()), "pose" => solid(&p.pose), "taken" => p.taken }.to_variant()).collect::<VarArray>(),
+        "flames" => &f.flames.iter().map(|p| vdict! { "at" => point(p.at), "radius" => p.radius, "power" => p.power }.to_variant()).collect::<VarArray>(),
+        "visitor" => &f.visitor.map_or(Variant::nil(), |p| point(p).to_variant()),
+        "stream" => &f.stream.iter().map(|p| point(*p)).collect::<PackedVector3Array>(),
+        "shake" => point(f.shake),
+        "wind" => point(f.wind),
+    }
+}
+
+fn machine(m: &Machine) -> VarDictionary {
+    vdict! {
+        "pose" => solid(&m.pose.0),
+        "eye" => view(&m.eye.0),
+        "fov" => m.fov,
+        "spins" => &m.spins.iter().map(|s| *s as f32).collect::<PackedFloat32Array>(),
+        "flippers" => &m.flippers.iter().map(|s| *s as f32).collect::<PackedFloat32Array>(),
+        "belts" => Vector2::new(m.belts[0] as f32, m.belts[1] as f32),
+        "jets" => Vector2::new(m.jets[0] as f32, m.jets[1] as f32),
+        "mast" => m.mast,
+        "lamp" => m.lamp,
+        "thermal" => m.thermal,
+        "broken" => m.broken,
+        "height" => m.height,
+        "push" => m.push,
+        "hook" => &m.hook.map_or(Variant::nil(), |p| point(p).to_variant()),
+    }
+}
+
+fn figure(p: &Figure) -> VarDictionary {
+    vdict! {
+        "at" => point(p.at),
+        "yaw" => p.yaw,
+        "posture" => &to_variant(&serde_json::to_value(p.posture).unwrap_or_default()),
+        "awake" => p.awake,
+        "calling" => p.calling,
+        "buoy" => p.buoy,
+        "climb" => p.climb,
+        "aboard" => p.aboard.map_or(-1, |k| k as i64),
+        "carried" => p.carried,
+        "safe" => p.safe,
+    }
+}

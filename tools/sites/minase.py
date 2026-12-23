@@ -13,6 +13,7 @@ import numpy as np
 from scipy import ndimage
 
 sys.path.insert(0, str(Path(__file__).parent))
+import far  # noqa: E402
 from ground import SURFACE, Land, curve, mix, save, scatter, smooth, write  # noqa: E402
 
 OUT = Path(__file__).resolve().parents[2] / "sites" / "minase"
@@ -272,11 +273,81 @@ places = [
     dict(name=dict(ja="浜町", en="Hamacho"), at=(0, -165, 3)),
 ]
 
+# --- Beyond the edge -----------------------------------------------------------------------------------------
+noise = far.Noise(23)
+upstream = curve([(-168, 330), (-206, 520), (-150, 780), (-40, 1050), (-80, 1400), (60, 1800), (90, 2400), (260, 3900)], 8.0)
+to_river = far.near(upstream)
+
+
+def coast(px):
+    return -252 - 0.42 * np.maximum(px - 330, 0) - 0.55 * np.maximum(-px - 330, 0) + 60 * np.sin(px / 210) * smooth(330, 700, np.abs(px))
+
+
+def landform(px, py):
+    """Hills on both sides of a valley that narrows inland, and headlands around a bay."""
+    dr, ir = to_river(px, py)
+    rx = np.where(py > 320, upstream[ir, 0], -166)
+    up = np.maximum(py - 320, 0)
+    level = 2.9 + 0.0032 * (py + 200) + 0.000008 * up**2
+    e = np.maximum(px - (rx + np.maximum(302 - 0.11 * up, 90) + 7 * np.sin(py / 55)), 0)
+    w = np.maximum(-(px - (rx - np.maximum(56 + 0.05 * up, 50) - 9 * np.sin(py / 70 + 1))), 0)
+    rough, ridge = noise(px, py, 90, 4), noise(px, py, 620, 6, 0.48, ridged=True)
+    d = np.maximum(e, w)
+    slope = 0.38 * d**1.08
+    high = 95 + 200 * smooth(150, 1300, d) * (0.75 + 0.55 * ridge) + 60 * ridge * smooth(100, 500, d)
+    hill = high * (1 - np.exp(-slope / np.maximum(high, 20))) * (1 + 0.16 * rough * smooth(0, 60, d))
+    z = level + hill
+    # The river between its dykes.
+    crest = level + 3.1 * np.exp(-up / 900)
+    z = np.where((dr < 45) & (py > 300), np.select([dr < 17, dr < 33, dr < 37], [level - 2.6, mix(level - 2.4, crest, (dr - 17) / 16), crest], mix(crest, level, (dr - 37) / 8)), z)
+    # Cliffs and beaches fall to the sea.
+    out = coast(px) - py
+    z = np.where(out > -120, np.minimum(z, np.maximum(-0.9 * out, 0) + 2.0 * smooth(20, -20, out)), z)
+    return np.where(out > 6, np.minimum(z, -1.0 - 0.05 * out), z)
+
+
+def shore(px, py):
+    dr, _ = to_river(px, py)
+    return np.minimum(np.where(py > 300, dr - 17, 1e3), py - coast(px))
+
+
+def cover(px, py, z, steep):
+    wood = smooth(0.10, 0.22, steep) * (0.82 + 0.18 * noise(px, py, 160, 3))
+    dr, _ = to_river(px, py)
+    flat = smooth(0.06, 0.02, steep) * smooth(48, 80, dr)
+    town = flat * smooth(0.02, 0.22, noise(px, py, 420, 2) + 0.25 * smooth(1400, 400, py) - 0.12)
+    return wood * (z > 0.5), town * (py > 300)
+
+
+round_, heights, picture = far.around(land, landform, shore, cover)
+outside = np.random.default_rng(17)
+on = lambda px, py: far.height_at(round_, heights, px, py)  # noqa: E731
+round_["houses"] = []
+for px in np.arange(-96, 112, 23.0):
+    for py in np.arange(338, 900, 26.0):
+        dr, _ = to_river(px, py)
+        if dr < 62 or abs(px - 137 + (py - 335) * 0.1) < 20 or outside.random() < 0.35 + 0.5 * smooth(420, 900, py):
+            continue
+        at = (px + outside.uniform(-3, 3), py + outside.uniform(-4, 4))
+        size = (float(outside.choice([8, 10, 10, 12])) * 0.91, float(outside.choice([6, 8])) * 0.91)
+        round_["houses"].append(dict(id=f"o{len(round_['houses'])}", kind="house", at=at, z=on(*at), yaw=float(outside.choice([0, 90, 180, 270]) + outside.normal() * 4), size=size,
+                                     floors=int(outside.random() < 0.75) + 1, wall=str(outside.choice(WALLS)), skin=str(outside.choice(ROOFS)), seed=1000 + len(round_["houses"])))
+round_["trees"] = dict(cedar=[], oak=[])
+px, py = outside.uniform(-620, 620, (2, 60000))
+gx = (landform(px + 3, py) - landform(px - 3, py)) / 6
+gy = (landform(px, py + 3) - landform(px, py - 3)) / 6
+keep = (np.maximum(np.abs(px), np.abs(py)) > 323) & (np.hypot(gx, gy) > 0.17) & (shore(px, py) > 14)
+keep &= outside.random(len(px)) < np.interp(np.maximum(np.abs(px), np.abs(py)), [320, 420, 620], [0.55, 0.30, 0.10])
+species = noise(px, py, 70, 2)
+for a, b, k in zip(px[keep], py[keep], species[keep]):
+    round_["trees"]["cedar" if k > -0.12 else "oak"].append([a, b, on(a, b), float(outside.uniform(0.85, 1.35)), float(outside.uniform(0, 360))])
+far.save(OUT, heights, picture)
+
 site = dict(
     id="minase", name=dict(ja="水無瀬町", en="Minase"), credit="Fictional town, authored for this project.",
     geo=dict(lat=37.2, lon=136.6, alt=0.0), grid=dict(origin=(-320.0, -320.0), cell=1.0, nx=land.n, ny=land.n),
     river=dict(inflow=[(-178, 304), (-148, 318)], course=(0.16, -0.99), shore=-262.0, tide=0.0),
-    roads=roads, buildings=buildings, fences=fences, poles=poles, wires=wires, bridges=[bridge], props=props, places=places, trees=trees)
+    roads=roads, buildings=buildings, fences=fences, poles=poles, wires=wires, bridges=[bridge], props=props, places=places, trees=trees, far=round_)
 write(OUT, "site.json", site)
 save(OUT, None, land)
 
@@ -309,7 +380,7 @@ for px, py in [(20, -138), (-24, -188), (56, -120), (-52, -160)]:
     after.kind[r < 3.4] = SURFACE["sand"]
 save(OUT, "quake", after)
 
-print(f"{len(buildings)} buildings, {len(fences)} fences, {len(poles)} poles, {len(props)} props, {sum(map(len, trees.values()))} trees; heights {land.z.min():.1f} to {land.z.max():.1f} m")
+print(f"{len(buildings)} buildings, {len(fences)} fences, {len(poles)} poles, {len(props)} props, {sum(map(len, trees.values()))} trees; heights {land.z.min():.1f} to {land.z.max():.1f} m; around it {len(round_['houses'])} houses, {sum(map(len, round_['trees'].values()))} trees")
 
 if "--preview" in sys.argv:
     from PIL import Image, ImageDraw

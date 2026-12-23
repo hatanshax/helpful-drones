@@ -55,6 +55,13 @@ impl Sim {
                 let k = self.ready(&unit)?;
                 self.go(k, &route)
             }
+            Order::Reach { unit, x, y, z, speed, near } => {
+                let k = self.ready(&unit)?;
+                let to = Vec2::new(x, y);
+                let way = self.way(k, to, near)?;
+                let route: Vec<Stop> = way.into_iter().map(|p| Stop { x: p.x, y: p.y, z, speed, heading: None, pause: 0.0 }).collect();
+                self.go(k, &route)
+            }
             Order::Transit { unit, height } => {
                 let k = self.ready(&unit)?;
                 let Craft::Air(c) = &mut self.units[k].craft else { return Err(Refusal::NotFitted) };
@@ -66,6 +73,12 @@ impl Sim {
                 let eye = &mut self.units[k].eye;
                 let fov = fov.unwrap_or(eye.want.2);
                 eye.aim(yaw, pitch, fov);
+                self.units[k].gaze = None;
+                Ok(())
+            }
+            Order::Track { unit, at } => {
+                let k = self.ready(&unit)?;
+                self.units[k].gaze = at;
                 Ok(())
             }
             Order::Thermal { unit, on } => {
@@ -317,6 +330,18 @@ impl Sim {
                 Ok(())
             }
         }
+    }
+
+    /// How this vehicle gets to a place, as far as the shared map tells.
+    fn way(&self, k: usize, to: Vec2, near: Option<f64>) -> Result<Vec<Vec2>, Refusal> {
+        let from = self.units[k].nav.pos.truncate();
+        let marked = |p: Vec2| self.reports.iter().any(|r| !r.gone && r.mark == Mark::Blocked && (r.at.truncate() - p).length() < 3.0) as u8 as f64;
+        let way = match &self.units[k].craft {
+            Craft::Air(_) => return Ok(vec![to]),
+            Craft::Ground(_) => self.twin.drive(from, to, near, self.water.as_ref(), marked),
+            Craft::Sea(_) => self.water.as_ref().and_then(|w| self.twin.sail(from, to, near, w)),
+        };
+        way.filter(|w| !w.is_empty()).ok_or(Refusal::NoRoute { look: None })
     }
 
     /// Whether a vehicle stands where people can work on it.

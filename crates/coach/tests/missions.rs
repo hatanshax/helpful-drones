@@ -11,7 +11,7 @@ fn sites() -> PathBuf {
 
 fn play(name: &str, seconds: f64) -> Sim {
     let mut sim = Sim::open(&sites(), name).expect("scenario loads");
-    let mut coach = Coach::new(name).expect("a demonstration exists");
+    let mut coach = Coach::default();
     coach.play(&mut sim, seconds);
     sim
 }

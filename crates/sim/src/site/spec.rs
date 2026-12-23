@@ -181,6 +181,32 @@ pub struct Spec {
     /// Named places for briefings, the map and spoken reports.
     #[serde(default)]
     pub places: Vec<Place>,
+    #[serde(default)]
+    pub far: Option<Far>,
+}
+
+/// Land around the grid, for the eye only: heights on square rings from the grid's edge outwards in `far.f32`, and what
+/// covers it in `far.png` (distance to a shore, woodland, settlement).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Far {
+    /// Half widths.
+    pub rings: Vec<f64>,
+    /// Samples along one side of a ring.
+    pub side: usize,
+    /// Half the width of the picture.
+    pub reach: f64,
+    #[serde(default, skip_serializing)]
+    pub houses: Vec<Outlier>,
+    /// By species: x, y, z, scale, yaw.
+    #[serde(default, skip_serializing)]
+    pub trees: std::collections::BTreeMap<String, Vec<[f64; 5]>>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Outlier {
+    pub z: f64,
+    #[serde(flatten)]
+    pub building: Building,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

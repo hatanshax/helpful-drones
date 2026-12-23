@@ -1,0 +1,238 @@
+//! One instant as it really is, for whoever draws it. Unlike the operator's [`Board`](hd_sim::view::Board),
+//! which only knows what the vehicles report.
+
+use hd_sim::ops::{CLIMB, seat_of};
+use hd_sim::people::{Stage, Work};
+use hd_sim::physics::{Pose, Vec3};
+use hd_sim::scenario::Posture;
+use hd_sim::{Craft, Item, Sim};
+use std::f64::consts::{PI, TAU};
+
+#[derive(Clone, Debug, Default)]
+pub struct Machine {
+    pub pose: Pose3,
+    pub eye: Pose3,
+    pub fov: f64,
+    /// Rotor speeds, rad/s, positive counter-clockwise seen from above.
+    pub spins: Vec<f64>,
+    /// Flipper angles: front left, front right, rear left, rear right.
+    pub flippers: [f64; 4],
+    /// Track speeds, m/s, left and right.
+    pub belts: [f64; 2],
+    /// Water jets, -1 to 1, left and right.
+    pub jets: [f64; 2],
+    pub mast: f64,
+    pub lamp: bool,
+    pub thermal: bool,
+    pub broken: bool,
+    /// Metres above whatever is below, and downward push of the rotors in newtons.
+    pub height: f64,
+    pub push: f64,
+    /// Where the winch line ends.
+    pub hook: Option<Vec3>,
+}
+
+/// A pose that has a neutral value, for building frames up.
+#[derive(Clone, Copy, Debug)]
+pub struct Pose3(pub Pose);
+
+impl Default for Pose3 {
+    fn default() -> Self {
+        Self(Pose::IDENTITY)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Figure {
+    pub at: Vec3,
+    pub yaw: f64,
+    pub posture: Posture,
+    pub awake: bool,
+    pub calling: bool,
+    pub buoy: bool,
+    /// Climbing into a boat, 0 to 1.
+    pub climb: f64,
+    pub aboard: Option<usize>,
+    pub carried: bool,
+    pub safe: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act {
+    Stand,
+    Walk,
+    Run,
+    /// Working on their knees.
+    Kneel,
+    /// Walking with a stretcher.
+    Carry,
+    Down,
+}
+
+#[derive(Clone, Debug)]
+pub struct Walker {
+    pub at: Vec3,
+    pub yaw: f64,
+    pub act: Act,
+}
+
+#[derive(Clone, Debug)]
+pub struct Parcel {
+    pub item: Item,
+    pub pose: Pose,
+    pub taken: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Flame {
+    pub at: Vec3,
+    pub radius: f64,
+    /// kW.
+    pub power: f64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Frame {
+    pub time: f64,
+    pub units: Vec<Machine>,
+    pub people: Vec<Figure>,
+    pub crews: Vec<Walker>,
+    pub parcels: Vec<Parcel>,
+    pub flames: Vec<Flame>,
+    /// Crewed helicopter.
+    pub visitor: Option<Vec3>,
+    /// Points along the hose stream.
+    pub stream: Vec<Vec3>,
+    /// Acceleration of the ground, m/s2.
+    pub shake: Vec3,
+    pub wind: Vec3,
+    /// Pieces that came down since the start; they only ever grow in number.
+    pub debris: usize,
+}
+
+impl Frame {
+    pub fn of(s: &Sim) -> Self {
+        Self {
+            time: s.time,
+            units: (0..s.units.len()).map(|k| machine(s, k)).collect(),
+            people: (0..s.people.len()).map(|i| figure(s, i)).collect(),
+            crews: s
+                .crews
+                .iter()
+                .map(|c| Walker {
+                    at: c.at,
+                    yaw: c.yaw,
+                    act: match c.work {
+                        Work::Hurt => Act::Down,
+                        Work::Carrying { .. } if c.walking => Act::Carry,
+                        Work::Freeing { .. } | Work::Closing { .. } => Act::Kneel,
+                        _ if c.walking => if c.hurry { Act::Run } else { Act::Walk },
+                        _ => Act::Stand,
+                    },
+                })
+                .collect(),
+            parcels: s.drops.iter().map(|d| Parcel { item: d.item, pose: s.world.body(d.body).frame(), taken: d.taken }).collect(),
+            flames: s.fires.fuels.iter().filter(|f| f.power > 1.0).map(|f| Flame { at: f.at, radius: f.radius, power: f.power }).collect(),
+            visitor: s.visitor.as_ref().and_then(|v| v.at(s.time)),
+            stream: s.jet.clone(),
+            shake: s.quake.as_ref().map_or(Vec3::ZERO, |(q, start)| q.at(s.time - start)),
+            wind: s.air.way().extend(0.0) * s.air.mean(10.0),
+            debris: s.debris.len(),
+        }
+    }
+
+    /// The instant between this and a later one.
+    pub fn blend(&self, next: &Self, t: f64) -> Self {
+        if t <= 0.0 {
+            return self.clone();
+        }
+        let mut out = next.clone();
+        let mix = |a: f64, b: f64| a + (b - a) * t;
+        out.time = mix(self.time, next.time);
+        out.shake = self.shake.lerp(next.shake, t);
+        for (o, a) in out.units.iter_mut().zip(&self.units) {
+            o.pose.0 = between(&a.pose.0, &o.pose.0, t);
+            o.eye.0 = between(&a.eye.0, &o.eye.0, t);
+            o.fov = mix(a.fov, o.fov);
+            o.hook = a.hook.zip(o.hook).map(|(p, q)| p.lerp(q, t)).or(o.hook);
+            for i in 0..4 {
+                o.flippers[i] = mix(a.flippers[i], o.flippers[i]);
+            }
+        }
+        for (o, a) in out.people.iter_mut().zip(&self.people) {
+            // Being set down or lifted is a jump, not a slide.
+            if (a.at - o.at).length() < 1.0 {
+                (o.at, o.yaw) = (a.at.lerp(o.at, t), turn(a.yaw, o.yaw, t));
+            }
+        }
+        for (o, a) in out.crews.iter_mut().zip(&self.crews) {
+            (o.at, o.yaw) = (a.at.lerp(o.at, t), turn(a.yaw, o.yaw, t));
+        }
+        for (o, a) in out.parcels.iter_mut().zip(&self.parcels) {
+            o.pose = between(&a.pose, &o.pose, t);
+        }
+        out.visitor = self.visitor.zip(next.visitor).map(|(a, b)| a.lerp(b, t)).or(next.visitor);
+        out
+    }
+}
+
+fn between(a: &Pose, b: &Pose, t: f64) -> Pose {
+    Pose::new(a.p.lerp(b.p, t), a.q.slerp(b.q, t))
+}
+
+fn turn(a: f64, b: f64, t: f64) -> f64 {
+    a + ((b - a + PI).rem_euclid(TAU) - PI) * t
+}
+
+fn machine(s: &Sim, k: usize) -> Machine {
+    let u = &s.units[k];
+    let pose = u.frame(&s.world);
+    let mut m = Machine {
+        pose: Pose3(pose),
+        eye: Pose3(u.eye.pose(&pose)),
+        fov: u.eye.fov,
+        mast: u.mast,
+        lamp: u.lamp,
+        thermal: u.eye.thermal,
+        broken: u.harm.is_some(),
+        height: u.around.height,
+        hook: u.winch.map(|w| s.world.body(s.drops[w.drop].body).frame().p),
+        ..Default::default()
+    };
+    match &u.craft {
+        Craft::Air(c) => {
+            m.spins = c.spins.iter().zip(&c.frame.rotors).map(|(spin, mount)| spin.speed * mount.turn).collect();
+            m.push = if c.flying() { c.pilot.thrust.max(0.0) } else { 0.0 };
+        }
+        Craft::Ground(c) => {
+            m.flippers = c.lifts(&s.world);
+            m.belts = c.belts;
+        }
+        Craft::Sea(c) => m.jets = c.jets,
+    }
+    m
+}
+
+fn figure(s: &Sim, i: usize) -> Figure {
+    let p = &s.people[i];
+    let (mut at, mut yaw) = (p.at, p.yaw);
+    if let Some(k) = p.aboard {
+        // Seats move with the deck at every step, not only when the operation is reviewed.
+        let deck = s.units[k].frame(&s.world);
+        let seat = s.people[..i].iter().filter(|o| o.aboard == Some(k)).count();
+        let nose = deck.q * Vec3::X;
+        (at, yaw) = (deck.point(seat_of(seat)), nose.y.atan2(nose.x));
+    }
+    Figure {
+        at,
+        yaw,
+        posture: p.posture,
+        awake: p.conscious(),
+        calling: p.calling(s.time).is_some(),
+        buoy: p.kit.contains(&Item::LifeBuoy),
+        climb: (p.climb / CLIMB).min(1.0),
+        aboard: p.aboard,
+        carried: p.crew.is_some_and(|c| matches!(s.crews[c].work, Work::Carrying { .. })),
+        safe: p.stage == Stage::Safe,
+    }
+}

@@ -6,7 +6,7 @@
     { "ja": "中町で複数の家屋が倒壊。余震の警報が出たら、隊を必ず退避させること。", "en": "Several houses are down in Nakamachi. When an aftershock is announced, pull the crews out." }
   ],
   "seed": 7,
-  "weather": { "wind": 2.6, "gust": 5.2, "from": 320, "rain": 0, "celsius": 4, "visibility": 1100, "hour": 7.4, "sky": "misty" },
+  "weather": { "wind": 2.6, "gust": 5.2, "from": 320, "rain": 0, "celsius": 4, "visibility": 2400, "hour": 7.4, "sky": "misty" },
   "ground": "quake",
   "falls": {
     "h34": { "lean": [0.3, 0.7], "whole": 0.35, "seed": 7, "voids": [{ "at": [2.2, 0.4], "half": [1.15, 0.6] }], "crawlway": [[0.6, -6.0], [0.6, 0.4], [2.2, 0.4]] },
@@ -72,7 +72,7 @@
     {
       "id": "fumi", "name": { "ja": "高橋 フミ", "en": "Fumi Takahashi" }, "age": 81, "look": "elder_f",
       "at": [-189.6, 84.5], "yaw": -20, "posture": "waving",
-      "vitality": 0.72, "decline": 0.016,
+      "needs": "medicine", "vitality": 0.72, "decline": 0.016,
       "story": [
         { "ja": "橋が渡れなくて、診療所に行けないんです。", "en": "We can't cross the bridge to the clinic." },
         { "ja": "今朝の心臓の薬が、もうありません。", "en": "I have no heart medicine left for this morning." }
@@ -86,9 +86,9 @@
     { "name": { "ja": "浜町", "en": "Hamacho" }, "outline": [[-60, -186], [52, -186], [52, -90], [-60, -90]] }
   ],
   "events": [
-    { "kind": "note", "at": 25, "text": { "ja": "通報：中町で「屋根の上に人が見える」との情報。", "en": "Call received: someone was seen on a roof in Nakamachi." } },
-    { "kind": "note", "at": 90, "text": { "ja": "通報：川西の高橋さん宅、持病の薬が切れかけている。", "en": "Call received: the Takahashi home on the west bank is running out of medicine." } },
-    { "kind": "note", "at": 200, "text": { "ja": "通報：中町の佐藤さん（78）と連絡がとれない。自宅は2階建て。", "en": "Call received: Mrs Sato, 78, of Nakamachi is missing. Two-storey home." } },
+    { "kind": "note", "at": 25, "place": [-9, -44], "text": { "ja": "通報：中町で「屋根の上に人が見える」との情報。", "en": "Call received: someone was seen on a roof in Nakamachi." } },
+    { "kind": "note", "at": 90, "place": [-189, 85], "text": { "ja": "通報：川西の高橋さん宅、持病の薬が切れかけている。", "en": "Call received: the Takahashi home on the west bank is running out of medicine." } },
+    { "kind": "note", "at": 200, "place": [30.5, -43.7], "text": { "ja": "通報：中町の佐藤さん（78）と連絡がとれない。自宅は2階建て。", "en": "Call received: Mrs Sato, 78, of Nakamachi is missing. Two-storey home." } },
     {
       "kind": "aftershock", "at": 620, "peak": 3.6, "seconds": 14, "warning": 9,
       "debris": [

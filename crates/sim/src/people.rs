@@ -65,8 +65,14 @@ pub struct Person {
     pub climb: f64,
     /// Seconds of work left to free them, once a crew has begun.
     pub labour: Option<f64>,
-    /// Ground to survey before they can set off on foot.
+    /// Ground to survey before a crew gets in, or they get out on foot.
     pub wants: Option<Vec2>,
+    /// The way there is known to be safe.
+    pub open: bool,
+    /// State of the map when that was last worked out.
+    pub asked: (u64, usize),
+    /// Seen by a camera, not only heard.
+    pub sighted: bool,
     /// Their body as an obstacle in the physics world.
     pub solid: Option<usize>,
 }
@@ -93,6 +99,9 @@ impl Person {
             climb: 0.0,
             labour: None,
             wants: None,
+            open: false,
+            asked: (0, 0),
+            sighted: false,
             solid: None,
             spec,
         }

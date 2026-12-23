@@ -38,6 +38,24 @@ pub fn way(s: &Sim, from: Vec2, to: Vec2, reach: f64, masked: bool) -> Result<Ve
     s.twin.route(from, to, reach, s.water.as_ref(), |p| danger(s, p, masked))
 }
 
+/// Finds out for one person after another whether a crew could get there by now, or which ground to survey first.
+pub fn scout(s: &mut Sim, turn: usize) {
+    let needy: Vec<usize> = (0..s.people.len()).filter(|i| matches!(s.people[*i].stage, Stage::Located | Stage::Contacted | Stage::Supported) && s.people[*i].crew.is_none() && s.people[*i].aboard.is_none()).collect();
+    let Some(i) = needy.get(turn % needy.len().max(1)).copied() else { return };
+    let p = &s.people[i];
+    let to = s.reports.iter().find(|r| !r.gone && r.person == Some(i)).map_or(p.at, |r| r.at).truncate();
+    let known = (s.twin.version, s.reports.len());
+    // Nothing new to go by: ask again only now and then.
+    if p.asked == known && !turn.is_multiple_of(24) {
+        return;
+    }
+    let found = way(s, s.scenario.base, to, REACH, s.crews.iter().any(|c| c.masked));
+    let p = &mut s.people[i];
+    p.asked = known;
+    p.open = found.is_ok();
+    p.wants = found.err().flatten();
+}
+
 pub fn send(s: &mut Sim, k: usize, report: usize) -> Result<(), Refusal> {
     let c = &s.crews[k];
     if !c.free() {
@@ -80,9 +98,9 @@ pub fn step(s: &mut Sim, dt: f64) {
                     s.crews[k].work = Work::Closing { leak, left: left - dt };
                 } else {
                     let at = s.crews[k].at.truncate();
-                    s.leaks.remove(leak);
-                    // The marked hazard is dealt with.
-                    if let Some(r) = s.reports.iter_mut().filter(|r| r.mark == Mark::Hazard && !r.gone).min_by(|a, b| (a.at.truncate() - at).length().total_cmp(&(b.at.truncate() - at).length())) {
+                    let leak = s.leaks.remove(leak);
+                    // Whatever was marked because of it is dealt with.
+                    for r in s.reports.iter_mut().filter(|r| r.mark == Mark::Hazard && (r.at.truncate() - leak.at).length() < leak.radius * 2.0) {
                         r.gone = true;
                     }
                     let crew = s.crews[k].id.clone();
@@ -136,10 +154,14 @@ fn arrive(s: &mut Sim, k: usize, report: usize) {
     let at = s.reports[report].at.truncate();
     let crew = s.crews[k].id.clone();
     let here = s.crews[k].at.truncate();
-    if s.reports[report].mark == Mark::Hazard
-        && let Some(leak) = s.leaks.iter().position(|l| (l.at - at).length() < l.radius * 1.6)
-    {
-        s.crews[k].work = Work::Closing { leak, left: VALVE };
+    if s.reports[report].mark == Mark::Hazard {
+        if let Some(leak) = s.leaks.iter().position(|l| (l.at - at).length() < l.radius * 1.6) {
+            s.crews[k].work = Work::Closing { leak, left: VALVE };
+        } else {
+            s.log.add(s.time, Some(at), Fact::NothingThere { crew, report });
+            s.reports[report].gone = true;
+            s.crews[k].turn_back(Work::Returning);
+        }
         return;
     }
     let near = (0..s.people.len())

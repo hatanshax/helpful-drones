@@ -6,6 +6,7 @@ use crate::exam::{Fault, Verdict};
 use crate::log::{Entry, Mark, Score, score};
 use crate::log::Fate;
 use crate::people::{Stage, Tag, Work};
+use crate::scenario::Posture;
 use crate::sense::camera::Sighting;
 use crate::sim::Sim;
 use crate::site::Text;
@@ -14,6 +15,9 @@ use crate::vehicle::{Course, Fix, Mode};
 use hd_physics::{Vec2, Vec3, wrap};
 use serde::Serialize;
 use std::f64::consts::FRAC_PI_2;
+
+/// Seconds of silence beside a ruin after which nobody can be said to have been overheard.
+const LISTEN: f64 = 10.0;
 
 /// Compass bearing in degrees of an ENU angle.
 pub fn compass(yaw: f64) -> f64 {
@@ -28,6 +32,8 @@ pub struct Camera {
     pub fov: f64,
     pub zoom: f64,
     pub thermal: bool,
+    /// The place it keeps to, if any.
+    pub on: Option<Vec3>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -95,6 +101,8 @@ pub struct UnitView {
     pub hose: bool,
     pub flippers: Option<[f64; 4]>,
     pub slip: f64,
+    /// Cannot get on this way.
+    pub stuck: bool,
     pub aboard: usize,
     pub route: Vec<Vec3>,
 }
@@ -106,6 +114,8 @@ pub struct ReportView {
     pub at: Vec3,
     pub time: f64,
     pub person: Option<String>,
+    /// The crew dealing with it.
+    pub crew: Option<String>,
 }
 
 /// A case card: only for people who have been found.
@@ -120,12 +130,42 @@ pub struct PersonView {
     pub name: Option<Text>,
     pub age: Option<u32>,
     pub responds: Option<bool>,
+    /// Breathing fast, voice failing: getting worse.
+    pub weak: Option<bool>,
+    /// In the middle of telling something.
+    pub talking: bool,
+    /// Whether they can walk, once asked.
+    pub walks: Option<bool>,
+    /// How they were seen; unknown while they have only been heard.
+    pub posture: Option<Posture>,
     pub heard: Vec<Text>,
+    /// What they ask for.
+    pub needs: Option<Item>,
     pub kit: Vec<Item>,
     /// How well a voice gets through right now.
     pub hail: f64,
-    /// Ground to survey before they can walk out.
+    /// Who comes for them: a crew that can walk there, or a boat.
+    pub crew: Option<String>,
+    pub open: bool,
+    pub boat: bool,
+    /// Ground to survey before a crew gets in, or they get out on foot.
     pub wants: Option<Vec2>,
+}
+
+/// A place somebody called about, until people have been found there.
+#[derive(Clone, Debug, Serialize)]
+pub struct CallView {
+    pub time: f64,
+    pub at: Vec2,
+}
+
+/// A collapsed house, once somebody has seen it.
+#[derive(Clone, Debug, Serialize)]
+pub struct RuinView {
+    pub id: String,
+    pub at: Vec2,
+    /// A robot has stood beside it in silence long enough to hear a knock.
+    pub listened: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -144,6 +184,8 @@ pub struct SectorView {
     pub name: Text,
     pub outline: Vec<Vec2>,
     pub seen: f64,
+    /// Where to look next.
+    pub gap: Option<Vec2>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -168,15 +210,21 @@ pub struct Board {
     pub limit: f64,
     pub over: bool,
     pub base: Vec2,
+    /// Where a boat may hand people over.
+    pub landings: Vec<Vec2>,
     pub units: Vec<UnitView>,
     pub reports: Vec<ReportView>,
     pub people: Vec<PersonView>,
     pub crews: Vec<CrewView>,
     pub sectors: Vec<SectorView>,
+    pub ruins: Vec<RuinView>,
+    pub calls: Vec<CallView>,
     /// Seconds until shaking, negative while it lasts.
     pub shake: Option<f64>,
     /// Seconds until a crewed helicopter arrives, negative while it is here.
     pub helicopter: Option<f64>,
+    /// Where it reports to be.
+    pub visitor: Option<Vec3>,
     pub airspace_closed: bool,
     /// Seconds of silence left.
     pub quiet: f64,
@@ -193,17 +241,34 @@ impl Board {
             limit: s.scenario.limit,
             over: s.over,
             base: s.scenario.base,
+            landings: s.scenario.landings.clone(),
             units: (0..s.units.len()).map(|k| unit(s, k)).collect(),
-            reports: s.reports.iter().filter(|r| !r.gone).map(|r| ReportView { id: r.id, mark: r.mark, at: r.at, time: r.time, person: r.person.map(|i| s.people[i].spec.id.clone()) }).collect(),
+            reports: s.reports.iter().filter(|r| !r.gone).map(|r| ReportView { id: r.id, mark: r.mark, at: r.at, time: r.time, person: r.person.map(|i| s.people[i].spec.id.clone()), crew: handling(s, r.id) }).collect(),
             people: (0..s.people.len()).filter(|i| s.people[*i].stage >= Stage::Located).map(|i| person(s, i)).collect(),
             crews: s
                 .crews
                 .iter()
                 .map(|c| CrewView { id: c.id.clone(), name: c.name.clone(), at: c.at.truncate(), masked: c.masked, free: c.free(), work: c.work, path: c.path.iter().copied().collect() })
                 .collect(),
-            sectors: s.scenario.sectors.iter().zip(&s.ops.coverage).map(|(k, seen)| SectorView { name: k.name.clone(), outline: k.outline.clone(), seen: *seen }).collect(),
+            sectors: s.scenario.sectors.iter().zip(s.ops.coverage.iter().zip(&s.ops.gaps)).map(|(k, (seen, gap))| SectorView { name: k.name.clone(), outline: k.outline.clone(), seen: *seen, gap: *gap }).collect(),
+            ruins: s
+                .site
+                .buildings
+                .iter()
+                .zip(&s.ops.listened)
+                .filter(|(b, _)| b.ruin.is_some() && s.twin.known(b.spec.at))
+                .map(|(b, t)| RuinView { id: b.spec.id.clone(), at: b.spec.at, listened: *t > LISTEN })
+                .collect(),
+            calls: s
+                .ops
+                .calls
+                .iter()
+                .filter(|c| !s.people.iter().any(|p| p.stage >= Stage::Located && (p.at.truncate() - c.1).length() < 20.0))
+                .map(|c| CallView { time: c.0, at: c.1 })
+                .collect(),
             shake: s.ops.shake.as_ref().map(|k| k.at - s.time),
             helicopter: s.visitor.as_ref().map(|v| v.start - s.time),
+            visitor: s.visitor.as_ref().and_then(|v| v.at(s.time)),
             airspace_closed: s.airspace_closed(),
             quiet: (s.quiet_until - s.time).max(0.0),
             fire: s.fires.power(),
@@ -279,7 +344,7 @@ fn unit(s: &Sim, k: usize) -> UnitView {
         sky: u.gnss.sky,
         wind: wind.length(),
         from: compass((-wind).y.atan2((-wind).x)),
-        camera: Camera { yaw: u.eye.yaw, pitch: u.eye.pitch, fov: u.eye.fov, zoom: u.eye.zoom(), thermal: u.eye.thermal },
+        camera: Camera { yaw: u.eye.yaw, pitch: u.eye.pitch, fov: u.eye.fov, zoom: u.eye.zoom(), thermal: u.eye.thermal, on: u.gaze },
         sightings: u.watch.sightings.clone(),
         noise: u.noise,
         hearing: u.hearing,
@@ -304,6 +369,7 @@ fn unit(s: &Sim, k: usize) -> UnitView {
         hose: u.hose.is_some(),
         flippers: if let Craft::Ground(c) = &u.craft { Some(c.lifts(&s.world)) } else { None },
         slip,
+        stuck: u.helm.stuck(),
         aboard: s.people.iter().filter(|p| p.aboard == Some(k)).count(),
         route,
     }
@@ -324,11 +390,34 @@ fn person(s: &Sim, i: usize) -> PersonView {
         name: talked.then(|| p.spec.name.clone()),
         age: talked.then_some(p.spec.age),
         responds: met.then(|| p.conscious()),
+        weak: met.then_some(p.vitality < 0.5),
+        talking: p.hail > 0.0 && p.told < p.spec.story.len(),
+        walks: (talked && p.conscious()).then_some(p.spec.walks && p.spec.pinned == 0.0),
+        posture: (p.sighted || met).then_some(p.posture),
         heard: p.spec.story[..p.told].to_vec(),
+        // They come to it in the course of what they tell.
+        needs: p.spec.needs.filter(|n| p.told == p.spec.story.len() && !p.kit.contains(n)),
         kit: p.kit.clone(),
         hail: p.hail,
+        crew: p.crew.map(|c| s.crews[c].id.clone()).or_else(|| report.and_then(|r| handling(s, r.id))),
+        open: p.open,
+        boat: afloat(s, p.at),
         wants: p.wants,
     }
+}
+
+/// The crew on its way to a report.
+fn handling(s: &Sim, report: usize) -> Option<String> {
+    s.crews.iter().find(|c| c.work == Work::Going { report }).map(|c| c.id.clone())
+}
+
+/// Whether a boat can come alongside: deep water within reach, and not too far down.
+fn afloat(s: &Sim, p: Vec3) -> bool {
+    let Some(w) = &s.water else { return false };
+    (0..8).any(|k| {
+        let turn = k as f64 * std::f64::consts::FRAC_PI_4;
+        w.at(p.truncate() + Vec2::new(turn.cos(), turn.sin()) * 1.8).is_some_and(|h| h.depth > 0.5 && (-0.9..2.2).contains(&(p.z - h.level)))
+    })
 }
 
 impl Sim {

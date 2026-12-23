@@ -121,6 +121,8 @@ pub struct Unit {
     pub model: Model,
     pub craft: Craft,
     pub eye: Eye,
+    /// A place on the map the camera keeps to.
+    pub gaze: Option<Vec3>,
     pub watch: Watch,
     pub gnss: Gnss,
     pub nav: Nav,
@@ -195,6 +197,7 @@ impl Unit {
             model,
             craft,
             eye,
+            gaze: None,
             watch: Watch::new(seed, id),
             gnss: Gnss::new(corrected, seed, id),
             nav,
@@ -204,7 +207,7 @@ impl Unit {
             cargo: Vec::new(),
             lamp: false,
             speaker: false,
-            relay: false,
+            relay: matches!(model, Model::Hexa | Model::Quad),
             mast: 0.0,
             mast_goal: 0.0,
             nozzle: false,
@@ -332,6 +335,9 @@ impl Unit {
                 let flow = scene.water.and_then(|w| w.at(truth.p.truncate())).map_or(Vec2::ZERO, |h| h.flow);
                 self.helm.boat(c, world, &self.nav, spin.z, flow, DT);
             }
+        }
+        if let Some(goal) = self.gaze {
+            self.eye.face(&Pose::new(self.nav.pos, self.nav.q), goal);
         }
         self.eye.step(DT);
         if self.trail.last().is_none_or(|p| (*p - truth.p).length() > 0.5) {
@@ -564,15 +570,19 @@ impl Unit {
         }
     }
 
-    /// The loudest human sound above the noise, if any stands out.
-    pub fn hark(&mut self, world: &World, calls: &[(usize, Vec3, f64)], noises: &[(BodyId, Vec3, f64)], ambient: f64) {
+    /// The loudest human sound above the noise, if any stands out. `calls` holds who, where, how loud and whether it is
+    /// knocking, which a robot standing still also picks up through the ground.
+    pub fn hark(&mut self, world: &World, calls: &[(usize, Vec3, f64, bool)], noises: &[(BodyId, Vec3, f64)], ambient: f64) {
         let at = self.frame(world).p + Vec3::Z * 0.25;
         let me = self.body();
         let others = noises.iter().filter(|n| n.0 != me).map(|n| sound::heard(world, n.1, n.2, at));
         self.noise = sound::sum(others.chain([ambient, self.loudness().1]));
+        // Machines nearby shake the ground as well, this one most of all.
+        let still = matches!(self.craft, Craft::Ground(_)) && self.loudness().1 < 40.0;
+        let tremor = if still { sound::sum(noises.iter().filter(|n| n.0 != me).map(|n| sound::felt(n.1, n.2, at)).chain([34.0])) } else { f64::INFINITY };
         self.hearing = calls
             .iter()
-            .map(|(i, p, level)| (*i, *p, sound::heard(world, *p, *level, at) - self.noise))
+            .map(|(i, p, level, knock)| (*i, *p, (sound::heard(world, *p, *level, at) - self.noise).max(if *knock { sound::felt(*p, *level, at) - tremor } else { 0.0 })))
             .filter(|c| c.2 > 0.0)
             .max_by(|a, b| a.2.total_cmp(&b.2))
             .map(|(i, p, margin)| {

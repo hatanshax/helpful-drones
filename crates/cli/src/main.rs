@@ -91,7 +91,7 @@ fn truth(sites: &std::path::Path, name: &str, seconds: f64) -> Result<(), Fault>
 }
 
 fn trace(sites: &std::path::Path, name: &str, unit: &str, seconds: f64) -> Result<(), Fault> {
-    let mut coach = hd_coach::Coach::new(name).ok_or_else(|| format!("no demonstration of {name}"))?;
+    let mut coach = hd_coach::Coach::default();
     let mut sim = Sim::open(sites, name)?;
     let k = sim.unit(unit).ok_or_else(|| format!("no unit {unit}"))?;
     while sim.time < seconds && !sim.over {
@@ -101,22 +101,22 @@ fn trace(sites: &std::path::Path, name: &str, unit: &str, seconds: f64) -> Resul
         let u = &b.units[k];
         let goal = u.route.first().map_or("-".into(), |p| format!("({:.0}, {:.0}, {:.0})", p.x, p.y, p.z));
         println!(
-            "{:6.1}  ({:6.1}, {:6.1}, {:5.1}) facing {:3.0}, {:4.1} m/s, height {:4.1}, {:?}{:?} to {goal}, battery {:.0} %, link {:.2} {:.2}, {:?}",
-            b.time, u.at.x, u.at.y, u.at.z, u.heading, u.speed, u.height, u.mode, u.course, u.charge * 100.0, u.video, u.control, u.harm
+            "{:6.1}  ({:6.1}, {:6.1}, {:5.1}) facing {:3.0}, {:4.1} m/s, height {:4.1}, {:?}{:?} to {goal}, battery {:.0} %, link {:.2} {:.2}, noise {:.0} dB, hears {:?}, {:?}",
+            b.time, u.at.x, u.at.y, u.at.z, u.heading, u.speed, u.height, u.mode, u.course, u.charge * 100.0, u.video, u.control, u.noise, u.hearing.map(|h| h.margin.round()), u.harm
         );
     }
     Ok(())
 }
 
 fn demo(sites: &std::path::Path, name: &str) -> Result<(), Fault> {
-    let mut coach = hd_coach::Coach::new(name).ok_or_else(|| format!("no demonstration of {name}"))?;
+    let mut coach = hd_coach::Coach::default();
     let mut sim = Sim::open(sites, name)?;
     let clock = Instant::now();
     coach.play(&mut sim, 3600.0);
-    let mut refused = coach.refused.iter().peekable();
+    let mut notes = coach.notes.iter().peekable();
     for e in &sim.log.entries {
-        while let Some((time, why)) = refused.next_if(|r| r.0 <= e.time) {
-            println!("{time:7.1}  refused {why}");
+        while let Some((time, note)) = notes.next_if(|r| r.0 <= e.time) {
+            println!("{time:7.1}      {note}");
         }
         let at = e.at.map_or(String::new(), |p| format!("({:.0}, {:.0})", p.x, p.y));
         println!("{:7.1}  {at:14} {}", e.time, serde_json::to_string(&e.fact)?);

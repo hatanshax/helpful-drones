@@ -1,52 +1,70 @@
-//! A coach that demonstrates each mission. It sees the operator's board and gives orders, nothing else,
-//! so a mission it completes is one a person can complete too.
+//! Knows how the job is done: the next step for a vehicle, the standing duties of a command post, and a coach that
+//! demonstrates a mission with both. All see the operator's board and give orders, nothing else, so what they
+//! complete a person can complete too.
 
-mod duty;
-mod missions;
-mod steps;
+mod guide;
+mod post;
 
-pub use duty::Duty;
-pub use steps::{Lane, Step};
+pub use guide::{Advice, Guide, Step};
+pub use post::Post;
 
 use hd_sim::order::Order;
 use hd_sim::view::Board;
 use hd_sim::{Refusal, Sim};
 
-/// Several things going on at once: one lane per vehicle, plus the standing duties of a commander.
+/// Does the next step by the book, for every vehicle at once.
 pub struct Coach {
-    duty: Duty,
-    lanes: Vec<Lane>,
+    post: Post,
+    guide: Guide,
+    /// The board the last orders were based on.
+    seen: Option<Board>,
+    /// Per vehicle: the last step taken, about whom, and when.
+    last: Vec<Option<(Step, Option<String>, f64)>>,
     next: f64,
-    /// Orders that were refused, with the reason, for whoever wants to learn from them.
-    pub refused: Vec<(f64, String)>,
+    /// What it did and which orders were refused, with the reason, for whoever wants to learn from it.
+    pub notes: Vec<(f64, String)>,
+}
+
+/// Seconds before the same step is ordered again.
+const AGAIN: f64 = 4.0;
+
+impl Default for Coach {
+    fn default() -> Self {
+        Self { post: Post::new(0.0), guide: Guide::default(), seen: None, last: Vec::new(), next: 0.0, notes: Vec::new() }
+    }
 }
 
 impl Coach {
-    /// The coach for a scenario, if there is a demonstration of it.
-    pub fn new(scenario: &str) -> Option<Self> {
-        let (duty, lanes) = missions::plan(scenario)?;
-        Some(Self { duty, lanes, next: 0.0, refused: Vec::new() })
-    }
-
     /// What to do now. Call at least five times a second.
     pub fn act(&mut self, board: &Board) -> Vec<Order> {
         if board.over || board.time < self.next {
             return Vec::new();
         }
         self.next = board.time + 0.2;
+        self.last.resize(board.units.len(), None);
         let mut out = Vec::new();
-        self.duty.act(board, &mut out);
-        for lane in &mut self.lanes {
-            lane.act(board, &mut out);
+        self.post.act(board, &mut out);
+        for (k, last) in self.last.iter_mut().enumerate() {
+            let Some(a) = self.guide.next(board, k, true).filter(|a| !a.orders.is_empty()) else { continue };
+            if last.as_ref().is_some_and(|(step, person, t)| *step == a.step && *person == a.person && board.time - t < AGAIN) {
+                continue;
+            }
+            let whom = a.person.as_ref().or(a.place.as_ref()).map_or("", String::as_str);
+            self.notes.push((board.time, format!("{}: {:?} {whom}", board.units[k].id, a.step)));
+            *last = Some((a.step, a.person, board.time));
+            out.extend(a.orders);
         }
+        self.seen = Some(board.clone());
         out
     }
 
     /// Learns the answer to an order.
     pub fn told(&mut self, order: &Order, answer: &Result<(), Refusal>, time: f64) {
-        self.duty.told(order, answer, time);
         if let Err(why) = answer {
-            self.refused.push((time, format!("{order:?}: {why:?}")));
+            if let Some(board) = &self.seen {
+                self.guide.refused(board, order, why);
+            }
+            self.notes.push((time, format!("refused {order:?}: {why:?}")));
         }
     }
 

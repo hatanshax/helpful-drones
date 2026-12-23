@@ -88,13 +88,52 @@ impl Log {
 }
 
 /// Out of 40, 20, 25 and 15.
-#[derive(Clone, Copy, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 pub struct Score {
     pub lives: f64,
     pub information: f64,
     pub safety: f64,
     pub procedure: f64,
     pub total: f64,
+    /// What cost points for safety, dearest first.
+    pub losses: Vec<Loss>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Loss {
+    pub what: &'static str,
+    pub count: usize,
+    pub points: f64,
+}
+
+impl Fact {
+    /// Points this costs for safety, and the name it goes by.
+    fn cost(&self) -> Option<(&'static str, f64)> {
+        Some(match self {
+            Self::CrewHurt { .. } => ("crew_hurt", 10.0),
+            Self::Harmed { .. } => ("harmed", 8.0),
+            Self::Conflict { .. } => ("conflict", 7.0),
+            Self::Bumped { .. } => ("bumped", 5.0),
+            Self::GasIgnored { .. } => ("gas_ignored", 5.0),
+            Self::JetNear { .. } => ("jet_near", 3.0),
+            Self::Landed { charge, .. } if *charge < 0.12 => ("landed_empty", 3.0),
+            Self::PropellerLost { .. } => ("propeller_lost", 2.0),
+            Self::Downwash { .. } => ("downwash", 2.0),
+            _ => return None,
+        })
+    }
+}
+
+fn losses(log: &Log) -> Vec<Loss> {
+    let mut out: Vec<Loss> = Vec::new();
+    for (what, points) in log.entries.iter().filter_map(|e| e.fact.cost()) {
+        match out.iter_mut().find(|l| l.what == what) {
+            Some(l) => (l.count, l.points) = (l.count + 1, l.points + points),
+            None => out.push(Loss { what, count: 1, points }),
+        }
+    }
+    out.sort_by(|a, b| b.points.total_cmp(&a.points));
+    out
 }
 
 /// What the score needs to know about each person.
@@ -132,23 +171,8 @@ pub fn score(log: &Log, people: &[Fate], coverage: &[f64], leaks: bool) -> Score
     let seen = coverage.iter().sum::<f64>() / coverage.len().max(1) as f64;
     let information = (8.0 * seen + 8.0 * (good / n).min(1.0) + 4.0 * (sorted / n).min(1.0) - 2.0 * wrong).clamp(0.0, 20.0);
 
-    let lost: f64 = log
-        .entries
-        .iter()
-        .map(|e| match &e.fact {
-            Fact::Harmed { .. } => 8.0,
-            Fact::PropellerLost { .. } => 2.0,
-            Fact::CrewHurt { .. } => 10.0,
-            Fact::Conflict { .. } => 7.0,
-            Fact::Downwash { .. } => 2.0,
-            Fact::JetNear { .. } => 3.0,
-            Fact::Bumped { .. } => 5.0,
-            Fact::GasIgnored { .. } => 5.0,
-            Fact::Landed { charge, .. } if *charge < 0.12 => 3.0,
-            _ => 0.0,
-        })
-        .sum();
-    let safety = (25.0 - lost).max(0.0);
+    let losses = losses(log);
+    let safety = (25.0 - losses.iter().map(|l| l.points).sum::<f64>()).max(0.0);
 
     let flights = log.count(|f| matches!(f, Fact::TookOff { .. }));
     let careful = log.count(|f| matches!(f, Fact::TookOff { checked: true, .. }));
@@ -158,5 +182,5 @@ pub fn score(log: &Log, people: &[Fate], coverage: &[f64], leaks: bool) -> Score
     let talked = people.iter().filter(|p| p.stage >= Stage::Contacted).count();
     let sniffed = !leaks || log.count(|f| matches!(f, Fact::Gas { .. })) > 0;
     let procedure = 5.0 * ratio(careful, flights) + if quiet { 3.0 } else { 0.0 } + 4.0 * talked as f64 / n + if sniffed { 3.0 } else { 0.0 };
-    Score { lives, information, safety, procedure, total: lives + information + safety + procedure }
+    Score { lives, information, safety, procedure, total: lives + information + safety + procedure, losses }
 }

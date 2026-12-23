@@ -1,0 +1,21 @@
+[package]
+name = "hd-godot"
+description = "The simulation as a Godot extension: geometry, poses and boards out, orders in."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+hd-sim.workspace = true
+hd-link.workspace = true
+hd-coach.workspace = true
+serde_json.workspace = true
+rayon.workspace = true
+godot = "0.5.6"
+half = "2"
+
+[lints]
+workspace = true

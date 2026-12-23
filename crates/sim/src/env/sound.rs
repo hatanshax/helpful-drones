@@ -12,6 +12,11 @@ pub fn heard(world: &World, source: Vec3, level: f64, ear: Vec3) -> f64 {
     level - 20.0 * d.log10() - solid.min(28.0) - 0.005 * d
 }
 
+/// Level of a knock at a microphone resting on the rubble, dB. It travels through the structure itself.
+pub fn felt(source: Vec3, level: f64, foot: Vec3) -> f64 {
+    level - 20.0 * (foot - source).length().max(1.0).log10() - 12.0
+}
+
 /// Adds independent noises.
 pub fn sum(levels: impl IntoIterator<Item = f64>) -> f64 {
     let power: f64 = levels.into_iter().map(|l| 10_f64.powf(l / 10.0)).sum();

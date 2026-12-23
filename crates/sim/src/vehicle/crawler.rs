@@ -46,6 +46,8 @@ pub struct Crawler {
     pub turn: f64,
     /// Wanted flipper elevation, front and rear, rad. Zero is level and outstretched.
     pub lift: [f64; 2],
+    /// Rights itself with its flippers.
+    pub heave: bool,
     pub belts: [f64; 2],
     pub watts: f64,
     pub load: f64,
@@ -122,6 +124,7 @@ impl Crawler {
             drive: 0.0,
             turn: 0.0,
             lift: [1.2, 1.2],
+            heave: false,
             belts: [0.0; 2],
             watts: 0.0,
             load: 0.0,
@@ -150,6 +153,14 @@ impl Crawler {
             let b = world.body_mut(id);
             let v = b.vel;
             b.push(-v * (force / v.length().max(0.05)), Vec3::ZERO);
+        }
+        if self.heave && self.powered && !self.battery.empty() {
+            // The flippers turn right round and lever the hull over. Their tips are not modelled as reaching that
+            // far, so what they do to the hull is applied as a moment, within what their motors can hold.
+            let b = world.body_mut(self.body);
+            let lean = (b.pose.q * Vec3::Z).cross(Vec3::Z);
+            let axis = if lean.length() > 0.3 { lean.normalize() } else { b.pose.q * Vec3::Y };
+            b.twist(axis * ((1.6 - b.spin.dot(axis)) * 160.0).clamp(-300.0, 300.0));
         }
     }
 

@@ -1,0 +1,538 @@
+//! The next step by the book for one vehicle: what an instructor beside the operator would say now.
+//!
+//! A pure function of the board, so it works in every scenario, never knows more than the operator, and can be asked
+//! at any moment. An operator who only ever follows it completes a mission; see `tests/missions.rs`.
+
+use crate::post;
+use hd_sim::log::Mark;
+use hd_sim::order::{Order, Stop};
+use hd_sim::people::Stage;
+use hd_sim::physics::{Vec2, Vec3};
+use hd_sim::scenario::Posture;
+use hd_sim::unit::{Item, Model};
+use hd_sim::vehicle::{Course, Mode};
+use hd_sim::twin::inside;
+use hd_sim::view::{Board, PersonView, RuinView, SectorView, UnitView};
+use hd_sim::Refusal;
+use serde::Serialize;
+use std::collections::HashMap;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Step {
+    /// Crews out before the shaking.
+    Withdraw,
+    /// Down, because a crewed helicopter is coming.
+    ClearAir,
+    /// Wait for it to leave.
+    Grounded,
+    /// Fresh batteries and cargo, and waiting for them.
+    Service,
+    Serviced,
+    Check,
+    TakeOff,
+    GoHome,
+    /// Look closer at something that may be a person; report who is in the picture.
+    Inspect,
+    Report,
+    ReportGas,
+    /// Report where the knocking comes from.
+    ReportSound,
+    /// Throw a buoy, lower a parcel, after going there.
+    Reach,
+    Throw,
+    Lower,
+    /// Go and talk, or look closely; then hear them out.
+    Meet,
+    Talk,
+    Sort,
+    Send,
+    /// Look at ground that crews would have to walk on.
+    Survey,
+    /// Search an area; look at what was missed.
+    Search,
+    Gap,
+    /// Something is in the way: put it on the map and find another way.
+    Blocked,
+    /// To a collapsed house; everyone quiet.
+    Visit,
+    Listen,
+    /// Fetch people by boat, let them climb in, bring them ashore.
+    Fetch,
+    Alongside,
+    Aboard,
+    Ashore,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Advice {
+    pub step: Step,
+    /// Whom it is about.
+    pub person: Option<String>,
+    /// Which area or house.
+    pub place: Option<String>,
+    /// Where, for a marker in the world.
+    pub at: Option<Vec3>,
+    /// What doing it takes. Empty when it is under way already or has to be done by hand.
+    pub orders: Vec<Order>,
+}
+
+impl Advice {
+    fn new(step: Step, orders: Vec<Order>) -> Self {
+        Self { step, person: None, place: None, at: None, orders }
+    }
+    fn about(mut self, p: &PersonView) -> Self {
+        (self.person, self.at) = (Some(p.id.clone()), Some(p.at));
+        self
+    }
+    fn at(mut self, at: Vec3) -> Self {
+        self.at = Some(at);
+        self
+    }
+}
+
+/// Heights above people in metres: to talk from, to throw a buoy from, to lower a parcel from. All well clear of the downwash.
+const TALK: f64 = 22.0;
+const THROW: f64 = 11.0;
+const LOWER: f64 = 13.0;
+/// Height for searching and the distance between two lanes.
+const SEARCH: f64 = 38.0;
+const LANE: f64 = 34.0;
+/// Share of an area that counts as searched.
+const DONE: f64 = 0.9;
+/// How close to the middle of a ruin a robot can hear knocking inside, m.
+const EARSHOT: f64 = 14.0;
+/// Level of a knock on concrete as felt one metre away, dB.
+const KNOCK: f64 = 62.0;
+/// Narrow enough to judge someone's condition from the talking height, rad.
+const CLOSE_UP: f64 = 0.30;
+const WIDE: f64 = 0.96;
+
+/// Seconds for which something is left alone after it could not be done.
+const SHELF: f64 = 45.0;
+/// Seconds a boat tries to get somebody aboard before it brings the others ashore first.
+const PATIENCE: f64 = 75.0;
+
+/// Gives advice, and remembers what did not work out, so that the next best thing is proposed instead.
+#[derive(Default)]
+pub struct Guide {
+    /// Until when a vehicle leaves a person or place alone.
+    shelved: HashMap<(usize, String), f64>,
+    /// What each vehicle was last told to deal with.
+    current: HashMap<usize, String>,
+    /// Whom each boat lies beside, and since when.
+    beside: HashMap<usize, (String, f64)>,
+}
+
+impl Guide {
+    /// The next step for vehicle `k`, or `None` when it is busy with the right thing or there is nothing to do.
+    /// `assisted` leaves sorting and crews to the command post.
+    pub fn next(&mut self, b: &Board, k: usize, assisted: bool) -> Option<Advice> {
+        let u = b.units.get(k).filter(|_| !b.over)?;
+        if u.harm.is_some() {
+            return None;
+        }
+        if !assisted && let Some(a) = command(b) {
+            return Some(a);
+        }
+        let skip = |what: &str| self.shelved.get(&(k, what.to_owned())).is_some_and(|until| *until > b.time);
+        let advice = match u.model {
+            Model::Hexa | Model::Quad => air(b, u, &skip),
+            Model::Crawler => ground(b, u, &skip),
+            Model::Boat => sea(b, u, &skip),
+        }?;
+        if let Some(what) = advice.person.as_ref().or(advice.place.as_ref()) {
+            self.current.insert(k, what.clone());
+        }
+        match advice.person.as_ref().filter(|_| matches!(advice.step, Step::Alongside | Step::Aboard)) {
+            Some(p) if self.beside.get(&k).is_none_or(|(q, _)| q != p) => _ = self.beside.insert(k, (p.clone(), b.time)),
+            Some(p) if b.time - self.beside[&k].1 > PATIENCE => {
+                self.shelved.insert((k, p.clone()), b.time + 2.0 * SHELF);
+                self.beside.remove(&k);
+            }
+            Some(_) => {}
+            None => _ = self.beside.remove(&k),
+        }
+        Some(advice)
+    }
+
+    /// Learns that a vehicle's order was refused.
+    pub fn refused(&mut self, b: &Board, order: &Order, why: &Refusal) {
+        let (Order::Reach { unit, .. }, Refusal::NoRoute { .. }) = (order, why) else { return };
+        let Some(k) = b.units.iter().position(|u| u.id == *unit) else { return };
+        if let Some(what) = self.current.get(&k) {
+            self.shelved.insert((k, what.clone()), b.time + SHELF);
+        }
+    }
+}
+
+/// Whether something could not be done a moment ago.
+type Skip<'a> = &'a dyn Fn(&str) -> bool;
+
+/// What the command post would do.
+fn command(b: &Board) -> Option<Advice> {
+    if b.shake.is_some_and(|t| t < post::ALARM) {
+        return b.crews.iter().any(|c| !c.free).then(|| Advice::new(Step::Withdraw, vec![Order::Withdraw { crew: None }]));
+    }
+    if let Some((p, tag, report)) = b.people.iter().filter(|p| p.tag.is_none() && p.stage < Stage::Safe).find_map(|p| Some((p, post::sort(p)?, p.report?))) {
+        return Some(Advice::new(Step::Sort, vec![Order::Triage { report, tag }]).about(p));
+    }
+    let crew = b.crews.iter().find(|c| c.free)?;
+    let p = post::waiting(b).into_iter().next()?;
+    Some(Advice::new(Step::Send, vec![Order::Send { crew: crew.id.clone(), report: p.report? }]).about(p))
+}
+
+fn ready(u: &UnitView) -> Option<Advice> {
+    if u.service.is_some() {
+        return Some(Advice::new(Step::Serviced, Vec::new()));
+    }
+    (!u.checked).then(|| Advice::new(Step::Check, vec![Order::Check { unit: u.id.clone() }]))
+}
+
+/// Somebody or something in the picture that is not on the map yet.
+fn report(b: &Board, u: &UnitView) -> Option<Advice> {
+    if u.gas > 10.0 && !b.reports.iter().any(|r| r.mark == Mark::Hazard && (r.at - u.at).length() < 20.0) {
+        return Some(Advice::new(Step::ReportGas, vec![Order::Pin { mark: Mark::Hazard, at: u.at }]).at(u.at));
+    }
+    let s = u.sightings.iter().filter(|s| s.confidence > 0.6 && !b.people.iter().any(|p| (p.at - s.at).length() < 5.0) && !b.reports.iter().any(|r| (r.at - s.at).length() < 4.0)).max_by(|a, b| a.confidence.total_cmp(&b.confidence))?;
+    let at = Vec2::new(s.frame[0] + s.frame[2], s.frame[1] + s.frame[3]) * 0.5;
+    Some(Advice::new(Step::Report, vec![Order::Mark { unit: u.id.clone(), mark: Mark::Person, at }]).at(s.at))
+}
+
+/// A faint shape: worth a closer look before anybody is sent there.
+fn inspect(b: &Board, u: &UnitView) -> Option<Advice> {
+    let id = &u.id;
+    let s = u.sightings.iter().filter(|s| s.confidence <= 0.6 && s.at.z > -50.0 && !b.people.iter().any(|p| (p.at - s.at).length() < 6.0)).max_by(|a, b| a.confidence.total_cmp(&b.confidence))?;
+    let on = u.camera.on.is_some_and(|p| (p - s.at).length() < 2.0) && u.camera.fov < CLOSE_UP * 1.4;
+    let orders = if on { Vec::new() } else { vec![Order::Look { unit: id.clone(), yaw: u.camera.yaw, pitch: u.camera.pitch, fov: Some(CLOSE_UP) }, Order::Track { unit: id.clone(), at: Some(s.at) }] };
+    Some(Advice::new(Step::Inspect, orders).at(s.at))
+}
+
+/// The camera is where it was sent, so what it does not show is not there.
+fn settled(u: &UnitView) -> bool {
+    let Some(goal) = u.camera.on else { return true };
+    let d = goal - u.at;
+    let yaw = (90.0 - u.heading).to_radians() + u.camera.yaw;
+    let off = hd_sim::physics::wrap(d.y.atan2(d.x) - yaw).abs() * d.truncate().length() / d.length().max(1.0) + (d.z.atan2(d.truncate().length()) - u.camera.pitch).abs();
+    off < 0.12 && u.camera.fov < CLOSE_UP * 1.4
+}
+
+fn in_water(p: &PersonView) -> bool {
+    matches!(p.posture, Some(Posture::Floating | Posture::Clinging))
+}
+
+/// Whether another vehicle is with this person already, or on its way.
+fn attended(b: &Board, u: &UnitView, p: &PersonView, model: impl Fn(Model) -> bool) -> bool {
+    b.units.iter().any(|o| o.id != u.id && o.harm.is_none() && model(o.model) && o.route.last().is_some_and(|r| (r.truncate() - p.at.truncate()).length() < 12.0))
+}
+
+fn bound_for(u: &UnitView, at: Vec2, near: f64) -> bool {
+    u.route.last().is_some_and(|r| (r.truncate() - at).length() < near)
+}
+
+fn away(u: &UnitView, p: Vec3) -> Vec2 {
+    (u.at.truncate() - p.truncate()).normalize_or(Vec2::NEG_Y)
+}
+
+fn stop(u: &UnitView, at: Vec2, z: f64, speed: f64) -> Stop {
+    Stop { x: at.x, y: at.y, z: Some(z - u.home.z), speed: Some(speed), heading: None, pause: 0.0 }
+}
+
+/// Looking steeply ahead, wide open, as for searching.
+fn scan(u: &UnitView, route: Vec<Stop>) -> Vec<Order> {
+    let id = &u.id;
+    let mut out = vec![Order::Look { unit: id.clone(), yaw: 0.0, pitch: -1.15, fov: Some(WIDE) }, Order::Go { unit: id.clone(), route }];
+    if u.speaker {
+        out.push(Order::Speaker { unit: id.clone(), on: false });
+    }
+    out
+}
+
+fn air(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
+    let id = &u.id;
+    let closing = b.airspace_closed || b.helicopter.is_some_and(|t| t < 50.0);
+    let homing = matches!(u.mode, Some(Mode::Home | Mode::Land));
+    let go_home = |step| Some(Advice::new(step, vec![Order::Mode { unit: id.clone(), mode: Mode::Home }]));
+    let task = errand(b, u, skip);
+    if !u.flying {
+        if u.service.is_some() {
+            return ready(u);
+        }
+        let short = missing(b, u);
+        if task.is_none() && short.is_empty() {
+            return None;
+        }
+        if u.attended && (u.charge < 0.5 || !short.is_empty()) {
+            let mut cargo = u.cargo.clone();
+            cargo.extend(short);
+            while cargo.iter().map(|i| i.mass()).sum::<f64>() > u.capacity {
+                cargo.remove(0);
+            }
+            return Some(Advice::new(Step::Service, vec![Order::Service { unit: id.clone(), cargo }]));
+        }
+        if closing {
+            return Some(Advice::new(Step::Grounded, Vec::new()));
+        }
+        return ready(u).or_else(|| Some(Advice::new(Step::TakeOff, vec![Order::TakeOff { unit: id.clone(), height: 25.0 }])));
+    }
+    if homing {
+        return None;
+    }
+    if closing {
+        return go_home(Step::ClearAir);
+    }
+    if u.left < u.back * 1.3 + 60.0 {
+        return go_home(Step::GoHome);
+    }
+    report(b, u).or(task).or_else(|| if u.route.is_empty() { go_home(Step::GoHome) } else { None }).filter(|a| u.height > 3.0 || a.step == Step::Report)
+}
+
+/// Cargo somebody asks for and no aircraft carries.
+fn missing(b: &Board, u: &UnitView) -> Vec<Item> {
+    let mut out: Vec<Item> = b.people.iter().filter(|p| p.stage < Stage::Extracting && p.crew.is_none()).filter_map(|p| p.needs).filter(|n| !b.units.iter().any(|o| o.cargo.contains(n))).collect();
+    out.dedup();
+    out.truncate(((u.capacity - u.cargo.iter().map(|i| i.mass()).sum::<f64>()) / 1.0) as usize);
+    out
+}
+
+/// What there is to do in the air. Holds only advice without orders while the right thing is under way.
+fn errand(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
+    let id = &u.id;
+    let here = u.at.truncate();
+    let flier = |m| matches!(m, Model::Hexa | Model::Quad);
+    let seen = || b.people.iter().filter(|p| p.posture.is_some() && p.stage < Stage::Extracting && !attended(b, u, p, flier) && !skip(&p.id));
+    let near = |a: &&PersonView, c: &&PersonView| (a.at.truncate() - here).length().total_cmp(&(c.at.truncate() - here).length());
+    if u.winch {
+        return Some(Advice::new(Step::Lower, Vec::new()));
+    }
+
+    // Something to hold on to comes before everything else; then what they cannot do without.
+    let float = seen().filter(|p| in_water(p) && !p.kit.contains(&Item::LifeBuoy) && u.cargo.contains(&Item::LifeBuoy)).min_by(near).map(|p| (p, Item::LifeBuoy, THROW, Step::Throw));
+    let parcel = || seen().filter_map(|p| Some((p, p.needs.filter(|n| u.cargo.contains(n) && *n != Item::LifeBuoy)?))).min_by(|a, c| near(&a.0, &c.0)).map(|(p, item)| (p, item, LOWER, Step::Lower));
+    if let Some((p, item, height, step)) = float.or_else(parcel) {
+        let spot = if item == Item::LifeBuoy {
+            // It is light and wide: let go upwind and let the wind bring it.
+            let upwind = Vec2::from_angle((90.0 - u.from).to_radians());
+            p.at.truncate() + upwind * (0.062 * u.wind * u.wind).min(5.0) + away(u, p.at) * 0.4
+        } else {
+            p.at.truncate() + away(u, p.at) * 1.7
+        };
+        let off = (here - spot).length();
+        let above = u.at.z - p.at.z;
+        if off < 1.3 && u.speed < 0.8 && (above - height).abs() < 1.5 {
+            return Some(Advice::new(step, vec![Order::Release { unit: id.clone(), item }]).about(p));
+        }
+        let under_way = bound_for(u, spot, 1.0);
+        let mut route = Vec::new();
+        if off > 12.0 {
+            // Across at a safe height, then straight down.
+            route.push(stop(u, spot, (p.at.z + 26.0).max(u.at.z.min(p.at.z + SEARCH)), 11.0));
+        }
+        route.push(stop(u, spot, p.at.z + height, 3.0));
+        let orders = if under_way { Vec::new() } else { vec![Order::Track { unit: id.clone(), at: Some(p.at) }, Order::Go { unit: id.clone(), route }] };
+        return Some(Advice::new(Step::Reach, orders).about(p));
+    }
+
+    // Only who talks to this vehicle needs it to stay.
+    let hears = |p: &PersonView| p.talking && u.speaker && (p.at - u.at).length() < 45.0;
+    if let Some(p) = seen().filter(|p| p.stage < Stage::Contacted || hears(p)).min_by(near) {
+        if hears(p) {
+            // Hear them out.
+            return Some(Advice::new(Step::Talk, Vec::new()).about(p));
+        }
+        let ring = (here - p.at.truncate()).length();
+        let above = u.at.z - p.at.z;
+        if u.route.is_empty() && ring < 14.0 && (above - TALK).abs() < 4.0 && u.speaker && u.camera.on.is_some() && u.camera.fov < CLOSE_UP * 1.3 && u.speed < 1.5 {
+            if p.hail > 0.0 || u.sightings.iter().any(|s| (s.at - p.at).length() < 4.0) {
+                return Some(Advice::new(Step::Talk, Vec::new()).about(p));
+            }
+            // Something is in the way: try from another side.
+            let side = p.at.truncate() + Vec2::from_angle(1.9).rotate(away(u, p.at)) * 9.0;
+            return Some(Advice::new(Step::Meet, vec![Order::Go { unit: id.clone(), route: vec![stop(u, side, p.at.z + TALK, 5.0)] }]).about(p));
+        }
+        if u.route.last().is_some_and(|r| (r.truncate() - p.at.truncate()).length() < 11.0) {
+            return Some(Advice::new(Step::Meet, Vec::new()).about(p));
+        }
+        let spot = p.at.truncate() + away(u, p.at) * 9.0;
+        let orders = vec![
+            Order::Look { unit: id.clone(), yaw: 0.0, pitch: -1.0, fov: Some(CLOSE_UP) },
+            Order::Track { unit: id.clone(), at: Some(p.at + Vec3::Z * 0.4) },
+            Order::Speaker { unit: id.clone(), on: true },
+            Order::Go { unit: id.clone(), route: vec![stop(u, spot, p.at.z + TALK, 10.0)] },
+        ];
+        return Some(Advice::new(Step::Meet, orders).about(p));
+    }
+
+    // Ground that people or crews are waiting to have looked at.
+    let lost = |p: &&PersonView| (Stage::Contacted..Stage::Extracting).contains(&p.stage) && p.crew.is_none() && !p.open && !p.boat;
+    if let Some((p, at)) = b.people.iter().filter(lost).filter_map(|p| Some((p, p.wants?))).min_by(|a, c| (a.1 - here).length().total_cmp(&(c.1 - here).length())) {
+        let height = p.at.z.max(u.home.z) + SEARCH - 4.0;
+        let on = p.at.truncate() - at;
+        let mut route = vec![stop(u, at, height, 9.0)];
+        if on.length() > 12.0 {
+            route.push(stop(u, at + on.clamp_length_max(70.0), height, 7.0));
+        }
+        let orders = if bound_for(u, Vec2::new(route[route.len() - 1].x, route[route.len() - 1].y), 6.0) || bound_for(u, at, 6.0) { Vec::new() } else { scan(u, route) };
+        return Some(Advice::new(Step::Survey, orders).about(p).at(at.extend(u.home.z)));
+    }
+
+    // Where somebody has called from first, then the nearest; but finishing what was begun.
+    let open = || b.sectors.iter().filter(|s| s.seen < DONE);
+    if let Some(s) = b.sectors.iter().find(|s| u.route.last().is_some_and(|r| (r.truncate() - middle(s)).length() < reach(s))) {
+        if let Some(a) = inspect(b, u) {
+            return Some(a);
+        }
+        let wide = u.camera.on.is_some() && settled(u) || u.camera.on.is_none() && u.camera.fov < WIDE * 0.8;
+        let orders = if wide { vec![Order::Look { unit: id.clone(), yaw: 0.0, pitch: -1.15, fov: Some(WIDE) }] } else { Vec::new() };
+        return Some(Advice { place: Some(s.name.en.clone()), ..Advice::new(Step::Search, orders) });
+    }
+    let called = |s: &SectorView| b.calls.iter().any(|c| inside(&s.outline, c.at));
+    let open = open().min_by(|a, c| called(c).cmp(&called(a)).then((middle(a) - here).length().total_cmp(&(middle(c) - here).length())))?;
+    let place = Some(open.name.en.clone());
+    if open.seen < 0.6 {
+        return Some(Advice { place, at: Some(middle(open).extend(u.home.z)), ..Advice::new(Step::Search, scan(u, lanes(u, open))) });
+    }
+    let gap = open.gap?;
+    // From another side than last time: what hides behind a wall shows itself.
+    let from = gap + away(u, gap.extend(0.0)) * 9.0;
+    Some(Advice { place, at: Some(gap.extend(u.home.z)), ..Advice::new(Step::Gap, scan(u, vec![stop(u, from, u.home.z + SEARCH - 6.0, 8.0), stop(u, gap, u.home.z + SEARCH - 6.0, 6.0)])) })
+}
+
+fn middle(s: &SectorView) -> Vec2 {
+    s.outline.iter().sum::<Vec2>() / s.outline.len().max(1) as f64
+}
+
+fn reach(s: &SectorView) -> f64 {
+    let m = middle(s);
+    s.outline.iter().map(|p| (*p - m).length()).fold(0.0, f64::max)
+}
+
+/// Back and forth over an area, along its longer side, beginning at the nearest corner.
+fn lanes(u: &UnitView, s: &SectorView) -> Vec<Stop> {
+    let n = s.outline.len();
+    let along = (0..n).map(|i| s.outline[(i + 1) % n] - s.outline[i]).max_by(|a, b| a.length().total_cmp(&b.length())).unwrap_or(Vec2::X).normalize_or(Vec2::X);
+    let across = along.perp();
+    let span = |d: Vec2| s.outline.iter().map(|p| p.dot(d)).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
+    let ((a0, a1), (c0, c1)) = (span(along), span(across));
+    let count = ((c1 - c0) / LANE).ceil().max(1.0) as usize;
+    let gap = (c1 - c0) / count as f64;
+    // Turn a little inside; the camera sees past the edge.
+    let trim = ((a1 - a0) * 0.5).min(14.0);
+    let here = u.at.truncate();
+    let (flip_a, flip_c) = (here.dot(along) > (a0 + a1) * 0.5, here.dot(across) > (c0 + c1) * 0.5);
+    let mut out = Vec::new();
+    for i in 0..count {
+        let lane = if flip_c { c1 - gap * (i as f64 + 0.5) } else { c0 + gap * (i as f64 + 0.5) };
+        let ends = [a0 + trim, a1 - trim];
+        let ends = if (i % 2 == 1) != flip_a { [ends[1], ends[0]] } else { ends };
+        out.extend(ends.map(|e| stop(u, along * e + across * lane, u.home.z + SEARCH, 8.0)));
+    }
+    out
+}
+
+fn ground(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
+    let id = &u.id;
+    let here = u.at.truncate();
+    if let Some(a) = ready(u).or_else(|| report(b, u)) {
+        return Some(a);
+    }
+    if u.stuck {
+        let nose = Vec2::from_angle((90.0 - u.heading).to_radians());
+        let at = (here + nose * 1.6).extend(u.at.z);
+        return Some(Advice::new(Step::Blocked, vec![Order::Pin { mark: Mark::Blocked, at }, Order::Mode { unit: id.clone(), mode: Mode::Home }]).at(at));
+    }
+    if u.course == Some(Course::Retrace) && b.reports.iter().any(|r| r.mark == Mark::Blocked && (r.at - u.at).length() < 5.0) {
+        return Some(Advice::new(Step::Blocked, Vec::new()));
+    }
+    let known = |p: Vec2| b.people.iter().any(|q| (q.at.truncate() - p).length() < 9.0);
+    if let Some(h) = u.hearing.filter(|h| h.margin > 3.0) {
+        // How far off a knock of ordinary strength would sound like this.
+        let far = 10_f64.powf((KNOCK - h.margin - 34.0) / 20.0).clamp(2.0, 13.0);
+        let at = here + Vec2::from_angle(h.bearing) * far;
+        if !known(at) {
+            let spot = at.extend(u.at.z);
+            return Some(Advice::new(Step::ReportSound, vec![Order::Pin { mark: Mark::Person, at: spot }]).at(spot));
+        }
+    }
+    // Somebody within earshot, or a short drive away.
+    let near = b.people.iter().filter(|p| (p.stage == Stage::Located || p.talking) && !skip(&p.id)).filter(|p| (p.at.truncate() - here).length() < 60.0 && !in_water(p) && p.at.z - u.at.z < 3.0).min_by(|a, c| (a.at - u.at).length().total_cmp(&(c.at - u.at).length()));
+    if let Some(p) = near {
+        let d = (p.at - u.at).length();
+        if d < 14.0 && !u.speaker {
+            return Some(Advice::new(Step::Talk, vec![Order::Speaker { unit: id.clone(), on: true }]).about(p));
+        }
+        if p.hail > 0.0 {
+            // They can hear it: stay and listen to them.
+            return Some(Advice::new(Step::Talk, if u.route.is_empty() { Vec::new() } else { vec![Order::Hold { unit: id.clone() }] }).about(p));
+        }
+        let orders = if bound_for(u, p.at.truncate(), 10.5) { Vec::new() } else { vec![Order::Reach { unit: id.clone(), x: p.at.x, y: p.at.y, z: None, speed: Some(1.2), near: Some(6.0) }] };
+        return Some(Advice::new(Step::Meet, orders).about(p));
+    }
+    // Where somebody is missed first, then the nearest; but not turning back halfway.
+    let ruins = || b.ruins.iter().filter(|r| !r.listened && !skip(&r.id));
+    let called = |r: &RuinView| b.calls.iter().any(|c| (c.at - r.at).length() < 12.0);
+    let ruin = ruins().find(|r| bound_for(u, r.at, EARSHOT)).or_else(|| ruins().min_by(|a, c| called(c).cmp(&called(a)).then((a.at - here).length().total_cmp(&(c.at - here).length()))))?;
+    let place = Some(ruin.id.clone());
+    let at = Some(ruin.at.extend(u.at.z));
+    if (ruin.at - here).length() < EARSHOT && u.route.is_empty() {
+        // Next to a helicopter there is nothing to hear.
+        let still = b.quiet > 0.0 || b.visitor.is_some();
+        let orders = if still { Vec::new() } else { vec![Order::Hold { unit: id.clone() }, Order::Speaker { unit: id.clone(), on: false }, Order::Quiet { seconds: 14.0 }] };
+        return Some(Advice { place, at, ..Advice::new(Step::Listen, orders) });
+    }
+    let orders = if bound_for(u, ruin.at, EARSHOT) { Vec::new() } else { vec![Order::Reach { unit: id.clone(), x: ruin.at.x, y: ruin.at.y, z: None, speed: Some(1.4), near: Some(EARSHOT - 5.0) }] };
+    Some(Advice { place, at, ..Advice::new(Step::Visit, orders) })
+}
+
+/// People one trip can take besides those already on board.
+const SEATS: usize = 3;
+
+fn sea(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
+    let id = &u.id;
+    let here = u.at.truncate();
+    if let Some(a) = ready(u).or_else(|| report(b, u)) {
+        return Some(a);
+    }
+    let boat = |m| m == Model::Boat;
+    let waiting = b
+        .people
+        .iter()
+        .filter(|p| p.boat && p.posture.is_some() && p.stage < Stage::Extracting && p.responds != Some(false) && !p.open && !attended(b, u, p, boat) && !skip(&p.id))
+        .min_by(|a, c| (!in_water(a)).cmp(&!in_water(c)).then((a.at.truncate() - here).length().total_cmp(&(c.at.truncate() - here).length())));
+    let next = waiting.filter(|_| u.aboard < SEATS);
+    let Some(p) = next else {
+        if u.aboard == 0 {
+            return None;
+        }
+        let shore = b.landings.iter().copied().chain([b.base]).min_by(|a, c| (*a - here).length().total_cmp(&(*c - here).length()))?;
+        let orders = if !u.stuck && bound_for(u, shore, 9.0) { Vec::new() } else { vec![Order::Reach { unit: id.clone(), x: shore.x, y: shore.y, z: None, speed: Some(3.0), near: None }] };
+        return Some(Advice::new(Step::Ashore, orders).at(shore.extend(u.at.z)));
+    };
+    let d = (p.at.truncate() - here).length();
+    let mut orders = Vec::new();
+    if !u.speaker {
+        orders.push(Order::Speaker { unit: id.clone(), on: true });
+    }
+    if u.stuck {
+        // The current has changed, or something drifted into the way: plan again from here.
+        orders.push(Order::Hold { unit: id.clone() });
+    }
+    let bound = |near: f64| !u.stuck && bound_for(u, p.at.truncate(), near);
+    // Whoever is in the water needs an arm's length more: the current throws the bow about.
+    let beside = if in_water(p) { 2.1 } else { 1.7 };
+    let spot = p.at.truncate() + away(u, p.at) * if d > 10.0 { 6.0 } else { beside };
+    let step = if d < beside + 0.4 {
+        Step::Aboard
+    } else if d > 10.0 {
+        if !bound(8.5) {
+            orders.push(Order::Reach { unit: id.clone(), x: spot.x, y: spot.y, z: None, speed: Some(3.2), near: None });
+        }
+        Step::Fetch
+    } else {
+        if !bound(beside + 0.6) {
+            orders.push(Order::Reach { unit: id.clone(), x: spot.x, y: spot.y, z: None, speed: Some(0.8), near: None });
+        }
+        Step::Alongside
+    };
+    Some(Advice::new(step, orders).about(p))
+}
