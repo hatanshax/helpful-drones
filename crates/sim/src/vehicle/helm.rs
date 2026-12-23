@@ -205,6 +205,27 @@ impl Helm {
         self.route.front().copied()
     }
 
+    /// Leaves out a loop that comes back to where the boat is already, if it ends within some distance along the route: aiming
+    /// that far ahead, the boat would aim at itself and wait there for ever.
+    fn unwind(&mut self, at: Vec2, ahead: f64) {
+        const NEAR: f64 = 1.2;
+        let (mut here, mut left, mut back) = (at, ahead, None);
+        for (k, leg) in self.route.iter().zip(self.route.iter().skip(1)).enumerate() {
+            left -= (*leg.0 - here).length();
+            if left < 0.0 {
+                break;
+            }
+            if off(at, *leg.0, *leg.1) < NEAR {
+                back = Some((k, *leg.0));
+            }
+            here = *leg.0;
+        }
+        if let Some((k, corner)) = back {
+            self.route.drain(..=k);
+            self.from = Some(corner);
+        }
+    }
+
     pub fn crawler(&mut self, c: &mut Crawler, world: &World, nav: &Nav, dt: f64) {
         let at = nav.pos.truncate();
         // Its rangefinders sit on the robot itself, wherever it believes to be.
@@ -275,19 +296,26 @@ impl Helm {
     /// Along a wall it keeps to the side it has chosen until the direct way is free.
     fn around(&mut self, world: &World, body: BodyId, real: &Pose, want: f64, reach: f64) -> f64 {
         const STEP: f64 = 0.21;
+        // Close enough together that not even a post goes unnoticed; the last two for the room it would like to have.
+        const BEAMS: [f64; 5] = [-0.36, -0.18, 0.0, 0.18, 0.36];
+        const ROOM: [f64; 2] = [-0.48, 0.48];
         let up = real.q * Vec3::Z;
-        let free = |yaw: f64| {
+        let look = |yaw: f64| {
             let flat = Vec3::new(yaw.cos(), yaw.sin(), 0.0);
             let way = (flat - up * flat.dot(up)).normalize_or(flat);
-            let aside = up.cross(way);
-            let ray = |s: f64| super::range(world, body, real.p + aside * s + up * 0.22, way, reach);
-            [-0.36, 0.0, 0.36].iter().map(|s| ray(*s).filter(|h| h.normal.z < RAMP).map_or(reach, |h| h.distance)).fold(f64::INFINITY, f64::min)
+            let from = |s: f64| real.p + up.cross(way) * s;
+            let wall = |s: f64| super::range(world, body, from(s) + up * 0.22, way, reach).filter(|h| h.normal.z < RAMP);
+            let far = |beams: &[f64]| beams.iter().flat_map(|s| [wall(*s), super::lying(world, body, from(*s), way, reach)]).flatten().map(|h| h.distance).fold(reach, f64::min);
+            (far(&BEAMS), far(&ROOM))
         };
-        if free(want) >= reach {
+        if look(want) == (reach, reach) {
             self.side = 0;
             return want;
         }
-        let worth = |turn: i32| free(want + turn as f64 * STEP) - 0.10 * turn.abs() as f64 - if turn * self.side < 0 { 0.6 } else { 0.0 };
+        let worth = |turn: i32| {
+            let (far, room) = look(want + turn as f64 * STEP);
+            far - 0.25 * (1.0 - room / reach) - 0.10 * turn.abs() as f64 - if turn * self.side < 0 { 0.6 } else { 0.0 }
+        };
         // Of two equal ways it takes the left one.
         let turn = (-11..=11).map(|t| (t, worth(t))).max_by(|a, b| a.1.total_cmp(&b.1).then((-a.0.abs()).cmp(&-b.0.abs())).then(a.0.cmp(&b.0))).map_or(0, |t| t.0);
         if turn != 0 {
@@ -398,6 +426,11 @@ impl Helm {
             }
             Course::Hold => Aim { at: *self.anchor.get_or_insert(at), lane: None, limit: 0.8 },
             Course::Route | Course::Retrace => {
+                // Getting nowhere, it feels its way from one point to the next.
+                let ahead = if self.hitch.tries > 0 { 3.0 } else { (self.speed * OUTLOOK).max(1.0) };
+                if self.course == Course::Route {
+                    self.unwind(at, ahead);
+                }
                 if self.next(at, 2.5, 0.8).is_none() {
                     // Settle on the mark itself, not wherever it came within reach of it.
                     let mark = self.from.filter(|_| self.course == Course::Route);
@@ -416,7 +449,7 @@ impl Helm {
                         return;
                     }
                 }
-                let (goal, lane) = self.carrot(at, (self.speed * OUTLOOK).max(1.0)).unwrap_or((self.anchor.unwrap_or(at), None));
+                let (goal, lane) = self.carrot(at, ahead).unwrap_or((self.anchor.unwrap_or(at), None));
                 Aim { at: goal, lane, limit: self.speed }
             }
         };

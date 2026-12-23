@@ -1,6 +1,6 @@
 //! One unmanned vehicle on the job: airframe, sensors, link, cargo and the failsafes tying them together.
 
-use crate::env::radio::{self, Band};
+use crate::env::radio::{Band, Path};
 use crate::env::sound::{self, Cry, Noise};
 use crate::env::{Air, Fires, Smoke, Water, stream};
 use crate::sense::camera::{Target, Watch};
@@ -685,13 +685,13 @@ impl Unit {
             return;
         }
         let at = self.frame(world).p + Vec3::Z * 0.35;
-        let gauge = |band: &Band, a: Vec3, b: Vec3| radio::quality(radio::received(world, band, a, b), band);
-        let direct = gauge(&Band::VIDEO, base, at);
-        let hop = relay.map_or(0.0, |(p, up)| gauge(&Band::VIDEO, p, at).min(up));
+        let path = Path::between(world, base, at);
+        let direct = path.quality(&Band::VIDEO);
+        let hop = relay.map_or(0.0, |(p, up)| Path::between(world, p, at).quality(&Band::VIDEO).min(up));
         self.link.relayed = hop > direct + 0.05;
         self.link.video += (direct.max(hop) - self.link.video) * (dt * 3.0).min(1.0);
         let control = match self.craft {
-            Craft::Ground(_) => gauge(&Band::CONTROL, base, at).max(self.link.video),
+            Craft::Ground(_) => path.quality(&Band::CONTROL).max(self.link.video),
             _ => self.link.video,
         };
         self.link.control = if control < 0.04 { 0.0 } else { control };

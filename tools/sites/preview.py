@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 SCALE = 3
-KINDS = np.array([[70, 70, 74], [150, 150, 148], [120, 95, 65], [105, 140, 75], [95, 85, 60], [150, 145, 130], [205, 190, 150]] + [[255, 0, 255]] * 10)
+KINDS = np.array([[70, 70, 74], [150, 150, 148], [120, 95, 65], [105, 140, 75], [95, 85, 60], [150, 145, 130], [205, 190, 150], [175, 172, 165]] + [[255, 0, 255]] * 9)
 TREES = dict(cedar=(30, 70, 35), oak=(60, 105, 40), pine=(20, 60, 50))
 
 
@@ -28,7 +28,8 @@ def save(path, land, buildings=(), trees=None, poles=(), slabs=(), lines=(), pro
         box(b["at"], b["size"], b["yaw"], fill=(190, 90, 70), outline=(40, 20, 20))
         draw.text(to(b["at"]), b["id"], fill=(255, 255, 255))
     for s in slabs:
-        box(s["at"], s["size"], s.get("yaw", 0), fill=(180, 140, 90), outline=(60, 40, 20))
+        lean = math.radians(s.get("pitch", 0))
+        box(s["at"], (abs(s["size"][0] * math.cos(lean)) + abs(s["size"][2] * math.sin(lean)), s["size"][1]), s.get("yaw", 0), fill=(180, 140, 90), outline=(60, 40, 20))
     for line in lines:
         draw.line([to(p) for p in line["points"]], fill=(255, 255, 255))
     for name, stand in (trees or {}).items():

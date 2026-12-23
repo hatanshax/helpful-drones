@@ -15,6 +15,7 @@ use crate::layer;
 use crate::surface::Surface;
 use hd_physics::{Fixed, Pose, Quat, Terrain, Vec2, Vec3, World};
 use parts::Hulls;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -84,6 +85,23 @@ fn floats(path: &Path, count: usize) -> Result<Vec<f32>, Fault> {
 pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Fault> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()).into())
+}
+
+/// Whose work a site was made from.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Credit {
+    pub name: Text,
+    #[serde(default)]
+    pub credit: String,
+}
+
+impl Credit {
+    /// Of every site in a folder that owes something to somebody.
+    pub fn all(sites: &Path) -> Vec<Self> {
+        let mut folders: Vec<_> = std::fs::read_dir(sites).into_iter().flatten().flatten().map(|e| e.path().join("site.json")).filter(|f| f.is_file()).collect();
+        folders.sort();
+        folders.iter().filter_map(|f| read_json::<Self>(f).ok()).filter(|c| !c.credit.is_empty()).collect()
+    }
 }
 
 /// Nothing keeps standing where the ground rose or sank by more, m.

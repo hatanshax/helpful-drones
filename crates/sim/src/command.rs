@@ -1,5 +1,6 @@
 //! Carrying out orders: checks what a real vehicle or crew would refuse, then hands over.
 
+use crate::env::Water;
 use crate::layer;
 use crate::log::{Fact, Mark};
 use crate::ops::crews;
@@ -7,7 +8,7 @@ use crate::order::{Order, Refusal, Stop};
 use crate::people::Stage;
 use crate::sim::{Report, Sim};
 use crate::unit::{Craft, Item, Model};
-use crate::vehicle::coxswain::berth;
+use crate::vehicle::coxswain::{berths, lane};
 use crate::vehicle::{Course, Fix, Mode, Nav, Waypoint};
 use hd_physics::{Vec2, Vec3};
 use std::f64::consts::FRAC_PI_2;
@@ -413,16 +414,28 @@ impl Sim {
             Craft::Sea(b) => self.water.as_ref().and_then(|w| {
                 let sail = |to: Vec2, near: Option<f64>| self.twin.sail(from, to, near, w, b.pace(), |p| self.blocked(p));
                 match near {
-                    // Close enough to see it all, the boat picks its place itself, and goes round a wall that lies between.
-                    Some(r) if r < 4.0 && (to - from).length() < 12.0 => match berth(&self.world, w, to, r, from) {
-                        Some(at) if !self.twin.walled(from, at) => Some(vec![at]),
-                        spot => sail(spot.unwrap_or(to), None),
-                    },
+                    Some(r) if r < 4.0 && (to - from).length() < 12.0 => self.moor(from, to, r, w, b.pace()).or_else(|| sail(to, None)),
                     _ => sail(to, near),
                 }
             }),
         };
         way.filter(|w| !w.is_empty()).ok_or(Refusal::NoRoute { look: None })
+    }
+
+    /// How a boat that is close enough to see it all comes to lie beside somebody: straight, or round what lies between.
+    fn moor(&self, from: Vec2, to: Vec2, near: f64, w: &Water, pace: f64) -> Option<Vec<Vec2>> {
+        let clear = |a: Vec2, b: Vec2| !self.twin.walled(a, b) && lane(&self.world, w, a, b);
+        let around = std::cell::LazyCell::new(|| self.twin.afloat(from, 60.0, w, pace));
+        berths(&self.world, w, to, near, from).into_iter().find_map(|spot| {
+            if clear(from, spot) {
+                return Some(vec![spot]);
+            }
+            let gates = around.iter().filter(|(p, _)| (*p - spot).length() < 3.0 && clear(*p, spot));
+            let gate = gates.min_by(|a, b| a.1.total_cmp(&b.1))?.0;
+            let mut way = self.twin.sail(from, gate, None, w, pace, |p| self.blocked(p))?;
+            way.push(spot);
+            Some(way)
+        })
     }
 
     /// Whether a vehicle stands where people can work on it.

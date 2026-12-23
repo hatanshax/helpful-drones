@@ -434,7 +434,7 @@ for a, b, k in zip(px[keep], py[keep], species[keep]):
 far.save(OUT, heights, picture)
 
 site = dict(
-    id="minase", name=dict(ja="水無瀬町", en="Minase"), credit="Fictional town, authored for this project.",
+    id="minase", name=dict(ja="水無瀬町", en="Minase"),
     geo=dict(lat=37.2, lon=136.6, alt=0.0), grid=dict(origin=(-320.0, -320.0), cell=1.0, nx=land.n, ny=land.n),
     waters=dict(shore=-262.0, tide=0.0, river=dict(inflow=[(-178, 304), (-148, 318)], course=(0.16, -0.99))),
     roads=roads, buildings=buildings, fences=fences, poles=poles, wires=wires, bridges=[bridge], galleries=[gallery], slabs=slabs, props=props, places=places, trees=trees, far=round_)

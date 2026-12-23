@@ -1,0 +1,65 @@
+{
+  "title": {"ja": "総合訓練：空・陸・水", "en": "Joint exercise: air, land and water"},
+  "brief": [
+    {"ja": "豪雨のあとに地震が起きた想定。冠水した町、トンネル、倒木の道に、要救助者役が4人。", "en": "A quake after days of rain: a flooded street, a crash in a tunnel, fallen trees, and four people playing casualties."},
+    {"ja": "トンネルの中は暗く、衛星測位も電波も届きにくい。先にロボットを入れる。", "en": "It is dark in the tunnel, and satellites and radio hardly reach in. Send the robot first."},
+    {"ja": "一人で三台を動かす。待たせる機体を決めてから、次へ。", "en": "Three vehicles, one operator: decide which can wait."}
+  ],
+  "level": 9,
+  "seed": 3,
+  "weather": {"wind": 4.0, "gust": 6.5, "from": 290, "rain": 0, "celsius": 8, "visibility": 16000, "hour": 14.6, "sky": "fair"},
+  "base": [74.0, -30.0],
+  "antenna": [274.0, -214.0, 31.5],
+  "landings": [
+    [45.5, 172.0]
+  ],
+  "limit": 1500,
+  "missing": 4,
+  "corrected": true,
+  "units": [
+    {"id": "tobi", "name": {"ja": "トビ", "en": "Tobi"}, "model": "hexa", "at": [82.0, -24.0], "yaw": 60, "cargo": ["relief", "medicine"]},
+    {"id": "mogura", "name": {"ja": "モグラ", "en": "Mogura"}, "model": "crawler", "at": [82.0, -34.0], "yaw": -90, "cargo": ["relief"]},
+    {"id": "kawauso", "name": {"ja": "カワウソ", "en": "Kawauso"}, "model": "boat", "at": [-5.0, 173.0], "yaw": 0, "cargo": ["life_buoy"]}
+  ],
+  "crews": [
+    {"id": "alpha", "name": {"ja": "第1隊", "en": "Crew 1"}, "at": [71.0, -36.0]},
+    {"id": "bravo", "name": {"ja": "第2隊", "en": "Crew 2"}, "at": [74.0, -36.5]},
+    {"id": "charlie", "name": {"ja": "第3隊", "en": "Crew 3"}, "at": [77.0, -36.0]}
+  ],
+  "people": [
+    {"id": "daisuke", "name": {"ja": "木村 大輔", "en": "Daisuke Kimura"}, "age": 41, "look": "man_b", "at": [22.9, 172.4], "yaw": 0, "posture": "waving", "vitality": 0.8, "decline": 0.002, "story": [{"ja": "要救助者役の木村です。1階が水没して、屋根に逃げた想定です。", "en": "Kimura, playing a casualty. The ground floor is under water and I got out onto the roof."}, {"ja": "泳げない役です。船をお願いします。", "en": "I'm not supposed to be able to swim. A boat, please."}], "spot": "top", "call": "shout"},
+    {"id": "mao", "name": {"ja": "藤田 真央", "en": "Mao Fujita"}, "age": 29, "look": "woman_a", "at": [58.6, -205.8], "yaw": 25, "posture": "lying", "vitality": 0.8, "decline": 0.002, "story": [{"ja": "藤田です。追突されて、足が動かない想定です。", "en": "Fujita here. We were hit from behind and I can't move my legs. That's the scenario."}, {"ja": "においは……しません。煙もありません。", "en": "No smell in here... and no smoke."}], "pinned": 2},
+    {"id": "toru", "name": {"ja": "清水 徹", "en": "Toru Shimizu"}, "age": 55, "look": "man_a", "at": [103.2, 152.4], "yaw": 200, "posture": "sitting", "vitality": 0.8, "decline": 0.002, "story": [{"ja": "清水です。倒れた木に足を取られました。", "en": "Shimizu. A falling tree caught my foot."}], "call": "shout", "pinned": 1},
+    {"id": "megumi", "name": {"ja": "岡本 恵", "en": "Megumi Okamoto"}, "age": 63, "look": "woman_b", "at": [216.4, -114.6], "yaw": 90, "posture": "lying", "vitality": 0.8, "decline": 0.002, "story": [{"ja": "……はい。岡本です。瓦礫から這い出たところで動けなくなった役です。", "en": "... Yes. Okamoto. I crawled out of the rubble and can't go on. That's my part."}], "pinned": 1}
+  ],
+  "sectors": [
+    {"name": {"ja": "トンネル", "en": "Tunnel"}, "outline": [[28, -212], [76, -212], [76, -204], [28, -204]], "inside": true},
+    {"name": {"ja": "倒木の道", "en": "Tree road"}, "outline": [[84, 134], [116, 134], [116, 170], [84, 170]]},
+    {"name": {"ja": "土砂の斜面", "en": "Slopes"}, "outline": [[206, 84], [254, 84], [254, 150], [206, 150]]},
+    {"name": {"ja": "市街地と瓦礫", "en": "Town and rubble"}, "outline": [[156, -132], [236, -132], [236, -50], [156, -50]]},
+    {"name": {"ja": "冠水した町", "en": "Flooded street"}, "outline": [[-6, 164], [43, 164], [43, 180], [-6, 180]]}
+  ],
+  "events": [
+    {"kind": "note", "at": 15, "place": [18, 172], "text": {"ja": "訓練通報：冠水した町の屋根に人が見える。", "en": "Exercise call: somebody was seen on a roof in the flooded street."}},
+    {"kind": "note", "at": 70, "place": [52, -208], "text": {"ja": "訓練通報：トンネル内で追突事故。運転手と連絡がとれない。", "en": "Exercise call: a rear-end crash in the tunnel. The driver does not answer."}}
+  ],
+  "staff": [
+    {"look": "rescuer_b", "at": [67.2, -29.0], "seat": 0.47, "yaw": 0},
+    {"look": "rescuer_a", "at": [70.4, -29.4], "yaw": 200, "talks": true},
+    {"look": "medic", "at": [77.6, -25.6], "yaw": 30}
+  ],
+  "props": [
+    {"kind": "tent", "at": [67.0, -29.0], "yaw": 0},
+    {"kind": "desk", "at": [67.7, -29.0], "yaw": 0},
+    {"kind": "chair", "at": [66.7, -29.6], "yaw": 0},
+    {"kind": "chair", "at": [66.7, -28.3], "yaw": 8},
+    {"kind": "generator", "at": [63.2, -27.4], "yaw": 0},
+    {"kind": "crate", "at": [70.6, -26.6], "yaw": 5},
+    {"kind": "ambulance", "at": [73.0, -17.5], "yaw": 180},
+    {"kind": "road_cone", "at": [24.0, -205.4], "yaw": 0},
+    {"kind": "road_cone", "at": [24.0, -210.6], "yaw": 0},
+    {"kind": "sedan", "at": [60.6, -209.2], "yaw": 172},
+    {"kind": "van", "at": [54.6, -208.6], "yaw": 186},
+    {"kind": "barrier", "at": [68.4, -207.0], "yaw": 70}
+  ]
+}

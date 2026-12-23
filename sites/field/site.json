@@ -1,7 +1,6 @@
 {
   "id": "field",
   "name": {"ja": "水無瀬 訓練場", "en": "Minase training ground"},
-  "credit": "Fictional place, authored for this project.",
   "geo": {"lat": 37.23, "lon": 136.64, "alt": 0.0},
   "grid": {"origin": [-140.0, -140.0], "cell": 1.0, "nx": 281, "ny": 281},
   "waters": {"shore": -112.0, "tide": 0.0},

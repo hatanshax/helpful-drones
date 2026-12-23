@@ -1,5 +1,6 @@
 """`python -m unittest discover -s python/tests` from the root of the repository, with `drones` built or served somewhere."""
 
+import json
 import sys
 import threading
 import unittest
@@ -46,6 +47,14 @@ class Missions(unittest.TestCase):
             self.assertEqual(len(mission.truth().people), 1)
         with self.assertRaises(Failed):
             self.sim.open("no/such")
+
+    def test_the_mission_in_the_guide(self):
+        guide = (Path(__file__).parents[2] / "docs" / "sites.md").read_text(encoding="utf-8")
+        plan = json.loads(guide.split("```json\n")[1].split("```")[0])
+        # Working out a quarter of an hour of flood would take a while.
+        plan["flood"]["lead"] = 1
+        with self.sim.open({**plan, "site": "minase"}) as mission:
+            self.assertEqual([p.id for p in mission.truth().people], ["ryo"])
 
     def test_what_is_known(self):
         with self.sim.open("field/start") as mission:

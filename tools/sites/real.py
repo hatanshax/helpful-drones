@@ -153,7 +153,7 @@ class Place:
         self.land, self.rng, self.noise = Land(half, 1.0, seed=1), np.random.default_rng(1), far.Noise(7)
         self.near = survey(self.store, self.origin, half + 40, NEAR, "near")
         self.waters = {}
-        self.roads, self.bridges, self.buildings, self.fences, self.props, self.slabs, self.lines, self.poles, self.wires, self.places = ([] for _ in range(10))
+        self.roads, self.bridges, self.tunnels, self.buildings, self.fences, self.props, self.slabs, self.lines, self.poles, self.wires, self.places = ([] for _ in range(11))
         self.trees = dict(cedar=[], oak=[], pine=[])
         self.lay_ground()
 
@@ -453,7 +453,7 @@ class Place:
         write(folder, "site.json", dict(
             id=self.name, name=dict(ja=ja, en=en), credit="\n\n".join(filter(None, [credit, self.origin.credit])),
             geo=dict(lat=self.origin.lat, lon=self.origin.lon, alt=self.datum), grid=dict(origin=(-half, -half), cell=1.0, nx=self.land.n, ny=self.land.n),
-            waters=self.waters if self.waters or not np.isnan(self.level).all() else None, roads=self.roads, buildings=self.buildings, fences=self.fences, poles=self.poles, wires=self.wires, bridges=self.bridges, slabs=self.slabs, lines=self.lines,
+            waters=self.waters if self.waters or not np.isnan(self.level).all() else None, roads=self.roads, buildings=self.buildings, fences=self.fences, poles=self.poles, wires=self.wires, bridges=self.bridges, tunnels=self.tunnels, slabs=self.slabs, lines=self.lines,
             props=self.props, places=self.places, trees=self.trees, far=spec))
         save(folder, None, self.land)
         inland = np.where(self.sea, np.nan, self.level)
@@ -542,7 +542,7 @@ def exercise(place):
         title=dict(ja="捜索訓練", en="Search exercise"),
         brief=[dict(ja=f"要救助者役は{len(spots)}人。場所はわかっていない。", en=f"{len(spots)} people play casualties. Nobody knows where they are."),
                dict(ja="空から探し、地上から近づき、安全な道を隊に示す。", en="Search from the air, close in on the ground, and show the crew a safe way.")],
-        level=2, seed=1, weather=dict(wind=2.0, gust=3.2, **{"from": 230}, rain=0, celsius=17, visibility=20000, hour=9.5, sky="fair"), base=at(0, 0), reception=at(-5.5, 6), limit=1500, missing=len(spots), corrected=True,
+        level=12, seed=1, weather=dict(wind=2.0, gust=3.2, **{"from": 230}, rain=0, celsius=17, visibility=20000, hour=9.5, sky="fair"), base=at(0, 0), reception=at(-5.5, 6), limit=1500, missing=len(spots), corrected=True,
         units=[dict(id="tsubame", name=dict(ja="ツバメ", en="Tsubame"), model="quad", at=at(5, -5), yaw=0), dict(id="mogura", name=dict(ja="モグラ", en="Mogura"), model="crawler", at=at(5, 2), yaw=0)],
         crews=[dict(id="alpha", name=dict(ja="第1隊", en="Crew 1"), at=at(-2, 4)), dict(id="bravo", name=dict(ja="第2隊", en="Crew 2"), at=at(1, 4.5))],
         sectors=areas, people=[dict(**p, at=tuple(q), yaw=float(rng.integers(0, 360)), vitality=0.8, decline=0.002, pinned=0.3) for p, q in zip(PEOPLE, spots)],

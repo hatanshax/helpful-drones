@@ -17,8 +17,9 @@ uniform float season;
 
 // The layers of `colours`.
 const int ASPHALT = 0, CRACKED = 1, CONCRETE = 2, SOIL = 3, GRASS = 4, DRY = 5, MUD = 6, GRAVEL = 7, SAND = 8, RUBBLE = 9, FOREST = 10, ROCK = 11;
-// What their photographs are darkened to: gravel was taken in brighter light than the others.
-const float TONE[12] = { 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.62, 1.0, 1.0, 1.0, 1.0 };
+// What their photographs are toned by: the gravel was taken in brighter light than the others, and the soil in warmer.
+const vec3 PLAIN = vec3(1.0);
+const vec3 TONE[12] = { PLAIN, PLAIN, PLAIN, vec3(0.80, 0.88, 1.35), PLAIN, PLAIN, PLAIN, vec3(0.55, 0.52, 0.51), PLAIN, PLAIN, PLAIN, PLAIN };
 
 vec2 map_uv(vec2 xz) {
 	return (vec2(xz.x - origin.x, -xz.y - origin.y) / cell + 0.5) / count;

@@ -1,12 +1,13 @@
 //! The coach plays each mission through the operator's interface. If it cannot finish, neither can a player.
 
-use hd_coach::{Coach, Novice, Operator};
+use hd_coach::{Coach, Guide, Novice, Operator, Step};
 use hd_sim::Sim;
 use hd_sim::layer;
 use hd_sim::order::Order;
 use hd_sim::people::Stage;
 use hd_sim::physics::{Hull, Pose, Vec2, Vec3};
 use hd_sim::unit::Craft;
+use hd_sim::view::Board;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -161,4 +162,21 @@ fn the_same_orders_give_the_same_mission() {
     for (u, v) in a.units.iter().zip(&b.units) {
         assert_eq!(u.nav.pos, v.nav.pos, "{}", u.id);
     }
+}
+
+#[test]
+fn a_robot_leaves_the_heat_until_it_has_cooled() {
+    let mut board = Board::of(&Sim::open(&sites(), "minase/fire").expect("scenario loads"));
+    let k = board.units.iter().position(|u| u.id == "mogura").expect("a robot");
+    let home = board.units[k].home;
+    (board.units[k].checked, board.units[k].at) = (true, home + Vec3::new(20.0, 12.0, 0.0));
+    let mut guide = Guide::default();
+    let mut out = |celsius: f64| {
+        board.units[k].warmth = celsius;
+        guide.next(&board, k, true).filter(|a| a.step == Step::CoolOff).map(|a| a.orders)
+    };
+    assert!(out(60.0).is_none(), "it can stand that");
+    assert!(matches!(out(75.0).expect("too hot")[..], [Order::Reach { x, y, .. }] if (x, y) == (home.x, home.y)));
+    assert!(out(60.0).is_some(), "not cool enough to go back");
+    assert!(out(40.0).is_none());
 }

@@ -13,7 +13,7 @@ var menu: Menu
 var pause := Pause.new()
 var options: Options
 var controls: Controls
-var credits := Credits.new()
+var credits: Credits
 var debrief := Debrief.new()
 var veil := Veil.new()
 
@@ -38,6 +38,7 @@ func _init(desk: Desk, hud: Control, director: Director) -> void:
 	menu = Menu.new(desk.session.missions(), desk.settings)
 	options = Options.new(desk.settings)
 	controls = Controls.new(desk.settings)
+	credits = Credits.new(desk.session.credits)
 
 
 func _ready() -> void:

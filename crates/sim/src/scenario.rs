@@ -19,7 +19,7 @@ pub struct Scenario {
     pub title: Text,
     #[serde(default)]
     pub brief: Vec<Text>,
-    /// How much it asks of the operator; lessons come before missions.
+    /// How much it asks of the operator: lessons stay below 10, missions begin there.
     #[serde(default)]
     pub level: u8,
     #[serde(default)]
@@ -39,6 +39,9 @@ pub struct Scenario {
     pub leaks: Vec<Leak>,
     /// Command post: antenna and crews.
     pub base: Vec2,
+    /// The antenna's place and height above the ground, if it is not on the command post's own 6 m mast.
+    #[serde(default)]
+    pub antenna: Option<Vec3>,
     /// Where medics take people over; beside the command post if not given.
     #[serde(default)]
     pub reception: Option<Vec2>,

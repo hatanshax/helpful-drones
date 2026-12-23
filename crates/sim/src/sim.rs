@@ -15,7 +15,7 @@ use crate::scenario::{Blaze, Flood, Leak, PersonSpec, Posture, Scenario, Spot};
 use crate::site::spec::Prop;
 use crate::site::{Fault, Site, Skin, Standing, collapse, props};
 use crate::surface::Surface;
-use crate::twin::Twin;
+use crate::twin::{Hall, Twin, inside};
 use crate::unit::{Craft, Item, Nozzle, Scene, Unit, Winch};
 use crate::{DT, SUBSTEPS, layer};
 use hd_physics::{BodyDef, BodyId, Fixed, Hull, Link, Pose, Quat, Vec2, Vec3, World};
@@ -285,12 +285,17 @@ impl Sim {
         }
         let mut people = scenario.people.iter().map(|p| place(p, &site, &world, water.as_ref())).collect::<Result<Vec<_>, _>>()?;
         let crews = scenario.crews.iter().map(|c| Crew::new(c, ground(c.at))).collect();
+        let open = site.buildings.iter().filter(|b| b.spec.open && b.ruin.is_none()).map(|b| Hall { outline: b.outline(), road: false });
+        let halls = open.chain(site.spec.tunnels.iter().map(|t| Hall { outline: t.outline(), road: true }));
         let mut twin = Twin::new(
             &world,
             &site.before,
-            |p| site.buildings.iter().find(|b| b.covers(p, 0.4)).map(|b| b.top()),
-            site.buildings.iter().filter(|b| b.spec.open && b.ruin.is_none()).map(|b| b.outline()).collect(),
-            site.spec.fences.iter().flat_map(|f| f.points.windows(2).map(|w| [w[0], w[1]])),
+            |p| {
+                let tunnel = || site.spec.tunnels.iter().find(|t| inside(&t.outline(), p)).map(|t| t.top());
+                site.buildings.iter().find(|b| b.covers(p, 0.4)).map(|b| b.top()).or_else(tunnel)
+            },
+            halls.collect(),
+            site.spec.fences.iter().flat_map(|f| f.points.windows(2).map(|w| [w[0], w[1]])).chain(site.spec.tunnels.iter().flat_map(|t| t.walls())),
         );
         for p in &mut people {
             p.solid = shape(p.posture, p.at, p.yaw).map(|f| world.fix(f));
@@ -306,7 +311,8 @@ impl Sim {
         for l in &scenario.landings {
             twin.reveal(*l, 14.0, 0.0);
         }
-        let base = ground(scenario.base) + Vec3::Z * 6.0;
+        let antenna = scenario.antenna.unwrap_or(scenario.base.extend(6.0));
+        let base = ground(antenna.truncate()) + Vec3::Z * antenna.z;
         let mut events: Vec<_> = scenario.events.iter().map(|e| (e.at(), e.clone())).collect();
         events.sort_by(|a, b| b.0.total_cmp(&a.0));
         let mut log = Log::default();

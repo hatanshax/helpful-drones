@@ -15,7 +15,7 @@ var _settings: Settings
 var _chosen := 0
 ## Of a test: zero for all of it, or the number of one part.
 var _part := 0
-var _details := Look.column(12)
+var _details: VBoxContainer
 var _list: VBoxContainer
 
 
@@ -32,7 +32,7 @@ func _init(missions: Array, settings: Settings) -> void:
 
 
 static func is_practice(m: Dictionary) -> bool:
-	return m.site == "field"
+	return m.level < 10
 
 
 ## The mission the picture behind should show.
@@ -52,7 +52,7 @@ func fill() -> void:
 	body.add_child(Look.space(34))
 	_details = Look.column(14)
 	_list = Look.column(4)
-	body.add_child(_list)
+	body.add_child(Look.scrolled(_list, 790.0))
 	for i in _missions.size():
 		var apart := i > 0 and is_practice(_missions[i - 1]) and not is_practice(_missions[i])
 		var b := MissionButton.new(_missions[i], _settings.read("best").get(_missions[i].name, -1.0), 24.0 if apart else 0.0)
@@ -121,11 +121,14 @@ func _unfold(i: int) -> void:
 		var names: Array = [Words.say("whole")] + m.exam.parts.map(func(p: Dictionary) -> String: return Words.pick(p.title))
 		var parts := Look.choice(names, _part, func(k: int) -> void: _part = k)
 		inner.add_child(parts)
-		below = parts.get_child(0)
+		below = parts.get_child(_part)
 	inner.add_child(row)
-	# Down from the name leads to the button most wanted, not to the one that happens to lie straight below.
+	# Down leads to the button most wanted, not to the one that happens to lie straight below.
 	var head: Control = _list.get_child(i)
 	head.focus_neighbor_bottom = head.get_path_to(below)
+	if below != start:
+		for b: Control in below.get_parent().get_children():
+			b.focus_neighbor_bottom = b.get_path_to(start)
 
 
 func back() -> void:

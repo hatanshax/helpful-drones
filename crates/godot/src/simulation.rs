@@ -12,6 +12,7 @@ use hd_link::{Host, Line, Source, State};
 use hd_sim::exam::Trial;
 use hd_sim::order::Order;
 use hd_sim::physics::{Terrain, Vec3};
+use hd_sim::site::Credit;
 use hd_sim::view::Board;
 use hd_sim::{Scenario, Sim, layer};
 use std::path::PathBuf;
@@ -78,6 +79,12 @@ impl Simulation {
                 Some(to_variant(&v))
             })
             .collect()
+    }
+
+    /// Name and credit of every site in a folder that was made from other people's work.
+    #[func]
+    fn credits(sites: GString) -> VarArray {
+        Credit::all(&PathBuf::from(sites.to_string())).iter().filter_map(|c| Some(to_variant(&serde_json::to_value(c).ok()?))).collect()
     }
 
     /// Loads in the background; watch [`Self::state`].

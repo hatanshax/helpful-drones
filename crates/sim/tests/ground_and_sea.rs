@@ -133,6 +133,64 @@ fn steers_round_a_wall_though_its_position_is_off() {
     assert!((place(&w, &c).truncate() - Vec2::new(-1.0, 0.0)).length() < 0.8 && steepest < 0.3);
 }
 
+/// People lie lower than a kerb it would climb, whichever way they lie.
+#[test]
+fn drives_round_somebody_who_lies_in_the_way() {
+    for turn in [0.0, 0.4, 1.2, 1.57] {
+        let mut w = ground(Surface::Asphalt, 0.0);
+        let pose = Pose::new(Vec3::new(3.0, 0.1, 0.15), Quat::from_rotation_z(turn));
+        w.fix(Fixed { hull: Arc::new(Hull::cuboid(Vec3::new(0.82, 0.22, 0.13))), pose, material: Surface::Skin.material(), layer: layer::PERSON, tag: 0 });
+        let mut c = Crawler::new(&mut w, Pose::at(Vec3::Z * 0.10));
+        let (mut helm, goal) = (Helm::default(), Vec2::new(6.0, 0.0));
+        helm.follow(vec![goal], 1.0);
+        let mut touched = false;
+        for _ in 0..(25.0 / DT) as usize {
+            let (f, vel) = (w.body(c.body).frame(), w.body(c.body).vel);
+            helm.crawler(&mut c, &w, &Nav { pos: f.p, vel, q: f.q, fix: Fix::Rtk, height: 0.0, touching: true }, DT);
+            run(&mut w, &mut c, DT);
+            touched |= w.touches().any(|t| t.surface == Surface::Skin as u8);
+        }
+        let left = (place(&w, &c).truncate() - goal).length();
+        println!("lying at {turn} rad: {left:.2} m from the goal, touched {touched}");
+        assert!(left < 0.6 && !touched);
+    }
+}
+
+/// Something too narrow to miss: a road cone, a post, whichever part of the robot it stands in front of.
+#[test]
+fn passes_a_post_wherever_it_stands_in_the_way() {
+    for k in -5..=5 {
+        let aside = k as f64 * 0.09;
+        let mut w = ground(Surface::Asphalt, 0.0);
+        let hull = Arc::new(Hull::cuboid(Vec3::new(0.12, 0.12, 0.35)));
+        w.fix(Fixed { hull, pose: Pose::at(Vec3::new(4.0, aside, 0.35)), material: Surface::Plastic.material(), layer: layer::SCENERY, tag: 0 });
+        let mut c = Crawler::new(&mut w, Pose::at(Vec3::Z * 0.10));
+        let goal = Vec2::new(8.0, 0.0);
+        follow(&mut w, &mut c, goal, Vec3::ZERO, 12.0);
+        let left = (place(&w, &c).truncate() - goal).length();
+        println!("{aside:.2} m to one side: {left:.2} m from the goal");
+        assert!(left < 0.5);
+    }
+}
+
+/// It likes some room beside it, but does without in a doorway.
+#[test]
+fn drives_through_a_doorway() {
+    for wide in [0.90, 1.00, 1.10] {
+        let mut w = ground(Surface::Asphalt, 0.0);
+        for side in [-1.0, 1.0] {
+            let pose = Pose::at(Vec3::new(4.0, side * (wide * 0.5 + 2.0), 1.0));
+            w.fix(Fixed { hull: Arc::new(Hull::cuboid(Vec3::new(0.08, 2.0, 1.0))), pose, material: Surface::Wood.material(), layer: layer::SCENERY, tag: 0 });
+        }
+        let mut c = Crawler::new(&mut w, Pose::at(Vec3::new(0.0, 0.15, 0.10)));
+        let goal = Vec2::new(7.0, 0.0);
+        follow(&mut w, &mut c, goal, Vec3::ZERO, 12.0);
+        let left = (place(&w, &c).truncate() - goal).length();
+        println!("{wide:.2} m wide: {left:.2} m from the goal");
+        assert!(left < 0.5);
+    }
+}
+
 #[test]
 fn takes_a_ramp_for_a_way_and_not_for_a_wall() {
     let mut w = ground(Surface::Asphalt, 0.0);
@@ -301,6 +359,35 @@ fn a_boat_works_itself_off_a_roof_just_awash() {
     assert!(arrived.is_some());
 }
 
+/// The planner starts a route at the nearest cell that is open, which may lie on the far side of the boat: seen in the flood,
+/// where a boat hung before such a loop until its time was up.
+#[test]
+fn a_route_that_leads_back_past_the_boat_does_not_hold_it() {
+    let air = calm();
+    for loops in [[(-0.2, -6.0), (-2.2, -4.0), (-2.2, -2.0), (-0.2, 0.0)], [(1.3, 6.0), (3.3, 4.0), (3.3, 2.0), (1.3, 0.0)]] {
+        let (mut w, water) = pool(3.0, Vec2::ZERO);
+        let mut b = Boat::new(&mut w, Pose::at(Vec3::Z * 0.1));
+        let mut helm = Helm::default();
+        let goal = Vec2::new(22.0, 0.0);
+        let route: Vec<Vec2> = loops.iter().map(|(x, y)| Vec2::new(*x, *y)).chain([goal]).collect();
+        helm.follow(route.clone(), 2.5);
+        let mut arrived = None;
+        for i in 0..(60.0 / DT) as usize {
+            let (f, vel, spin) = (w.body(b.body).frame(), w.body(b.body).vel, w.body(b.body).spin.z);
+            helm.boat(&mut b, &w, &Nav { pos: f.p, vel, q: f.q, fix: Fix::Rtk, height: 0.0, touching: true }, spin, Vec2::ZERO, DT);
+            if helm.stuck() {
+                helm.follow(route.clone(), 2.5);
+            }
+            sail(&mut w, &mut b, &water, &air, DT);
+            if (f.p.truncate() - goal).length() < 1.5 {
+                arrived.get_or_insert(i as f64 * DT);
+            }
+        }
+        println!("round the loop and there after {arrived:?} s");
+        assert!(arrived.is_some_and(|t| t < 30.0));
+    }
+}
+
 fn sunken_car(w: &mut World, at: Vec3) {
     w.fix(Fixed { hull: Arc::new(Hull::cuboid(Vec3::new(0.75, 1.7, 1.0))), pose: Pose::at(at - Vec3::Z), material: Surface::Metal.material(), layer: layer::SCENERY, tag: 0 });
 }
@@ -347,11 +434,49 @@ fn a_boat_lies_beside_people_and_not_between_wrecks() {
     for x in [-3.0, 0.0, 3.0] {
         sunken_car(&mut w, Vec3::new(x, 0.0, if x == 0.0 { 0.4 } else { -0.05 }));
     }
+    w.prepare();
     let person = Vec2::new(0.0, -1.0);
     for from in [Vec2::new(-1.5, 9.0), Vec2::new(8.0, -3.0), Vec2::new(1.5, 5.0)] {
-        let at = hd_sim::vehicle::coxswain::berth(&w, &water, person, 1.7, from).expect("room somewhere");
+        let at = hd_sim::vehicle::coxswain::berths(&w, &water, person, 1.7, from)[0];
         println!("from {from:.1}: lies at {at:.1}");
         // Below the cars in the stream, close enough to step across.
-        assert!(at.y < -2.0 && (at - person).length() < 2.3, "{at}");
+        assert!(at.y < -2.0 && (at - person).length() < 2.4, "{at}");
+    }
+}
+
+/// Late in a flood a porch hangs over the water where a boat would lie, and the rooms behind the wall are wide and empty: seen
+/// in the flood, where a boat waited half an hour to get into the house.
+#[test]
+fn a_boat_lies_before_a_flooded_house_and_not_in_it() {
+    let air = calm();
+    for porch in [0.45, 0.65, 0.85, 1.05] {
+        let (mut w, water) = pool(1.8, Vec2::ZERO);
+        let mut stand = |at: [f64; 3], half: [f64; 3]| {
+            w.fix(Fixed { hull: Arc::new(Hull::cuboid(Vec3::from(half))), pose: Pose::at(Vec3::from(at)), material: Surface::Wood.material(), layer: layer::SCENERY, tag: 0 });
+        };
+        // Four walls, eaves all round and the porch roof, its underside so high above the water.
+        for s in [-1.0, 1.0] {
+            stand([3.6 * s, 3.6, 0.0], [0.05, 3.6, 1.7]);
+            stand([0.0, 3.6 + 3.6 * s, 0.0], [3.6, 0.05, 1.7]);
+        }
+        stand([0.0, 3.6, 1.8], [4.1, 4.2, 0.1]);
+        stand([0.0, -0.5, porch + 0.1], [1.25, 0.55, 0.1]);
+        w.prepare();
+        let person = Vec3::new(0.0, 0.35, 1.9);
+        let from = Vec2::new(-5.5, 1.5);
+        let mut b = Boat::new(&mut w, Pose::at(from.extend(0.1)));
+        let spot = hd_sim::vehicle::coxswain::berths(&w, &water, person.truncate(), 1.7, from)[0];
+        let mut helm = Helm::default();
+        helm.follow(vec![Vec2::new(-5.0, -3.0), spot], 0.8);
+        let mut beside = 0.0_f64;
+        for _ in 0..(60.0 / DT) as usize {
+            let (f, vel, spin) = (w.body(b.body).frame(), w.body(b.body).vel, w.body(b.body).spin.z);
+            helm.boat(&mut b, &w, &Nav { pos: f.p, vel, q: f.q, fix: Fix::Rtk, height: 0.0, touching: true }, spin, Vec2::ZERO, DT);
+            sail(&mut w, &mut b, &water, &air, DT);
+            let local = f.inv_point(person);
+            beside = if local.x.abs() < 2.5 && local.y.abs() < 2.4 && vel.length() < 0.7 { beside + DT } else { 0.0 };
+        }
+        println!("porch {porch} m above the water: berth at {spot:.2}, beside for {beside:.0} s at the end");
+        assert!(spot.y < -0.8 && beside > 20.0);
     }
 }

@@ -3,11 +3,16 @@
 use hd_physics::{Vec2, Vec3};
 use hd_sim::Sim;
 use hd_sim::order::{Order, Stop};
+use hd_sim::scenario::Scenario;
 use hd_sim::view::Board;
-use std::path::Path;
+use std::path::PathBuf;
+
+fn sites() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../sites")
+}
 
 fn open() -> Sim {
-    Sim::open(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sites"), "minase/fire").expect("scenario loads")
+    Sim::open(&sites(), "minase/fire").expect("scenario loads")
 }
 
 /// Upright, eyes in the smoke, nobody would see the end of the aisle; bent down, everybody does.
@@ -41,4 +46,53 @@ fn a_side_counts_once_it_has_been_looked_at() {
     // The first side runs along the quay; what lies behind the house nobody has seen yet.
     let sides = blaze(&s).sides;
     assert!(sides[0] && !sides[2], "{sides:?}");
+}
+
+/// The fire with the robot where a test wants it.
+fn robot_at(x: f64, y: f64, change: impl Fn(&mut Scenario)) -> Sim {
+    let mut scenario = Scenario::read(&sites(), "minase/fire").expect("a scenario");
+    (scenario.units[1].at, scenario.units[1].yaw) = (Vec2::new(x, y), 0.0);
+    change(&mut scenario);
+    let mut s = Sim::build(&sites(), scenario).expect("a site");
+    s.order(Order::Check { unit: "mogura".into() }).expect("ready");
+    s
+}
+
+/// Under the shutter through which it came in.
+#[test]
+fn a_robot_finds_its_way_out_again() {
+    let mut s = robot_at(125.0, -243.0, |_| ());
+    let reach = |x: f64, y: f64| Order::Reach { unit: "mogura".into(), x, y, z: None, speed: Some(1.4), near: None };
+    s.order(Order::Look { unit: "mogura".into(), yaw: 0.0, pitch: -0.2, fov: Some(1.18), pan: 1.2 }).expect("a camera");
+    s.run(8.0);
+    for (x, y) in [(123.0, -237.0), (125.0, -245.0)] {
+        s.order(reach(x, y)).expect("a way");
+        s.run(20.0);
+        let at = s.units[1].nav.pos.truncate();
+        println!("sent to {x} {y}, stands at {at:.1}");
+        assert!((at - Vec2::new(x, y)).length() < 1.0);
+    }
+}
+
+/// A detector is never sure of somebody whom smoke half hides. A shape that stays for as long as a camera is kept on it from
+/// close by is somebody all the same.
+#[test]
+fn a_shape_that_stays_in_the_smoke_is_somebody() {
+    let mut s = robot_at(113.1, -232.8, |scenario| scenario.weather.visibility = 17.0);
+    let who = s.people.iter().find(|p| p.spec.id == "daiki").expect("known").at;
+    let unit = || "mogura".to_string();
+    s.order(Order::Look { unit: unit(), yaw: 0.0, pitch: 0.0, fov: Some(0.3), pan: 0.0 }).expect("a camera");
+    s.order(Order::Track { unit: unit(), at: Some(who) }).expect("it can turn its camera");
+    let mut look = |seconds: f64| {
+        s.run(seconds);
+        let b = Board::of(&s);
+        let shows = b.units[1].sightings.iter().filter(|v| (v.at - who).length() < 2.0).map(|v| v.confidence).fold(0.0, f64::max);
+        let clue = b.clues.iter().filter(|c| (c.at - who).length() < 2.0).map(|c| c.confidence).fold(0.0, f64::max);
+        println!("{seconds:.0} s: {:.0} % in the picture, {:.0} % as a clue", shows * 100.0, clue * 100.0);
+        (shows, clue)
+    };
+    let (shows, clue) = look(5.0);
+    assert!((0.3..0.6).contains(&shows) && clue < 0.65);
+    let (shows, clue) = look(7.0);
+    assert!(shows < 0.65 && clue > 0.8);
 }

@@ -27,3 +27,8 @@ fn range(world: &World, me: BodyId, from: Vec3, way: Vec3, reach: f64) -> Option
         _ => Some(near),
     }
 }
+
+/// Who lies in the way, too low for a ray that passes over what tracks can climb.
+fn lying(world: &World, me: BodyId, from: Vec3, way: Vec3, reach: f64) -> Option<RayHit> {
+    world.ray(from, way, reach, crate::layer::PERSON, Some(me)).filter(|h| matches!(h.struck, Struck::Fixed(_)))
+}

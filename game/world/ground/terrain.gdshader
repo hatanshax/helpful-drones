@@ -94,7 +94,8 @@ void fragment() {
 	vec4 road = texture(paint, uv);
 	Lie lie = lie_at(p, texture(woods, uv).r);
 	float broad = lie.broad, mid = lie.mid, fine = lie.fine;
-	bool path = road.a > 0.15 && road.a < 0.5, clear = road.a > 0.85;
+	// Where what is known about a road ends, its values fade out: that is no path yet.
+	bool path = road.a > 0.15 && road.a < 0.5 && road.r < 4.0, clear = road.a > 0.85;
 	float edge = road.r + (value_noise(p * 6.0) - 0.5) * (clear ? 0.012 : 0.25);
 
 	// The four nearest samples of the surface map, slightly out of true so that no straight lines show.

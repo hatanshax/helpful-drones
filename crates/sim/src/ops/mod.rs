@@ -15,8 +15,10 @@ use crate::exam::{Trial, Verdict};
 use crate::log::{Fact, Mark};
 use crate::people::Stage;
 use crate::sim::Sim;
-use crate::unit::Craft;
+use crate::unit::{Craft, Unit};
+use hd_physics::Vec2;
 use std::collections::HashMap;
+use std::f64::consts::FRAC_PI_4;
 
 /// What has to be remembered between ticks.
 #[derive(Default)]
@@ -26,9 +28,9 @@ pub struct State {
     pub coverage: Vec<f64>,
     pub searched: Vec<f64>,
     /// The best place to look next in each sector.
-    pub gaps: Vec<Option<hd_physics::Vec2>>,
+    pub gaps: Vec<Option<Vec2>>,
     /// Places people have called about.
-    pub calls: Vec<(f64, hd_physics::Vec2)>,
+    pub calls: Vec<(f64, Vec2)>,
     /// What may be a person and has not been looked into.
     pub clues: clues::Clues,
     /// Seconds without a break in which a robot would have heard somebody knock in each ruin.
@@ -123,6 +125,8 @@ fn settle(s: &mut Sim) {
 const DONE: f64 = 0.9;
 /// Seconds after which a building that was searched in vain is searched once more.
 const AGAIN: f64 = 45.0;
+/// Metres around a robot's camera over which the smoke is judged.
+const AHEAD: f64 = 4.0;
 
 /// How much of each sector has been looked at, once a second.
 fn survey(s: &mut Sim) {
@@ -135,7 +139,10 @@ fn survey(s: &mut Sim) {
             s.note(None, Fact::Searched { sector: k });
         }
     }
-    let vain = s.people.iter().any(|p| p.stage == Stage::Unknown) && s.ops.coverage.iter().all(|c| *c >= DONE);
+    // Rooms that no robot gets a look into are as good as searched.
+    let robot = searcher(s).is_some();
+    let done = |k: usize| s.ops.coverage[k] >= DONE || s.scenario.sectors[k].inside && robot && s.ops.gaps[k].is_none();
+    let vain = s.people.iter().any(|p| p.stage == Stage::Unknown) && (0..s.scenario.sectors.len()).all(done);
     s.ops.vain = if vain { s.ops.vain + 1.0 } else { 0.0 };
     if s.ops.vain > AGAIN {
         s.ops.vain = 0.0;
@@ -151,10 +158,20 @@ fn survey(s: &mut Sim) {
     s.ops.smouldering = burning;
 }
 
-/// Where a robot should go next to see more of the inside of a building.
-fn peek(s: &Sim, k: usize) -> Option<hd_physics::Vec2> {
-    let robot = s.units.iter().find(|u| matches!(u.craft, Craft::Ground(_)) && u.harm.is_none())?;
-    s.twin.vantage(&s.ops.sectors[k], robot.nav.pos.truncate(), s.water.as_ref(), |p| s.blocked(p))
+/// The robot that searches indoors.
+fn searcher(s: &Sim) -> Option<&Unit> {
+    s.units.iter().find(|u| matches!(u.craft, Craft::Ground(_)) && u.harm.is_none())
+}
+
+/// Where it should go next to see more of the inside of a building.
+fn peek(s: &Sim, k: usize) -> Option<Vec2> {
+    let robot = searcher(s)?;
+    let sight = s.smoke.as_ref().map_or(f64::INFINITY, |m| {
+        let eye = robot.eye.pose(&robot.frame(&s.world)).p;
+        let left = (0..8).map(|i| m.clear(eye, eye + Vec2::from_angle(i as f64 * FRAC_PI_4).extend(0.0) * AHEAD, robot.eye.thermal)).sum::<f64>() / 8.0;
+        AHEAD / -left.clamp(1e-3, 0.999).ln()
+    });
+    s.twin.vantage(&s.ops.sectors[k], robot.nav.pos.truncate(), sight, s.water.as_ref(), |p| s.blocked(p))
 }
 
 fn finish(s: &mut Sim) {

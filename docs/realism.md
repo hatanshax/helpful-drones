@@ -20,7 +20,9 @@ These are tests: `make check` fails when one of them drifts. `cargo test --relea
 | … top speed | 22.0 m/s | 23 m/s | |
 | Losing a motor | six rotors land safely, four do not | the same | |
 | Dam break, depth | 1.1 cm off on average | 2 m of water | Ritter 1892 |
-| River, depth and speed | 1.47 m, 2.00 m/s | 1.50 m, 1.95 m/s | Manning |
+| River, depth and speed | 1.50 m, 1.95 m/s | 1.50 m, 1.95 m/s | Manning |
+| … in and out of the place | 60 m³/s in, 59.9 out | the same | |
+| Radio behind an edge, 2.4 GHz and 169 MHz | 26.2 and 15.3 dB lost | 26.0 and 15.2 dB | [ITU-R P.526](https://www.itu.int/rec/R-REC-P.526/en) |
 | Hot layer under the ceiling | 106 K | 111 K | McCaffrey, Quintiere, Harkleroad 1981 |
 | Soot in a closed room | 10.8 g | 11.0 g | what the fire gave off |
 | Boat with 300 kg aboard | sinks 10.6 cm | 8.9 cm for a box of its size | Archimedes; its bow is cut away |
@@ -43,11 +45,11 @@ The robot climbs 35° and stairs of 18 by 28 cm, and slides back at 50°. Loaded
 | Collapse | posts, beams, walls and roofs of a timber house, shaken until its joints fail | cracks within a part. Where a hollow stays open is the author's choice, the rest is physics |
 | Position | errors that wander, a sky covered by walls, corrections from a base station, finding oneself between walls by laser | jamming, single satellites |
 | Pictures | size in lines (Johnson's criterion), cover, fog, smoke, heat; mistakes now and then | a particular detector's weaknesses |
-| Radio | loss with distance and through walls, two bands, relaying | interference, regulations |
+| Radio | loss with distance, through walls, and over and round what stands in the way; two bands, relaying | reflections, interference, regulations |
 | Sound | knocks through rubble against rotors, engines and rain | echoes |
 | People | START triage, exhaustion, cold water, smoke | individual injuries |
 
-The town is invented. Its vehicles follow the products above in size, weight and performance without being them.
+The town of Minase is invented; the Fukushima Robot Test Field is an unofficial model after its leaflet and open data. The vehicles follow the products above in size, weight and performance without being them.
 
 ## The tests of the training ground
 

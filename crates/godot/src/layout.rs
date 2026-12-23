@@ -135,6 +135,11 @@ impl Layout {
                 sorter.piece(&Piece::new(Shape::Box, Finish::Skin(Skin::Concrete), tint, *half).at(*pose).fit(Fit::Joined), g.level, rng.unit() as f32);
             }
         }
+        for t in &spec.tunnels {
+            for (pose, half) in t.blocks() {
+                sorter.piece(&Piece::new(Shape::Box, Finish::Skin(Skin::Concrete), PLAIN, half).at(pose).fit(Fit::Joined), t.level, rng.unit() as f32);
+            }
+        }
         for s in &spec.slabs {
             let foot = ground.height(s.at.x, s.at.y);
             sorter.piece(&Piece::new(Shape::Box, Finish::Skin(s.skin), PLAIN, s.size * 0.5).at(s.pose()).fit(Fit::Joined), foot, rng.unit() as f32);

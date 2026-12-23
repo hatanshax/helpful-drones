@@ -9,6 +9,8 @@ use std::sync::Arc;
 pub const LENGTH: f64 = 2.6;
 pub const BEAM: f64 = 1.3;
 const DEPTH: f64 = 0.38;
+/// The arch amidships that carries camera and lights: how far forward it stands, half its width, and its top above the water, m.
+const ARCH: Vec3 = Vec3::new(0.1, 0.3, 1.08);
 /// Static thrust of one jet, N.
 const THRUST: f64 = 380.0;
 /// Speed at which a jet no longer pushes, m/s.
@@ -58,11 +60,11 @@ impl Boat {
             Vec2::new(l, DEPTH - 0.16),
             Vec2::new(-l, DEPTH - 0.16),
         ];
-        let mut def = BodyDef::default().solid(Arc::new(Hull::prism(&profile, BEAM * 0.5)), Pose::IDENTITY, shell, 40.0).ballast(
-            Vec3::new(-0.35, 0.0, -0.08),
-            Vec3::new(0.45, 0.35, 0.06),
-            45.0,
-        );
+        let foot = DEPTH - 0.2;
+        let mut def = BodyDef::default()
+            .solid(Arc::new(Hull::prism(&profile, BEAM * 0.5)), Pose::IDENTITY, shell, 40.0)
+            .shell(Arc::new(Hull::cuboid(Vec3::new(0.05, ARCH.y, (ARCH.z - foot) * 0.5))), Pose::at(Vec3::new(ARCH.x, 0.0, (ARCH.z + foot) * 0.5)), shell)
+            .ballast(Vec3::new(-0.35, 0.0, -0.08), Vec3::new(0.45, 0.35, 0.06), 45.0);
         for (at, mass) in load {
             def = def.ballast(*at, Vec3::new(0.35, 0.2, 0.2), *mass);
         }

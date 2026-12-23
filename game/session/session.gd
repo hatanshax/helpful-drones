@@ -37,6 +37,8 @@ var _simulation := Simulation.new()
 var _missions := []
 var _live := false
 var _time := 0.0
+## When steering by hand was last refused.
+var _balked := -INF
 
 
 ## Lets programs outside join whatever mission is on, at `HOST:PORT` or a port for this computer alone. Tells where.
@@ -49,6 +51,11 @@ func missions() -> Array:
 	if _missions.is_empty():
 		_missions = _simulation.list(sites)
 	return _missions
+
+
+## `name` and `credit` of the places that were made from other people's work.
+func credits() -> Array:
+	return _simulation.credits(sites)
 
 
 func open(name_: String, demonstration := false) -> void:
@@ -133,6 +140,13 @@ func _process(delta: float) -> void:
 		facts.append(fact)
 		happened.emit(fact)
 	for no: Dictionary in _simulation.refused():
+		# Moving a stick is an order sixty times a second: one word is enough.
+		if no.order.do == "hands":
+			var now := Time.get_ticks_msec() * 0.001
+			var lately := now - _balked < 1.0
+			_balked = now
+			if lately:
+				continue
 		refused.emit(no.order, no.refusal)
 
 

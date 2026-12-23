@@ -1,7 +1,6 @@
 {
   "id": "minase",
   "name": {"ja": "水無瀬町", "en": "Minase"},
-  "credit": "Fictional town, authored for this project.",
   "geo": {"lat": 37.2, "lon": 136.6, "alt": 0.0},
   "grid": {"origin": [-320.0, -320.0], "cell": 1.0, "nx": 641, "ny": 641},
   "waters": {"shore": -262.0, "tide": 0.0, "river": {"inflow": [[-178, 304], [-148, 318]], "course": [0.16, -0.99]}},

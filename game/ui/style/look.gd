@@ -36,6 +36,10 @@ static func _theme() -> Theme:
 	filled.content_margin_bottom = 3
 	t.set_stylebox("grabber_area", "HSlider", filled)
 	t.set_stylebox("grabber_area_highlight", "HSlider", filled)
+	for state: Array in [["scroll", 0.0], ["grabber", 0.22], ["grabber_highlight", 0.4], ["grabber_pressed", 0.5]]:
+		var bar := box(Color(1, 1, 1, state[1]), Color.TRANSPARENT, 3)
+		bar.set_content_margin_all(3)
+		t.set_stylebox(state[0], "VScrollBar", bar)
 	var knob := _knob()
 	for state: String in ["grabber", "grabber_highlight", "grabber_disabled"]:
 		t.set_icon(state, "HSlider", knob)
@@ -114,6 +118,18 @@ static func row(gap := 10) -> HBoxContainer:
 	var c := HBoxContainer.new()
 	c.add_theme_constant_override("separation", gap)
 	return c
+
+
+## As tall as what it holds, up to a limit from which on it scrolls.
+static func scrolled(inside: Control, most: float) -> ScrollContainer:
+	var s := ScrollContainer.new()
+	s.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	s.follow_focus = true
+	s.add_child(inside)
+	var fit := func() -> void: s.custom_minimum_size.y = minf(inside.get_combined_minimum_size().y, most)
+	inside.minimum_size_changed.connect(fit)
+	inside.ready.connect(fit)
+	return s
 
 
 static func space(high: float) -> Control:

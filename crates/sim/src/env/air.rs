@@ -21,7 +21,7 @@ pub struct Weather {
     pub visibility: f64,
     /// Local time of day, h.
     pub hour: f64,
-    /// Sky preset for the display: `misty`, `overcast`, `fair`, `dusk`.
+    /// What the display shows above: `fair`, `morning`, `overcast`, `misty` or `dusk`.
     pub sky: String,
 }
 

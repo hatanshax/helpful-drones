@@ -3,11 +3,15 @@
 
 use super::boat::{BEAM, LENGTH};
 use crate::env::Water;
+use crate::layer::SOLID;
 use hd_physics::{BodyId, Hull, Pose, Quat, Vec2, Vec3, World, wrap};
 use std::f64::consts::{FRAC_PI_2, TAU};
 use std::sync::Arc;
 
 const BEAMS: usize = 80;
+/// Where its rangefinders look along: just below the keel and over the waterline, then twice at the height of what stands on
+/// deck, the arch and people, m.
+const MARKS: [[f64; 2]; 2] = [[-0.30, 0.18], [0.55, 0.95]];
 /// Farthest it ranges, m beyond the hull.
 const RANGE: f64 = 9.0;
 /// How far ahead it looks, s, and in how many steps.
@@ -16,8 +20,10 @@ const STEPS: usize = 9;
 /// Seconds between two looks around.
 const BLINK: f64 = 0.2;
 const HEADINGS: usize = 24;
-/// The hull as two discs along the keel: their offset and radius, m.
-const DISC: (f64, f64) = (0.62, 0.74);
+/// The boat as two discs along the keel: their offset, and their radius for the hull and for what stands on it, m.
+const DISC: (f64, [f64; 2]) = (0.62, [0.74, 0.60]);
+/// The farthest from the middle of the boat that somebody can climb in, whichever way it points, m.
+const REACH: f64 = 2.35;
 /// Near enough to a place to rest there, m, and the current in which it has to point upstream for that, m/s.
 const REST: (f64, f64) = (0.7, 0.4);
 
@@ -56,8 +62,8 @@ pub struct Motion {
 
 #[derive(Clone, Debug, Default)]
 pub struct Coxswain {
-    /// What the last scan hit.
-    marks: Vec<Vec2>,
+    /// What the last scan hit, and the least distance from it to the discs' centres.
+    marks: Vec<(Vec2, f64)>,
     /// Where the boat expects to be over the next seconds.
     pub wake: Vec<Vec2>,
     /// Heading to turn to and speed to make through the water.
@@ -67,23 +73,38 @@ pub struct Coxswain {
     due: f64,
 }
 
-/// Where to lie within reach of a place: clear, deep water for the whole hull and a way out of it, rather below it in
-/// the stream, where nothing is pressed against anything. As near as `near`, or a little farther out.
-pub fn berth(world: &World, water: &Water, to: Vec2, near: f64, from: Vec2) -> Option<Vec2> {
-    let hull = Arc::new(Hull::cuboid(Vec3::new(0.5 * LENGTH + 0.1, 0.5 * BEAM + 0.1, 0.35)));
+/// Where to lie within reach of a place, the best first: clear, deep water under the open sky for the whole boat and a way
+/// out of it, rather below it in the stream, where nothing is pressed against anything. As near as `near`, or a little
+/// farther out.
+pub fn berths(world: &World, water: &Water, to: Vec2, near: f64, from: Vec2) -> Vec<Vec2> {
+    // The hull, and what stands on it: eaves hang low over a flood.
+    let hull = Arc::new(Hull::cuboid(Vec3::new(0.5 * LENGTH + 0.1, 0.5 * BEAM + 0.1, 0.45)));
+    let deck = Arc::new(Hull::cuboid(Vec3::new(1.0, DISC.1[1] + 0.05, 0.35)));
     let clear = |at: Vec2, yaw: f64| {
-        water.at(at).is_some_and(|w| w.depth > 0.6 && !world.blocked(&hull, &Pose { p: at.extend(w.level - 0.1), q: Quat::from_rotation_z(yaw) }, crate::layer::SOLID))
+        let fits = |shape: &Arc<Hull>, z: f64| !world.blocked(shape, &Pose { p: at.extend(z), q: Quat::from_rotation_z(yaw) }, SOLID);
+        water.at(at).is_some_and(|w| w.depth > 0.6 && fits(&hull, w.level) && fits(&deck, w.level + 0.75))
     };
+    // A flooded room is no berth, however roomy.
+    let sky = |at: Vec2| water.at(at).is_some_and(|w| world.clear(at.extend(w.level + 0.5), at.extend(w.level + 60.0), SOLID, None));
     let flow = water.at(to).map_or(Vec2::ZERO, |w| w.flow);
-    (0..16)
-        .flat_map(|k| [near, near + 0.4].map(|r| (way(TAU * k as f64 / 16.0), r)))
+    let mut spots: Vec<(Vec2, f64)> = (0..16)
+        .flat_map(|k| [0.0, 0.6, 1.0].map(|s| (way(TAU * k as f64 / 16.0), near + (REACH - near).max(0.0) * s)))
         .filter(|(out, r)| {
             let yaw = if flow.length() > REST.1 { (-flow).to_angle() } else { out.to_angle() + FRAC_PI_2 };
-            [0.0, 1.2, 2.4].iter().all(|on| clear(to + *out * (r + on), yaw))
+            sky(to + *out * *r) && [0.0, 1.2, 2.4].iter().all(|on| clear(to + *out * (r + on), yaw))
         })
         .map(|(out, r)| (to + out * r, 0.5 * (to + out * r - from).length() - 1.5 * flow.clamp_length_max(1.5).dot(out) + 2.0 * (r - near)))
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(at, _)| at)
+        .collect();
+    spots.sort_by(|a, b| a.1.total_cmp(&b.1));
+    spots.into_iter().map(|(at, _)| at).collect()
+}
+
+/// Whether the boat passes straight from one place to another.
+pub fn lane(world: &World, water: &Water, from: Vec2, to: Vec2) -> bool {
+    let side = (to - from).normalize_or(Vec2::X).perp();
+    let level = water.at(from).map_or(0.0, |w| w.level);
+    let free = |z: f64, aside: f64| world.clear((from + side * aside).extend(level + z), (to + side * aside).extend(level + z), SOLID, None);
+    MARKS.iter().zip([0.5 * BEAM + 0.1, DISC.1[1]]).all(|(marks, wide)| marks.iter().all(|z| [-wide, 0.0, wide].iter().all(|s| free(*z, *s))))
 }
 
 fn way(yaw: f64) -> Vec2 {
@@ -105,17 +126,17 @@ impl Coxswain {
         self.choice
     }
 
-    /// Ranges for walls, cars, poles and people above the waterline and just below the keel. The marks are kept relative
-    /// to where the boat believes it is.
+    /// Ranges for walls, eaves, cars, poles and people. The marks are kept relative to where the boat believes it is.
     fn scan(&mut self, world: &World, body: BodyId, at: Vec2) {
         let from = world.body(body).frame().p;
         self.marks.clear();
         for k in 0..BEAMS {
             let way = way(TAU * k as f64 / BEAMS as f64);
-            let hits = [0.18, -0.30].map(|z| super::range(world, body, from + Vec3::Z * z, way.extend(0.0), RANGE));
-            if let Some(near) = hits.iter().flatten().map(|h| h.distance).min_by(f64::total_cmp) {
-                self.marks.push(at + way * near);
-            }
+            let nearest = |z: f64| super::range(world, body, from + Vec3::Z * z, way.extend(0.0), RANGE).map_or(f64::INFINITY, |h| h.distance);
+            let [low, high] = MARKS.map(|marks| marks.map(nearest).into_iter().fold(f64::INFINITY, f64::min));
+            // What overhangs counts where it reaches out beyond what stands below it.
+            let seen = [(low, DISC.1[0]), (if high < low { high } else { f64::INFINITY }, DISC.1[1])];
+            self.marks.extend(seen.into_iter().filter(|(d, _)| d.is_finite()).map(|(d, r)| (at + way * d, r)));
         }
     }
 
@@ -189,7 +210,6 @@ impl Coxswain {
     /// Clear water around the hull, m.
     fn room(&self, at: Vec2, yaw: f64) -> f64 {
         let (bow, stern) = (at + way(yaw) * DISC.0, at - way(yaw) * DISC.0);
-        let near = self.marks.iter().map(|m| (*m - bow).length_squared().min((*m - stern).length_squared())).fold(f64::INFINITY, f64::min);
-        near.sqrt() - DISC.1
+        self.marks.iter().map(|(m, r)| (*m - bow).length_squared().min((*m - stern).length_squared()).sqrt() - r).fold(f64::INFINITY, f64::min)
     }
 }

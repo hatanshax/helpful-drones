@@ -1,7 +1,7 @@
 class_name Credits extends Screen
 ## Whose work is in here, and on what terms.
 
-## What it is, whose, the licence, and where that can be read.
+## What it is, whose, the licence, and where that can be read: with the engine, in the engine itself.
 const WORKS := [
 	["made_engine", "Godot Engine", "MIT", []],
 	["made_people", "Microsoft Rocketbox", "MIT", ["res://assets/people/LICENSE.txt"]],
@@ -12,11 +12,14 @@ const WORKS := [
 ]
 const WIDE := 640.0
 
-var _text := RichTextLabel.new()
+var _text: RichTextLabel
+var _sites: Callable
 
 
-func _init() -> void:
+## `sites` tells the name and credit of every place made from other people's work.
+func _init(sites: Callable) -> void:
 	super()
+	_sites = sites
 	shade = Vector2(0.94, 0.84)
 	body.position = Vector2(96, 110)
 
@@ -26,8 +29,12 @@ func fill() -> void:
 	body.add_child(Look.space(20))
 	var columns := Look.row(60)
 	body.add_child(columns)
+	var side := Look.column(20)
+	columns.add_child(side)
+	var works := WORKS.map(func(w: Array) -> Array: return [Words.say(w[0]), w[1], w[2], _collect.bind(w[3])])
+	works += _sites.call().map(func(s: Dictionary) -> Array: return [Words.say("made_site"), Words.pick(s.name), "", func() -> String: return s.credit])
 	var list := Look.column(4)
-	columns.add_child(list)
+	side.add_child(Look.scrolled(list, 700.0))
 	_text = RichTextLabel.new()
 	_text.custom_minimum_size = Vector2(1000, 700)
 	_text.focus_mode = FOCUS_ALL
@@ -35,24 +42,23 @@ func fill() -> void:
 	_text.add_theme_color_override("default_color", Ui.DIM)
 	columns.add_child(_text)
 	var group := ButtonGroup.new()
-	for work: Array in WORKS:
+	for work: Array in works:
 		var line := WorkButton.new(work)
 		line.button_group = group
 		line.focus_entered.connect(line.set_pressed.bind(true))
 		line.toggled.connect(func(on: bool) -> void:
 			if on:
-				_read(work[3]))
+				_text.text = work[3].call()
+				_text.scroll_to_line(0))
 		list.add_child(line)
-	list.add_child(Look.space(20))
 	var done := Look.button(Words.say("close"), "back")
 	done.size_flags_horizontal = SIZE_SHRINK_BEGIN
 	done.pressed.connect(close)
-	list.add_child(done)
+	side.add_child(done)
 
 
-func _read(files: Array) -> void:
-	_text.text = "\n\n\n".join(files.map(FileAccess.get_file_as_string)) if files else _engine()
-	_text.scroll_to_line(0)
+static func _collect(files: Array) -> String:
+	return "\n\n\n".join(files.map(FileAccess.get_file_as_string)) if files else _engine()
 
 
 ## The engine knows its own licence and those of everything built into it.
@@ -79,6 +85,6 @@ class WorkButton extends Button:
 	func _draw() -> void:
 		if button_pressed:
 			draw_rect(Rect2(0, 12, 4, size.y - 24), Ui.ACCENT)
-		Ui.write(self, Vector2(22, 27), Words.say(_work[0]), 15, Ui.DIM)
+		Ui.write(self, Vector2(22, 27), _work[0], 15, Ui.DIM)
 		Ui.write(self, Vector2(22, 52), _work[1], 21, Ui.TEXT, 0.0, Ui.bold)
 		Ui.write(self, Vector2(size.x - 18, 52), _work[2], 17, Ui.DIM, 1.0)

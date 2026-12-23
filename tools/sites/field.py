@@ -296,7 +296,7 @@ places = [
     dict(name=dict(ja="湖", en="Lake"), at=(0, -108, 0)), dict(name=dict(ja="倒壊家屋", en="Fallen house"), at=(-98, 26, LEVEL)),
 ]
 site = dict(
-    id="field", name=dict(ja="水無瀬 訓練場", en="Minase training ground"), credit="Fictional place, authored for this project.",
+    id="field", name=dict(ja="水無瀬 訓練場", en="Minase training ground"),
     geo=dict(lat=37.23, lon=136.64, alt=0.0), grid=dict(origin=(-float(HALF), -float(HALF)), cell=1.0, nx=land.n, ny=land.n),
     waters=dict(shore=-112.0, tide=0.0), roads=roads, buildings=buildings, fences=fences, poles=poles, wires=wires, slabs=slabs, lines=lines, props=props, places=places, trees=trees, far=round_)
 OUT.mkdir(parents=True, exist_ok=True)

@@ -216,7 +216,7 @@ pub fn install_all(spec: &Spec, ground: &Terrain, sea: f64, world: &mut World) {
     for b in &spec.bridges {
         bridge(b, ground, world);
     }
-    for (pose, half) in spec.galleries.iter().flat_map(|g| g.blocks()) {
+    for (pose, half) in spec.galleries.iter().flat_map(|g| g.blocks()).chain(spec.tunnels.iter().flat_map(|t| t.blocks())) {
         world.fix(Fixed { hull: Arc::new(Hull::cuboid(half)), pose, material: Surface::Concrete.material(), layer: layer::SCENERY, tag: 0 });
     }
     for s in &spec.slabs {

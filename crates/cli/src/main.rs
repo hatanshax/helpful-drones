@@ -27,6 +27,7 @@ const HELP: &str = "drones <command> [--sites DIR] [--novice]
   trace SITE/SCENARIO UNIT S [SEED [FROM EVERY]]
                             as demo, but print where one vehicle is up to S, every five seconds or as given
 
+Places are in DIR, else in HD_SITES, else in `sites`, here or beside the program.
 With --novice, a mission is played by somebody who has one pair of hands, takes their time, and does nothing but the next step.";
 
 /// Who plays.
@@ -53,7 +54,7 @@ fn main() -> Result<(), Fault> {
             args.remove(i);
             PathBuf::from(dir)
         }
-        _ => PathBuf::from(std::env::var("HD_SITES").unwrap_or_else(|_| "sites".into())),
+        _ => std::env::var_os("HD_SITES").map_or_else(places, PathBuf::from),
     };
     let who = match args.iter().position(|a| a == "--novice") {
         Some(i) => {
@@ -101,6 +102,13 @@ fn main() -> Result<(), Fault> {
             Ok(())
         }
     }
+}
+
+/// Where the places are when nobody says: here, or beside the program, as in the finished game.
+fn places() -> PathBuf {
+    let here = PathBuf::from("sites");
+    let beside = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("sites")));
+    beside.filter(|b| !here.is_dir() && b.is_dir()).unwrap_or(here)
 }
 
 fn serve(sites: PathBuf, address: &str) -> Result<(), Fault> {

@@ -15,7 +15,7 @@ use hd_sim::unit::{Item, LOOKOUT, Model};
 use hd_sim::vehicle::{Course, Mode};
 use hd_sim::view::{Board, ClueView, PersonView, RuinView, SectorView, UnitView};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -60,6 +60,8 @@ pub enum Step {
     Blocked,
     /// There is no other way: lift the marks and try once more.
     Reopen,
+    /// Out of the heat before it does harm, and back when it has cooled.
+    CoolOff,
     /// To a collapsed house; everyone quiet.
     Visit,
     Listen,
@@ -129,6 +131,9 @@ const EARSHOT: f64 = 13.0;
 /// Narrow enough to judge someone's condition from the talking height, rad.
 const CLOSE_UP: f64 = 0.30;
 const WIDE: f64 = 0.96;
+/// Degrees Celsius inside a robot at which it leaves the heat, well before it fails, and below which it may go back in.
+const HOT: f64 = 70.0;
+const COOL: f64 = 48.0;
 /// As wide as a robot's camera goes, rad, and how fast it turns to look all round indoors, rad/s.
 const NEAR: f64 = 1.18;
 const PAN: f64 = 1.2;
@@ -171,6 +176,8 @@ pub struct Guide {
     /// Until when a vehicle leaves a person or place alone, and how often it had to.
     shelved: HashMap<(usize, String), (f64, i32)>,
     tasks: HashMap<usize, Task>,
+    /// Robots that have to cool down.
+    hot: HashSet<usize>,
 }
 
 impl Guide {
@@ -183,6 +190,9 @@ impl Guide {
         }
         if !assisted && let Some(a) = command(b) {
             return Some(a);
+        }
+        if u.model == Model::Crawler && self.heated(k, u) {
+            return Some(cool(b, u));
         }
         let skip = |what: &str| self.shelved.get(&(k, what.to_owned())).is_some_and(|(until, _)| *until > b.time);
         let mut advice = match u.model {
@@ -199,6 +209,16 @@ impl Guide {
         }
         self.watch(b.time, k, u.model, &advice);
         Some(advice)
+    }
+
+    /// Whether a robot has to leave the heat, or stays out of it until it has cooled.
+    fn heated(&mut self, k: usize, u: &UnitView) -> bool {
+        if u.warmth > HOT {
+            self.hot.insert(k);
+        } else if u.warmth < COOL {
+            self.hot.remove(&k);
+        }
+        self.hot.contains(&k)
     }
 
     /// Notices what takes too long.
@@ -269,6 +289,19 @@ fn command(b: &Board) -> Option<Advice> {
     Some(Advice::new(Step::Send, vec![Order::Send { crew: crew.id.clone(), report: p.report? }]).about(p))
 }
 
+/// Out by the shortest way, and wait there.
+fn cool(b: &Board, u: &UnitView) -> Advice {
+    let (unit, home) = (u.id.clone(), u.home.truncate());
+    if let Some(a) = barred(b, u, 1.6, Order::Hold { unit: unit.clone() }) {
+        return a;
+    }
+    let mut orders: Vec<Order> = shut(u).into_iter().collect();
+    if (u.at.truncate() - home).length() > 4.0 && (u.stuck || !bound_for(u, home, 3.0)) {
+        orders.push(Order::Reach { unit, x: home.x, y: home.y, z: None, speed: Some(1.4), near: Some(2.0) });
+    }
+    Advice::new(Step::CoolOff, orders).at(u.home)
+}
+
 fn ready(u: &UnitView) -> Option<Advice> {
     if u.service.is_some() {
         return Some(Advice::new(Step::Serviced, Vec::new()));
@@ -304,13 +337,21 @@ fn own(b: &Board, u: &UnitView, c: &ClueView) -> bool {
 }
 
 /// A faint shape: worth a closer look before anybody is sent there.
-fn inspect(b: &Board, u: &UnitView) -> Option<Advice> {
-    let s = u
+fn inspect(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
+    let place = |at: Vec3| b.clues.iter().find(|c| !c.heard && (c.at - at).length() < 4.0).map(name);
+    let (s, place) = u
         .sightings
         .iter()
         .filter(|s| s.confidence <= SURE && s.at.z > -50.0 && !b.people.iter().any(|p| (p.at - s.at).length() < 6.0))
-        .max_by(|a, b| a.confidence.total_cmp(&b.confidence))?;
-    Some(Advice::new(Step::Inspect, approach(u, s.at)).at(s.at))
+        .map(|s| (s, place(s.at)))
+        .filter(|(_, place)| !place.as_ref().is_some_and(|n| skip(n)))
+        .max_by(|a, b| a.0.confidence.total_cmp(&b.0.confidence))?;
+    Some(Advice { place, ..Advice::new(Step::Inspect, approach(u, s.at)).at(s.at) })
+}
+
+/// What a clue goes by among the places.
+fn name(c: &ClueView) -> String {
+    format!("clue {}", c.id)
 }
 
 /// The camera close on something, and a robot near enough to it.
@@ -325,7 +366,6 @@ fn approach(u: &UnitView, at: Vec3) -> Vec<Order> {
 
 /// Back to a faint shape that showed in passing: the nearest that no other vehicle is on its way to.
 fn recheck(b: &Board, u: &UnitView, skip: Skip, here: impl Fn(&ClueView) -> bool) -> Option<Advice> {
-    let name = |c: &ClueView| format!("clue {}", c.id);
     let taken = |c: &ClueView| b.units.iter().any(|o| o.id != u.id && o.harm.is_none() && o.camera.on.is_some_and(|p| (p - c.at).length() < 2.0));
     let far = |c: &ClueView| (c.at.truncate() - u.at.truncate()).length();
     let c = b.clues.iter().filter(|c| !c.heard && c.confidence <= SURE && here(c) && !taken(c) && !skip(&name(c))).min_by(|a, c| far(a).total_cmp(&far(c)))?;
@@ -555,7 +595,7 @@ fn errand(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
     // Where somebody has called from first, then the nearest; but finishing what was begun.
     let open = || b.sectors.iter().filter(|s| s.seen < DONE && !s.inside);
     if let Some(s) = b.sectors.iter().filter(|s| !s.inside).find(|s| u.route.last().is_some_and(|r| (r.truncate() - middle(s)).length() < reach(s))) {
-        if let Some(a) = inspect(b, u) {
+        if let Some(a) = inspect(b, u, skip) {
             return Some(a);
         }
         let wide = u.camera.on.is_some() && settled(u) || u.camera.on.is_none() && u.camera.fov < WIDE * 0.8;
@@ -855,7 +895,7 @@ fn indoors(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
     if eyes(b) && b.blaze.as_ref().is_some_and(|f| f.sides.contains(&false) || f.burning && f.hot.is_empty()) && inside(&s.outline, gap) {
         return Some(Advice { place, at, ..Advice::new(Step::Stage, if u.route.is_empty() { Vec::new() } else { vec![Order::Hold { unit: id.clone() }] }) });
     }
-    if let Some(a) = inspect(b, u).or_else(|| recheck(b, u, skip, |c| own(b, u, c) && inside(&s.outline, c.at.truncate()))) {
+    if let Some(a) = inspect(b, u, skip).or_else(|| recheck(b, u, skip, |c| own(b, u, c) && inside(&s.outline, c.at.truncate()))) {
         return Some(a);
     }
     // The smoke stays long after the fire is out, and only heat shows through it.

@@ -30,10 +30,12 @@ const FOUND: [f64; 2] = [5.0, 9.0];
 const SURE: f64 = 6.5;
 /// Seconds of a close look that settle that there is nobody.
 const NOBODY: f64 = 2.5;
-/// What a second of looking counts for when something stands in the way.
+/// What a second of looking counts for when something stands in the way, or smoke does.
 const HIDDEN: f64 = 0.25;
-/// Height of somebody sitting, m, and how surely a look has to recognise them to count as a close one.
+/// Height of somebody sitting and of the middle of whoever is there, m, and how surely a look through clear air has to
+/// recognise them to count as a close one.
 const SITTING: f64 = 0.9;
+const MIDDLE: f64 = 0.3;
 const CLOSE: f64 = 0.85;
 
 #[derive(Clone, Debug, Default)]
@@ -85,18 +87,19 @@ impl Clues {
         let pose = u.eye.pose(&u.frame(world));
         let walls = crate::layer::OPAQUE | crate::layer::FOLIAGE;
         for c in self.open.iter_mut().filter(|c| !c.heard) {
-            let at = c.at + Vec3::Z * 0.5 * SITTING;
+            let at = c.at + Vec3::Z * MIDDLE;
+            // From further away laundry and warm stones do pass for people.
             let lines = SITTING * LINES / ((at - pose.p).length() * 2.0 * (u.eye.fov * 0.5).tan());
-            let near = u.eye.project(&pose, at).is_some_and(|p| p.x.abs() < 1.5 && p.y.abs() < 0.85) && notice(lines, u.eye.thermal, false) * clear(pose.p, at) > CLOSE;
-            if !near {
+            if notice(lines, u.eye.thermal, false) < CLOSE {
                 continue;
             }
             // What another camera shows this one has to show as well before it counts here.
             if u.watch.sightings.iter().any(|v| (v.at + u.gnss.error - c.at).length() < SAME[0]) {
                 c.shown += dt;
-            } else if time - c.time > 0.5 {
-                // Behind leaves or a wall it takes longer to be sure.
-                c.vain += if world.clear(pose.p, at, walls, Some(u.body())) { dt } else { dt * HIDDEN };
+            } else if time - c.time > 0.5 && u.eye.project(&pose, at).is_some_and(|p| p.x.abs() < 1.5 && p.y.abs() < 0.85) {
+                // Behind leaves, a wall or smoke it takes longer to be sure.
+                let open = if world.clear(pose.p, at, walls, Some(u.body())) { clear(pose.p, at) } else { 0.0 };
+                c.vain += dt * open.max(HIDDEN);
                 c.shown = 0.0;
             }
             if c.shown > SURE {

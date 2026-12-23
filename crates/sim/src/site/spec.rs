@@ -5,6 +5,7 @@
 use super::parts::Skin;
 use hd_physics::{Pose, Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
+use std::f64::consts::PI;
 
 /// Words shown to people, in both languages.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -177,6 +178,94 @@ impl Gallery {
     }
 }
 
+/// A road tunnel standing in the open: a round lining of concrete between two square portals.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Tunnel {
+    pub ends: [Vec2; 2],
+    /// Between its walls where they meet the road.
+    pub width: f64,
+    /// From the road to the crown.
+    pub height: f64,
+    /// Elevation of the road.
+    pub level: f64,
+}
+
+impl Tunnel {
+    /// Of the lining, m.
+    const THICK: f64 = 0.35;
+    /// How far a portal reaches along the road, beyond the vault to either side and above its crown, m.
+    const PORTAL: Vec3 = Vec3::new(3.0, 1.9, 2.6);
+    /// Pieces that the vault is bent from, and how long each may be, m.
+    const BENDS: usize = 14;
+    const LONG: f64 = 12.5;
+
+    fn turn(&self) -> Quat {
+        Quat::from_rotation_z((self.ends[1] - self.ends[0]).to_angle())
+    }
+
+    /// What its roof covers.
+    pub fn outline(&self) -> [Vec2; 4] {
+        let [a, b] = self.ends;
+        let side = (b - a).normalize().perp() * (self.width * 0.5 + Self::THICK);
+        [a - side, b - side, b + side, a + side]
+    }
+
+    /// Its two sides, from end to end.
+    pub fn walls(&self) -> [[Vec2; 2]; 2] {
+        let [a, b, c, d] = self.outline();
+        [[a, b], [c, d]]
+    }
+
+    /// Elevation of what covers its road.
+    pub fn top(&self) -> f64 {
+        self.level + self.height + Self::PORTAL.z
+    }
+
+    /// Its blocks: where they stand and half their size.
+    pub fn blocks(&self) -> Vec<(Pose, Vec3)> {
+        let (turn, long) = (self.turn(), (self.ends[1] - self.ends[0]).length());
+        // The circle through both feet and the crown.
+        let foot = self.width * 0.5;
+        let r = (self.height * self.height + foot * foot) / (2.0 * self.height);
+        let middle = self.height - r;
+        let low = (middle / r).asin();
+        let bend = |k: usize| -low + (PI + 2.0 * low) * k as f64 / Self::BENDS as f64;
+        let on = |a: f64| Vec2::from_angle(a) * r + Vec2::Y * middle;
+        let mut out = Vec::new();
+        let mut put = |at: Vec3, lean: f64, half: Vec3| out.push((Pose::new(self.ends[0].extend(self.level) + turn * at, turn * Quat::from_rotation_x(lean)), half));
+        let pieces = (long / Self::LONG).ceil();
+        for k in 0..Self::BENDS {
+            let (a, b) = (on(bend(k)), on(bend(k + 1)));
+            let across = b - a;
+            let out = -across.perp().normalize();
+            let at = (a + b) * 0.5 + out * Self::THICK * 0.5;
+            let half = Vec3::new(long / pieces * 0.5, across.length() * 0.5 + 0.04, Self::THICK * 0.5);
+            for i in 0..pieces as usize {
+                put(Vec3::new((2 * i + 1) as f64 * half.x, at.x, at.y), across.to_angle(), half);
+            }
+        }
+        let deep = Self::PORTAL.x * 0.5;
+        let top = self.height + Self::PORTAL.z;
+        // A finger's breadth ahead of the lining.
+        for x in [deep - 0.05, long - deep + 0.05] {
+            // Upright strips around the opening, then a pillar to either side of it.
+            let mut strip = |from: f64, to: f64, foot: f64| {
+                put(Vec3::new(x, (from + to) * 0.5, (foot + top) * 0.5), 0.0, Vec3::new(deep, (to - from) * 0.5, (top - foot) * 0.5));
+            };
+            for k in 0..Self::BENDS {
+                let (a, b) = (on(bend(k)), on(bend(k + 1)));
+                if a.x - b.x > 0.05 {
+                    strip(b.x, a.x, a.y.max(b.y));
+                }
+            }
+            let wide = r + Self::PORTAL.y;
+            strip(r, wide, -0.5);
+            strip(-wide, -r, -0.5);
+        }
+        out
+    }
+}
+
 /// Water in the open: a sea or a lake, the river that runs into it, ponds and canals.
 ///
 /// What stands or slides by on an ordinary day may lie in `water.f32`: the elevation of its surface at every sample of the
@@ -247,6 +336,7 @@ pub struct Line {
 pub struct Spec {
     pub id: String,
     pub name: Text,
+    /// Whose work it was made from, and on what terms; empty if it owes nothing to anybody.
     #[serde(default)]
     pub credit: String,
     pub geo: Geo,
@@ -269,6 +359,8 @@ pub struct Spec {
     pub bridges: Vec<Bridge>,
     #[serde(default)]
     pub galleries: Vec<Gallery>,
+    #[serde(default)]
+    pub tunnels: Vec<Tunnel>,
     #[serde(default)]
     pub slabs: Vec<Slab>,
     #[serde(default)]
@@ -325,4 +417,25 @@ pub struct Outlier {
 pub struct Place {
     pub name: Text,
     pub at: Vec3,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tunnel_has_the_room_it_promises() {
+        let t = Tunnel { ends: [Vec2::new(10.0, 5.0), Vec2::new(45.0, 40.0)], width: 8.8, height: 6.36, level: 3.0 };
+        let (blocks, turn) = (t.blocks(), t.turn());
+        let solid = |x: f64, y: f64, z: f64| {
+            let p = t.ends[0].extend(t.level) + turn * Vec3::new(x, y, z);
+            blocks.iter().any(|(pose, half)| pose.inv_point(p).abs().cmple(*half).all())
+        };
+        for x in [0.2, 1.5, 24.0, 48.0, 49.4] {
+            let free = [(0.0, 0.05), (0.0, 6.25), (4.3, 0.1), (-4.3, 0.1), (3.0, 4.8)].iter().all(|(y, z)| !solid(x, *y, *z));
+            let shut = [(0.0, 6.6), (4.62, 0.1), (-4.62, 0.1), (3.4, 5.1)].iter().all(|(y, z)| solid(x, *y, *z));
+            assert!(free && shut, "{x} m in: free {free}, shut {shut}");
+        }
+        assert!(solid(1.0, 6.0, 8.0) && !solid(24.0, 6.0, 8.0), "only the portals are square");
+    }
 }
