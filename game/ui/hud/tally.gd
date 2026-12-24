@@ -22,6 +22,6 @@ func _draw() -> void:
 			draw_rect(Rect2(0, y + 5, 4, LINE - 10), Ui.ACCENT)
 		if done:
 			Glyph.draw(self, "check", Vector2(26, y + LINE * 0.5), 20, Ui.GOOD)
-		Ui.write(self, Vector2(48, y + 26), Ui.fit(Words.pick(now.parts[i]), 18, size.x - 130), 18, Ui.TEXT if here else Ui.DIM, 0.0, Ui.bold if here else Ui.plain)
+		Ui.write(self, Vector2(48, y + 26), Ui.fit(Words.pick(now.parts[i]), 18, size.x - 116), 18, Ui.TEXT if here else Ui.DIM, 0.0, Ui.bold if here else Ui.plain)
 		if here:
 			Ui.write(self, Vector2(size.x - 18, y + 26), "%d / %d" % [now.leg + 1, now.legs], 16, Ui.DIM, 1.0)

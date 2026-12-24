@@ -35,7 +35,7 @@ func _renew() -> void:
 	var head := 34.0 if _title else 8.0
 	var w := WIDE
 	for r in _rows:
-		w = maxf(w, Ui.wide(r.text, 18) + 74.0)
+		w = maxf(w, maxf(Ui.wide(r.text, 18), Ui.wide(r.why, 17)) + 74.0)
 	var high := head + _rows.size() * ROW + 8.0
 	var from := _at + Vector2(26, -head - ROW * 0.5)
 	if from.x + w > size.x - 12.0:
@@ -65,7 +65,7 @@ func _draw() -> void:
 		if able or i != _row:
 			Ui.write(self, area.position + Vector2(54, ROW * 0.5 + 6), r.text, 18, Ui.TEXT if able else Ui.FAINT)
 		else:
-			Ui.write(self, area.position + Vector2(54, ROW * 0.5 + 6), Ui.fit(r.why, 17, area.size.x - 66), 17, Ui.AMBER)
+			Ui.write(self, area.position + Vector2(54, ROW * 0.5 + 6), r.why, 17, Ui.AMBER)
 
 
 func _area(i: int) -> Rect2:
