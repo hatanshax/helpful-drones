@@ -39,12 +39,23 @@ func _ready() -> void:
 	stage.turned.connect(sound.turn)
 	for part: Node in [world, course, rig, director, session, pilot, adviser, radio, sound, hud, stage]:
 		add_child(part)
+	get_tree().auto_accept_quit = false
 	if Shoot.wanted():
 		add_child(Shoot.new(desk, hud, stage))
 	elif Tour.wanted():
 		add_child(Tour.new(desk, stage))
 	else:
 		stage.title()
+
+
+## However somebody leaves, it falls silent first: Godot takes sounds that are still playing for leaks.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		# More than once, because the click on the way out is heard only after this.
+		for i in 8:
+			sound.hush()
+			await get_tree().process_frame
+		get_tree().quit()
 
 
 ## What the displays get to see and use.

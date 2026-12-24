@@ -64,6 +64,14 @@ func turn(page: String) -> void:
 	_score.turn(PAGES[page][1])
 
 
+## The end of all sound.
+func hush() -> void:
+	process_mode = PROCESS_MODE_DISABLED
+	for kind: String in ["AudioStreamPlayer", "AudioStreamPlayer3D"]:
+		for p: Node in find_children("*", kind, true, false):
+			p.stop()
+
+
 func _process(delta: float) -> void:
 	_presence = lerpf(_presence, PAGES[_page][0], 1.0 - exp(-delta * 3.0))
 	Mixer.set_presence(_presence)

@@ -64,7 +64,8 @@ func fill() -> void:
 		_list.add_child(b)
 	_unfold(_chosen)
 	var foot := Look.row(6)
-	for item: Array in [["settings", "gear", asked_settings.emit], ["controls", "pad", asked_controls.emit], ["credits", "star", asked_credits.emit], ["quit", "exit", get_tree().quit]]:
+	var quit := get_tree().root.propagate_notification.bind(NOTIFICATION_WM_CLOSE_REQUEST)
+	for item: Array in [["settings", "gear", asked_settings.emit], ["controls", "pad", asked_controls.emit], ["credits", "star", asked_credits.emit], ["quit", "exit", quit]]:
 		var b := Look.button(Words.say(item[0]), item[1])
 		b.add_theme_font_size_override("font_size", 17)
 		b.add_theme_constant_override("icon_max_width", 22)
