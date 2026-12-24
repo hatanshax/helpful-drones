@@ -107,8 +107,8 @@ func _point_at_world(at: Vector2) -> void:
 	var u := _desk.deck.mine()
 	if _desk.rig.is_through():
 		var hit := Osd.hit(Rect2(Vector2.ZERO, size), u, at)
-		if hit != Vector2.INF:
-			_desk.session.order({ do = "mark", unit = u.id, mark = "person", at = [hit.x, hit.y] })
+		if hit:
+			_desk.session.order({ do = "pin", mark = "person", at = hit.at })
 			return
 	var ray := _desk.rig.ray(at)
 	var met := _desk.session.pick(ray[0], ray[1])

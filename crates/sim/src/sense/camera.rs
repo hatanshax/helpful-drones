@@ -192,7 +192,9 @@ impl Watch {
                 && self.evidence[i] > FAINT
             {
                 let c = (self.evidence[i] * 0.97 + 0.02 * self.rng.normal()).clamp(0.05, 0.99);
-                self.sightings.push(Sighting { person: Some(i), at: t.at, frame, confidence: c, known: false });
+                // Whoever lies there is where their middle is.
+                let at = t.at + (t.axis * t.length * 0.5).with_z(0.0);
+                self.sightings.push(Sighting { person: Some(i), at, frame, confidence: c, known: false });
             }
         }
         // Laundry, statues and warm stones sometimes look like people from afar.

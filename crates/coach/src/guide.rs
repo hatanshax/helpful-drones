@@ -314,8 +314,8 @@ fn report(b: &Board, u: &UnitView) -> Option<Advice> {
         return Some(Advice::new(Step::AllClear, vec![Order::Unmark { report: r.id }]).at(r.at));
     }
     if let Some(s) = u.sightings.iter().filter(|s| s.confidence > SURE && !s.known).max_by(|a, b| a.confidence.total_cmp(&b.confidence)) {
-        let at = Vec2::new(s.frame[0] + s.frame[2], s.frame[1] + s.frame[3]) * 0.5;
-        return Some(Advice::new(Step::Report, vec![Order::Mark { unit: u.id.clone(), mark: Mark::Person, at }]).at(s.at));
+        // Where on the map and not where in the picture: that has moved on by the time somebody presses a key.
+        return Some(Advice::new(Step::Report, vec![Order::Pin { mark: Mark::Person, at: s.at }]).at(s.at));
     }
     // Out of the picture by now, but the recording has them.
     let c = b.clues.iter().find(|c| !c.heard && c.confidence > SURE && own(b, u, c))?;

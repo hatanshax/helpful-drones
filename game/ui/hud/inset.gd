@@ -51,8 +51,8 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var u := _unit()
 		var hit := Osd.hit(Rect2(Vector2.ZERO, size), u, event.position)
-		if hit != Vector2.INF:
-			desk.session.order({ do = "mark", unit = u.id, mark = "person", at = [hit.x, hit.y] })
+		if hit:
+			desk.session.order({ do = "pin", mark = "person", at = hit.at })
 		elif desk.rig.other() != desk.deck.unit:
 			desk.deck.unit = desk.rig.other()
 		else:

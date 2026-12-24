@@ -7,13 +7,13 @@ use std::sync::Arc;
 use hd_sim::log::{Fact, Mark};
 use hd_sim::order::{Order, Stop};
 use hd_sim::people::Stage;
-use hd_sim::physics::{Fixed, Hull, Pose, Vec2, Vec3};
+use hd_sim::physics::{Fixed, Hull, Pose, Quat, Vec2, Vec3};
 use hd_sim::scenario::{Event, Posture, Scenario};
 use hd_sim::twin::{PERCH, bearings, beside};
 use hd_sim::unit::Model;
 use hd_sim::view::{Board, ClueView};
 use hd_sim::{Sim, Surface, layer};
-use shared::{open, sites, who};
+use shared::{open, place, sites, who};
 
 fn quake() -> Sim {
     Sim::open(&sites(), "minase/quake").expect("scenario loads")
@@ -75,6 +75,25 @@ fn whoever_has_been_found_vouches_for_nobody_else() {
     }
     assert_eq!(s.reports.len(), 1, "the same person again");
     assert!((s.reports[0].at - yuna).length() < 0.1);
+}
+
+/// A vehicle knows where the people in its picture are only as well as it knows its own place.
+#[test]
+fn a_sighting_is_as_far_off_as_the_vehicle() {
+    let mut s = open("field/start", |_| {});
+    let who = s.people[0].at;
+    s.order(Order::Check { unit: "mogura".into() }).expect("ready");
+    s.run(8.0);
+    let from = who.truncate() + Vec2::new(-6.0, 0.0);
+    let ground = s.footing(from);
+    place(&mut s, 1, from.extend(ground + 0.12), Quat::IDENTITY);
+    s.order(Order::Track { unit: "mogura".into(), at: Some(who) }).expect("a camera");
+    s.run(4.0);
+    let (u, b) = (&s.units[1], Board::of(&s));
+    let off = u.nav.pos - u.frame(&s.world).p;
+    let shown = b.units[1].sightings.iter().find(|v| v.person == Some(0)).expect("in the picture").at;
+    println!("{off:.3} m off, and they {:.3} m", shown - who);
+    assert!(off.length() > 0.01 && (shown - who - off).length() < 0.1);
 }
 
 /// Struck off by mistake, somebody in the stream is put back where the map had them, and they are nobody else although they have

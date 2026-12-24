@@ -483,7 +483,8 @@ fn unit(s: &Sim, k: usize) -> UnitView {
         wind: wind.length(),
         from: compass((-wind).y.atan2((-wind).x)),
         camera: Camera { yaw: u.eye.yaw, pitch: u.eye.pitch, fov: u.eye.fov, zoom: u.eye.zoom(), thermal: u.eye.thermal, on: u.gaze, pan: u.eye.pan, settled: u.eye.settled() },
-        sightings: u.watch.sightings.clone(),
+        // The vehicle knows where things are only as well as it knows its own place.
+        sightings: u.watch.sightings.iter().map(|v| Sighting { at: v.at + u.gnss.error, ..v.clone() }).collect(),
         noise: u.noise,
         hearing: u.hearing,
         earshot: u.earshot,

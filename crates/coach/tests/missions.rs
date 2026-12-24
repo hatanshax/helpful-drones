@@ -4,7 +4,7 @@ use hd_coach::{Coach, Guide, Novice, Operator, Step};
 use hd_sim::Sim;
 use hd_sim::layer;
 use hd_sim::log::{Fact, Mark};
-use hd_sim::order::Order;
+use hd_sim::order::{Order, Stop};
 use hd_sim::people::Stage;
 use hd_sim::physics::{Hull, Pose, Vec2, Vec3};
 use hd_sim::sense::camera::Sighting;
@@ -273,6 +273,30 @@ fn a_blocked_way_does_not_hide_anybody() {
     (board.units[k].checked, board.units[k].at) = (true, who + Vec3::new(4.9, -0.6, 0.0));
     board.units[k].sightings = vec![Sighting { person: None, at: who, frame: [-0.4, -0.1, 0.4, 0.1], confidence: 0.9, known: false }];
     assert_eq!(Guide::default().next(&board, k, true).expect("something to do").step, Step::Report);
+}
+
+/// Between a look at the picture and a key, the aircraft flies on: the report still says where they are.
+#[test]
+fn a_report_waits_for_the_key() {
+    let mut sim = Sim::open(&sites(), "rtf/joint").expect("scenario loads");
+    let who = sim.people.iter().find(|p| p.spec.id == "daisuke").expect("known").at;
+    let unit = || "tobi".to_string();
+    let over = |x: f64| Stop { x: who.x + x, y: who.y, z: Some(who.z + 22.0), speed: Some(5.0), heading: None, pause: 0.0 };
+    sim.order(Order::Check { unit: unit() }).expect("ready");
+    sim.order(Order::Go { unit: unit(), route: vec![over(-30.0), over(60.0)], over: true }).expect("cleared");
+    sim.order(Order::Look { unit: unit(), yaw: 0.0, pitch: -1.15, pan: 0.0, fov: Some(0.96) }).expect("a camera");
+    let step = loop {
+        sim.run(0.1);
+        assert!(sim.time < 90.0, "never shows");
+        if let Some(advice) = Guide::default().next(&Board::of(&sim), 0, true).filter(|a| a.step == Step::Report) {
+            break advice;
+        }
+    };
+    sim.run(2.0);
+    step.orders.into_iter().for_each(|o| sim.order(o).expect("a map"));
+    let marks: Vec<_> = sim.log.entries.iter().filter_map(|e| if let Fact::Marked { hit, error, .. } = e.fact { Some((hit, error)) } else { None }).collect();
+    println!("reported two seconds later: {marks:.2?}");
+    assert!(matches!(marks[..], [(true, Some(e))] if e < 2.0));
 }
 
 /// Struck off the map by mistake, somebody is put back on it: no crew could be sent to them.

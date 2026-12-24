@@ -81,9 +81,9 @@ static func bracket(rect: Rect2, s: Dictionary) -> Rect2:
 	return box.grow(maxf(5.0, (22.0 - minf(box.size.x, box.size.y)) * 0.5)).intersection(rect)
 
 
-## The sighting at a point of the picture, in its own coordinates; infinite without one.
-static func hit(rect: Rect2, u: Dictionary, p: Vector2) -> Vector2:
+## The sighting at a point of the picture, if there is one.
+static func hit(rect: Rect2, u: Dictionary, p: Vector2) -> Dictionary:
 	for s: Dictionary in u.sightings:
 		if bracket(rect, s).grow(6.0).has_point(p):
-			return Vector2((s.frame[0] + s.frame[2]) * 0.5, (s.frame[1] + s.frame[3]) * 0.5)
-	return Vector2.INF
+			return s
+	return {}
