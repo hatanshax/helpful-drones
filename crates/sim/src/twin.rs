@@ -7,12 +7,12 @@ use crate::layer;
 use crate::sense::Eye;
 use crate::sense::camera::{FAINT, Target, notice, recognise};
 use crate::vehicle::crawler::STEP;
-use hd_physics::{Aabb, Hull, Pose, Terrain, Vec2, Vec3, World, aside};
+use hd_physics::{Aabb, Hull, Pose, Terrain, Vec2, Vec3, World, aside, power};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashMap};
 use std::f64::consts::FRAC_PI_4;
 use std::sync::Arc;
 
@@ -61,7 +61,7 @@ fn lies(who: usize) -> (Vec2, Vec3) {
 /// Chance that seconds of looking miss somebody whom one look recognises that surely. Whoever is too faint for a detector
 /// stays so however long it looks.
 fn missed(found: f64, seconds: f64) -> f64 {
-    if found < FAINT { 1.0 } else { (-2.4 * found.powi(4) * seconds).exp() }
+    if found < FAINT { 1.0 } else { (-2.4 * power(found, 4) * seconds).exp() }
 }
 
 /// Degrees that one side of a place takes up.
@@ -167,6 +167,31 @@ pub struct Twin {
     stood: Vec<f32>,
     /// Counts changes, so a display knows when to refresh.
     pub version: u64,
+}
+
+/// Whether a search has come to a cell, what it costs to get there, and from which neighbour. All zeros at first, so that a search
+/// touches no more of a large map than it has to.
+struct Costs(Vec<(bool, f64, usize)>);
+
+impl Costs {
+    fn new(cells: usize, start: usize) -> Self {
+        let mut all = Self(vec![(false, 0.0, 0); cells]);
+        all.set(start, 0.0, start);
+        all
+    }
+    fn of(&self, i: usize) -> f64 {
+        let (reached, cost, _) = self.0[i];
+        if reached { cost } else { f64::INFINITY }
+    }
+    fn set(&mut self, i: usize, cost: f64, from: usize) {
+        self.0[i] = (true, cost, from);
+    }
+    /// The way to a cell from the start, which came from itself.
+    fn path(&self, to: usize) -> Vec<usize> {
+        let mut path: Vec<usize> = std::iter::successors(Some(to), |i| Some(self.0[*i].2).filter(|from| from != i)).collect();
+        path.reverse();
+        path
+    }
 }
 
 impl Twin {
@@ -295,19 +320,20 @@ impl Twin {
             let foot = world.ray(p.extend(g + 2.0), -Vec3::Z, 2.5, layer::SOLID, None).map_or(g, |h| h.point.z);
             (foot - g < 0.75 && !world.blocked(&body, &Pose::at(p.extend(foot + 0.95)), layer::SOLID)).then_some((foot - g - KERB).max(0.0))
         };
-        let fresh: Vec<Truth> = (0..me.truth.len())
+        // Each cell, and whether there is room for somebody right in its middle.
+        let (fresh, free): (Vec<Truth>, Vec<bool>) = (0..me.truth.len())
             .into_par_iter()
             .map(|i| {
                 if !wanted(i) {
-                    return me.truth[i];
+                    return (me.truth[i], false);
                 }
                 let c = me.centre(i);
                 let floor = ground.height(c.x, c.y);
                 let sky = me.roof[i].map_or(floor, |z| floor.max(z as f64)) + 40.0;
                 let top = world.ray(c.extend(sky), -Vec3::Z, sky - floor + 5.0, layer::SOLID, None).map_or(floor, |h| h.point.z);
                 // Try to stand at five spots of the cell.
-                let corners = QUARTERS.map(|q| climb_at(c + q));
-                let climbs: Vec<f64> = corners.into_iter().chain([climb_at(c)]).flatten().collect();
+                let (corners, middle) = (QUARTERS.map(|q| climb_at(c + q)), climb_at(c));
+                let climbs: Vec<f64> = corners.into_iter().chain([middle]).flatten().collect();
                 let good = climbs.len();
                 let fits = |who: usize| {
                     let (spot, axis) = lies(who);
@@ -321,47 +347,59 @@ impl Twin {
                 let lying = (0..WAYS).fold(0, |bits, who| bits | (fits(who) as u8) << who);
                 // Squeezing past something takes longer than an open lane.
                 let effort = if good >= 3 { 1.0 + 3.0 * climbs.iter().sum::<f64>() / good as f64 + 0.5 * (5 - good) as f64 } else { 0.0 };
-                Truth { floor: floor as f32, top: top as f32, effort: effort as f32, links: 0, rolls: 0, lying }
+                (Truth { floor: floor as f32, top: top as f32, effort: effort as f32, links: 0, rolls: 0, lying }, middle.is_some())
             })
-            .collect();
-        let linked: Vec<(u8, u8)> = (0..fresh.len())
+            .unzip();
+        // Every pair of neighbours once, from the one that has the other ahead of it: there and back, to step and to roll.
+        let ahead: Vec<[[u8; 2]; 2]> = (0..fresh.len())
             .into_par_iter()
             .map(|i| {
-                if !wanted(i) {
-                    return (me.truth[i].links, me.truth[i].rolls);
-                }
-                let a = fresh[i];
-                let (mut bits, mut rolls) = (0, 0);
-                for k in 0..8 {
+                let mut bits = [[0; 2]; 2];
+                for k in 0..4 {
                     let Some(j) = me.beside(i, k) else { continue };
-                    let b = fresh[j];
-                    let step = (a.floor - b.floor).abs() / if k % 2 == 1 { 1.41 } else { 1.0 };
-                    if a.effort == 0.0 || b.effort == 0.0 || step > 1.5 {
-                        continue;
-                    }
-                    // Thin walls and fences hide between samples; look across. People climb over the lowest, tracks do not.
-                    // A little beyond both ends: a wall may stand right on the middle of a cell.
-                    let clear = |z: f64, aside: f64| {
-                        let (p, q) = (me.centre(i).extend(a.floor as f64 + z), me.centre(j).extend(b.floor as f64 + z));
-                        let (more, aside) = ((q - p) * 0.02, (q - p).truncate().normalize().perp().extend(0.0) * aside);
-                        world.clear(p + aside - more, q + aside + more, layer::SOLID, None)
+                    let ways = if wanted(i) || wanted(j) {
+                        let there = me.passes(world, [i, j], [fresh[i], fresh[j]], k, climb_at);
+                        // Only from outside a thing does it show in the way.
+                        let alike = free[i] && free[j] && !(me.indoors[i] && me.indoors[j]);
+                        [there, if alike { there } else { me.passes(world, [j, i], [fresh[j], fresh[i]], opposite(k), climb_at) }]
+                    } else {
+                        [(i, k), (j, opposite(k))].map(|(i, k)| [me.truth[i].links, me.truth[i].rolls].map(|b| b & (1 << k) != 0))
                     };
-                    // Between racks and goods the tracks need their width.
-                    let wide = || !(me.indoors[i] && me.indoors[j]) || clear(STEP, BESIDE) && clear(STEP, -BESIDE);
-                    // Between the boards of a rack there is a view, but no way through.
-                    let racked = me.indoors[i] && me.indoors[j] && climb_at(me.centre(i).lerp(me.centre(j), 0.5)).is_none();
-                    if clear(0.95, 0.0) && !racked {
-                        bits |= 1 << k;
-                        rolls |= ((step < 0.6 && clear(STEP, 0.0) && wide()) as u8) << k;
+                    for (bits, way) in bits.iter_mut().zip(ways) {
+                        for (bits, open) in bits.iter_mut().zip(way) {
+                            *bits |= (open as u8) << k;
+                        }
                     }
                 }
-                (bits, rolls)
+                bits
             })
             .collect();
-        for ((t, f), (links, rolls)) in self.truth.iter_mut().zip(fresh).zip(linked) {
-            *t = Truth { links, rolls, ..f };
-        }
+        let whole = |i: usize, part: usize| {
+            let behind = (0..4).filter(|k| me.beside(i, opposite(*k)).is_some_and(|j| ahead[j][1][part] & (1 << k) != 0));
+            behind.fold(ahead[i][0][part], |bits, k| bits | 1 << opposite(k))
+        };
+        self.truth = fresh.iter().enumerate().map(|(i, f)| Truth { links: whole(i, 0), rolls: whole(i, 1), ..*f }).collect();
         self.version += 1;
+    }
+
+    /// Whether somebody can step from one cell to its neighbour in a direction, and tracks roll there.
+    fn passes(&self, world: &World, [i, j]: [usize; 2], [a, b]: [Truth; 2], k: usize, climb_at: impl Fn(Vec2) -> Option<f64>) -> [bool; 2] {
+        let step = (a.floor - b.floor).abs() / if k % 2 == 1 { 1.41 } else { 1.0 };
+        if a.effort == 0.0 || b.effort == 0.0 || step > 1.5 {
+            return [false; 2];
+        }
+        // Thin walls and fences hide between samples; look across. People climb over the lowest, tracks do not.
+        // A little beyond both ends: a wall may stand right on the middle of a cell.
+        let clear = |z: f64, aside: f64| {
+            let (p, q) = (self.centre(i).extend(a.floor as f64 + z), self.centre(j).extend(b.floor as f64 + z));
+            let (more, aside) = ((q - p) * 0.02, (q - p).truncate().normalize().perp().extend(0.0) * aside);
+            world.clear(p + aside - more, q + aside + more, layer::SOLID, None)
+        };
+        let indoors = self.indoors[i] && self.indoors[j];
+        // Between the boards of a rack there is a view, but no way through.
+        let steps = clear(0.95, 0.0) && !(indoors && climb_at(self.centre(i).lerp(self.centre(j), 0.5)).is_none());
+        // Between racks and goods the tracks need their width.
+        [steps, steps && step < 0.6 && clear(STEP, 0.0) && (!indoors || clear(STEP, BESIDE) && clear(STEP, -BESIDE))]
     }
 
     /// Marks what a camera picture covers well enough to judge. `clear` tells how much of the contrast between two points
@@ -388,8 +426,9 @@ impl Twin {
                 }
             }
         }
-        let mut fresh = 0;
         let mut looks: Vec<(usize, f64)> = Vec::with_capacity(hits.len() * 5);
+        // From close by many rays speak for the same cell.
+        let mut shows = HashMap::new();
         for (p, far, around, left, indoors) in hits {
             let found = notice(1.0 / (far * per_metre), eye.thermal, false) * left;
             // A ray speaks for the pixels around it, but not for what a house hides just beside it.
@@ -397,13 +436,16 @@ impl Twin {
                 if let Some(i) = self.index(p.truncate() + d * around)
                     && self.indoors[i] == indoors
                     && (!indoors || p.z < self.truth[i].floor as f64 + HEADROOM)
-                    && (indoors || d == Vec2::ZERO || self.overlooks(pose.p, self.centre(i).extend(self.truth[i].floor as f64 + 0.5)))
+                    && (indoors || d == Vec2::ZERO || *shows.entry(i).or_insert_with(|| self.overlooks(pose.p, self.centre(i).extend(self.truth[i].floor as f64 + 0.5))))
                 {
-                    fresh += (self.seen[i] < 0.0) as usize;
-                    self.seen[i] = time as f32;
                     looks.push((i, found));
                 }
             }
+        }
+        let mut fresh = 0;
+        for (i, _) in &looks {
+            fresh += (self.seen[*i] < 0.0) as usize;
+            self.seen[*i] = time as f32;
         }
         // Indoors people lie behind what stands there: only floor that shows counts, whatever else the picture is full of.
         looks.retain(|(i, _)| self.truth[*i].lying == 0);
@@ -561,18 +603,20 @@ impl Twin {
     /// Shortest safe walk over known ground. On failure, the best place to look next.
     pub fn route(&self, from: Vec2, to: Vec2, reach: f64, water: Option<&Water>, danger: impl Fn(Vec2) -> f64) -> Result<Vec<Vec2>, Option<Vec2>> {
         let (Some(start), Some(_)) = (self.nearest_free(from), self.index(to)) else { return Err(None) };
-        let danger = self.once(danger);
+        // What wading there takes, and what else threatens there.
+        let toll = self.once(|c| {
+            let deep = water.and_then(|w| w.at(c)).map_or(0.0, |h| if h.depth * h.flow.length() > 0.5 { 9.0 } else { h.depth });
+            (deep, if deep > WADE { 1.0 } else { danger(c) })
+        });
         let step = |blind: bool| {
-            let danger = &danger;
+            let toll = &toll;
             move |i: usize, j: usize, k: usize| {
                 let unseen = self.seen[j] < 0.0;
                 if unseen && !blind || !unseen && self.truth[i].links & (1 << k) == 0 && !(blind && self.seen[i] < 0.0) {
                     return None;
                 }
-                let c = self.centre(j);
-                let deep = water.and_then(|w| w.at(c)).map_or(0.0, |h| if h.depth * h.flow.length() > 0.5 { 9.0 } else { h.depth });
-                let risk = danger(j);
-                if deep > WADE || risk >= 1.0 {
+                let (deep, risk) = toll(j);
+                if risk >= 1.0 {
                     return None;
                 }
                 // Through what the old map calls a house or a fence only as a last resort: it may have fallen.
@@ -597,9 +641,16 @@ impl Twin {
     }
 
     /// A question about places, asked only once per cell: a search comes to every cell from up to eight sides.
-    fn once<'a, T: Copy + 'a>(&'a self, ask: impl Fn(Vec2) -> T + 'a) -> impl Fn(usize) -> T + 'a {
-        let known = RefCell::new(vec![None; self.truth.len()]);
-        move |i: usize| *known.borrow_mut()[i].get_or_insert_with(|| ask(self.centre(i)))
+    fn once<'a, T: Copy + Default + 'a>(&'a self, ask: impl Fn(Vec2) -> T + 'a) -> impl Fn(usize) -> T + 'a {
+        // All zeros at first, which takes no time however large the map.
+        let known = RefCell::new(vec![(false, T::default()); self.truth.len()]);
+        move |i: usize| {
+            let (asked, answer) = &mut known.borrow_mut()[i];
+            if !*asked {
+                (*asked, *answer) = (true, ask(self.centre(i)));
+            }
+            *answer
+        }
     }
 
     /// What it costs a tracked robot to go from one cell to its neighbour.
@@ -689,21 +740,21 @@ impl Twin {
 
     /// Every cell within some cost of a start.
     fn reached(&self, start: usize, limit: f64, step: impl Fn(usize, usize, usize) -> Option<f64>) -> Vec<(usize, f64)> {
-        let mut cost = vec![f64::INFINITY; self.truth.len()];
+        let mut costs = Costs::new(self.truth.len(), start);
         let mut open = BinaryHeap::from([Reverse((0_u64, start))]);
         let mut out = Vec::new();
-        cost[start] = 0.0;
         while let Some(Reverse((guess, i))) = open.pop() {
-            if guess > (cost[i] * 1000.0) as u64 {
+            let so_far = costs.of(i);
+            if guess > (so_far * 1000.0) as u64 {
                 continue;
             }
-            out.push((i, cost[i]));
+            out.push((i, so_far));
             for k in 0..8 {
-                let Some(j) = self.beside(i, k).filter(|j| cost[*j] > cost[i]) else { continue };
+                let Some(j) = self.beside(i, k).filter(|j| costs.of(*j) > so_far) else { continue };
                 let Some(toll) = step(i, j, k) else { continue };
-                let sum = cost[i] + stride(k) * toll;
-                if sum < cost[j] && sum < limit {
-                    cost[j] = sum;
+                let sum = so_far + stride(k) * toll;
+                if sum < costs.of(j) && sum < limit {
+                    costs.set(j, sum, i);
                     open.push(Reverse(((sum * 1000.0) as u64, j)));
                 }
             }
@@ -826,13 +877,13 @@ impl Twin {
             };
             // Pointing up into the stream far enough not to be carried off, what headway is left?
             let way = (self.centre(j) - self.centre(i)).normalize();
-            let left = cruise * cruise - h.flow.perp_dot(way).powi(2);
+            let left = cruise * cruise - power(h.flow.perp_dot(way), 2);
             let headway = h.flow.dot(way) + left.max(0.0).sqrt();
             let toll = if blocked(j) { 40.0 } else { 1.0 };
             // It does not go scraping along houses where there is room to do without.
             let scrape = ((1.2 - self.eaves[j] as f64) / 0.8).clamp(0.0, 1.0);
             (left > 0.0 && headway > 0.5)
-                .then(|| toll * ((cruise / headway).max(1.0) + 1.5 * scrape + 0.12 * tight as f64 + 0.25 * (h.flow.length() / 1.3).powi(2) + 0.6 * lee * h.flow.length()))
+                .then(|| toll * ((cruise / headway).max(1.0) + 1.5 * scrape + 0.12 * tight as f64 + 0.25 * power(h.flow.length() / 1.3, 2) + 0.6 * lee * h.flow.length()))
         }
     }
 
@@ -908,30 +959,24 @@ impl Twin {
     /// Cheapest way from a cell to one that is `there`, which has to be within `reach` of a point. `step` weighs going from
     /// one cell to its neighbour in a direction, per metre: 1 for easy going, more for effort, nothing where there is no way.
     fn search(&self, start: usize, to: Vec2, reach: f64, there: impl Fn(usize) -> bool, step: impl Fn(usize, usize, usize) -> Option<f64>) -> Option<Vec<usize>> {
-        let mut cost = vec![f64::INFINITY; self.truth.len()];
-        let mut came = vec![usize::MAX; self.truth.len()];
+        let mut costs = Costs::new(self.truth.len(), start);
         let mut open = BinaryHeap::new();
         let ahead = |i: usize| ((self.centre(i) - to).length() - reach).max(0.0);
-        cost[start] = 0.0;
         open.push(Reverse(((ahead(start) * 1000.0) as u64, start)));
         while let Some(Reverse((guess, i))) = open.pop() {
-            if guess > ((cost[i] + ahead(i)) * 1000.0) as u64 + 1 {
+            let so_far = costs.of(i);
+            if guess > ((so_far + ahead(i)) * 1000.0) as u64 + 1 {
                 continue;
             }
             if there(i) {
-                let mut path = vec![i];
-                while came[path[path.len() - 1]] != usize::MAX {
-                    path.push(came[path[path.len() - 1]]);
-                }
-                path.reverse();
-                return Some(path);
+                return Some(costs.path(i));
             }
             for k in 0..8 {
-                let Some(j) = self.beside(i, k).filter(|j| cost[*j] > cost[i]) else { continue };
+                let Some(j) = self.beside(i, k).filter(|j| costs.of(*j) > so_far) else { continue };
                 let Some(toll) = step(i, j, k) else { continue };
-                let sum = cost[i] + stride(k) * toll;
-                if sum < cost[j] {
-                    (cost[j], came[j]) = (sum, i);
+                let sum = so_far + stride(k) * toll;
+                if sum < costs.of(j) {
+                    costs.set(j, sum, i);
                     open.push(Reverse((((sum + ahead(j)) * 1000.0) as u64, j)));
                 }
             }

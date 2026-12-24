@@ -3,7 +3,7 @@
 use super::battery::{Battery, Rating};
 use crate::env::{Air, Water};
 use crate::surface::Surface;
-use hd_physics::{BodyDef, BodyId, G, Hull, Material, Pose, Vec2, Vec3, World};
+use hd_physics::{BodyDef, BodyId, G, Hull, Material, Pose, Vec2, Vec3, World, power};
 use std::sync::Arc;
 
 pub const LENGTH: f64 = 2.6;
@@ -148,7 +148,7 @@ impl Boat {
 
     /// Roughly what the hull resists at a speed through the water, N: friction, and the waves it makes with its weight.
     pub fn drag(&self, speed: f64) -> f64 {
-        let hump = (speed / HUMP).powi(4);
+        let hump = power(speed / HUMP, 4);
         speed * (13.5 + 9.5 * speed.abs()) + WAVES * G * (Self::MASS + self.aboard()) * hump / (1.0 + hump) * speed.signum()
     }
 
@@ -213,7 +213,7 @@ impl Boat {
                     // Water presses at right angles to its surface.
                     let mut f = (-swell.slope).extend(1.0) * lift;
                     // Lengthwise: skin friction, plus wave-making in proportion to displacement past the hump.
-                    let hump = (slip.x / HUMP).powi(4);
+                    let hump = power(slip.x / HUMP, 4);
                     let waves = WAVES * lift * hump / (1.0 + hump) * slip.x.signum();
                     // Sideways the immersed flank is a bluff plate, shared by the columns across it.
                     let flank = 0.5 * 1000.0 * 1.2 * sunk / BEAM;
@@ -242,7 +242,7 @@ impl Boat {
                     let jet = self.jets[i];
                     let push = jet * jet.abs() * THRUST * if jet < 0.0 { ASTERN } else { (1.0 - speed / JET).clamp(0.0, 1.0) };
                     body.push(q * Vec3::X * push, arm);
-                    spent += jet.abs().powi(3) * THRUST * JET * 0.5 / 0.55;
+                    spent += power(jet.abs(), 3) * THRUST * JET * 0.5 / 0.55;
                 }
             }
         }

@@ -1,7 +1,7 @@
 //! Moving air: a boundary-layer wind, gusts that travel with it, and hot plumes above fires.
 
 use crate::rng::Rng;
-use hd_physics::{Vec2, Vec3};
+use hd_physics::{Vec2, Vec3, power};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::TAU;
 
@@ -75,7 +75,7 @@ impl Air {
                 let k = low * ratio.powf(i as f64 + 0.5);
                 let width = k * (ratio - 1.0) / ratio.sqrt();
                 // Dryden longitudinal spectrum.
-                let power = EDDY / (1.0 + (EDDY * k).powi(2)) * width;
+                let power = EDDY / (1.0 + power(EDDY * k, 2)) * width;
                 let (z, a) = (rng.range(-1.0, 1.0), rng.range(0.0, TAU));
                 let r = (1.0 - z * z).sqrt();
                 let dir = Vec3::new(r * a.cos(), r * a.sin(), z);

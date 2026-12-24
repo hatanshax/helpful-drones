@@ -1,7 +1,7 @@
 //! Ground motion of an earthquake, synthesised in the band that brings timber houses down.
 
 use crate::rng::Rng;
-use hd_physics::Vec3;
+use hd_physics::{Vec3, power};
 use std::f64::consts::TAU;
 
 #[derive(Clone, Debug)]
@@ -17,9 +17,9 @@ impl Quake {
         let mut rng = Rng::fork(seed, "quake");
         let waves: Vec<(Vec3, f64, f64)> = (0..14)
             .map(|i| {
-                let hz = 0.5 * 1.22_f64.powi(i);
+                let hz = 0.5 * power(1.22, i);
                 // Energy centred on periods of one to two seconds, the "killer pulse".
-                let weight = (-((hz / 0.8).ln() / 0.75).powi(2)).exp() + 0.12;
+                let weight = (-power((hz / 0.8).ln() / 0.75, 2)).exp() + 0.12;
                 (Vec3::new(rng.normal(), rng.normal() * 0.7, rng.normal() * 0.3) * weight, TAU * hz, rng.range(0.0, TAU))
             })
             .collect();

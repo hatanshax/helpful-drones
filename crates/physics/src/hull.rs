@@ -173,6 +173,12 @@ impl Hull {
         normal.map(|n| (enter, n))
     }
 
+    /// The same for a hull that is placed somewhere, all in world space.
+    pub fn ray_at(&self, pose: &Pose, from: Vec3, dir: Vec3, max: f64) -> Option<(f64, Vec3)> {
+        let inv = pose.q.inverse();
+        self.ray(inv * (from - pose.p), inv * dir, max).map(|(d, n)| (d, pose.q * n))
+    }
+
     /// Path length of a segment inside the solid, for radio and sound losses.
     pub fn chord(&self, from: Vec3, dir: Vec3, max: f64) -> f64 {
         let (mut enter, mut exit) = (0.0_f64, max);

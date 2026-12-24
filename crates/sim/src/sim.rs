@@ -18,7 +18,7 @@ use crate::surface::Surface;
 use crate::twin::{Hall, Twin, inside};
 use crate::unit::{Craft, Item, Nozzle, Scene, Unit, Winch};
 use crate::{DT, SUBSTEPS, layer};
-use hd_physics::{BodyDef, BodyId, Fixed, Hull, Link, Pose, Quat, Touch, Vec2, Vec3, World};
+use hd_physics::{BodyDef, BodyId, Fixed, Hull, Link, Pose, Quat, Touch, Vec2, Vec3, World, power};
 use rayon::prelude::*;
 use std::path::Path;
 use std::sync::Arc;
@@ -84,7 +84,7 @@ impl Visitor {
                 let spot = p + Vec3::Z * HOVER;
                 if t < HOIST[0] {
                     // Fast at first, gentle at the end.
-                    self.line[0].lerp(spot, 1.0 - (1.0 - t / HOIST[0]).powi(2))
+                    self.line[0].lerp(spot, 1.0 - power(1.0 - t / HOIST[0], 2))
                 } else if t < HOIST[1] {
                     spot
                 } else {

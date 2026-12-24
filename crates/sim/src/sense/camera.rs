@@ -1,7 +1,7 @@
 //! Cameras on gimbals, and what can be recognised through them.
 
 use crate::rng::Rng;
-use hd_physics::{BodyId, Mat3, Pose, Quat, Vec2, Vec3, World, wrap};
+use hd_physics::{BodyId, Mat3, Pose, Quat, Vec2, Vec3, World, power, wrap};
 use serde::Serialize;
 
 /// Lines in the transmitted picture.
@@ -129,7 +129,7 @@ pub fn notice(pixels: f64, thermal: bool, lively: bool) -> f64 {
     } else {
         20.0
     };
-    1.0 - (-(pixels / need).powi(2) * 0.7).exp()
+    1.0 - (-power(pixels / need, 2) * 0.7).exp()
 }
 
 /// Chance per second-long look that a detector recognises a target, from its size in the picture,

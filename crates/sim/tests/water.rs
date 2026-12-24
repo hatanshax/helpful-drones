@@ -1,6 +1,6 @@
 //! The flood solver against exact solutions.
 
-use hd_physics::Vec2;
+use hd_physics::{Vec2, power};
 use hd_sim::env::Water;
 use hd_sim::env::water::Inflow;
 
@@ -39,7 +39,7 @@ fn dam_break_matches_ritter() {
         let exact = if s < -c {
             h0
         } else if s < 2.0 * c {
-            (2.0 * c - s).powi(2) / (9.0 * g)
+            power(2.0 * c - s, 2) / (9.0 * g)
         } else {
             0.0
         };

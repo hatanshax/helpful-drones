@@ -433,7 +433,7 @@ impl World {
         for p in fresh.iter_mut() {
             let Some(before) = old.get(&p.key) else { continue };
             for c in &mut p.points {
-                let mut best = (0.03_f64.powi(2), None);
+                let mut best = (power(0.03, 2), None);
                 for i in before {
                     let q = &self.pairs[*i];
                     if q.n.dot(p.n) < 0.9 {
@@ -551,55 +551,56 @@ impl World {
 
     /// Nearest thing along a ray. `skip` ignores one body and `mask` selects layers.
     pub fn ray(&self, from: Vec3, dir: Vec3, max: f64, mask: u32, skip: Option<BodyId>) -> Option<RayHit> {
-        let mut best: Option<RayHit> = None;
-        let mut far = max;
-        if let Some(t) = &self.terrain
-            && let Some((d, n)) = t.ray(from, dir, far)
-        {
-            far = d;
+        let hit = |(distance, normal): (f64, Vec3), struck: Struck, surface: u8| RayHit { distance, point: from + dir * distance, normal, struck, surface };
+        let mut best = self.terrain.as_ref().and_then(|t| {
+            let (d, n) = t.ray(from, dir, max)?;
             let p = from + dir * d;
-            best = Some(RayHit { distance: d, point: p, normal: n, struck: Struck::Ground, surface: t.surface_at(p.x, p.y) });
-        }
+            Some(hit((d, n), Struck::Ground, t.surface_at(p.x, p.y)))
+        });
+        let far = best.map_or(max, |b| b.distance);
         self.fixed_tree.ray(&self.fixed_bounds, from, dir, far, |i, far| {
             let f = &self.fixed[i as usize];
-            if f.layer & mask == 0 {
-                return far;
-            }
-            let inv = f.pose.q.inverse();
-            match f.hull.ray(inv * (from - f.pose.p), inv * dir, far) {
-                Some((d, n)) => {
-                    best = Some(RayHit { distance: d, point: from + dir * d, normal: f.pose.q * n, struck: Struck::Fixed(i as usize), surface: f.material.surface });
-                    d
-                }
+            match f.hull.ray_at(&f.pose, from, dir, far).filter(|_| f.layer & mask != 0) {
+                Some(at) => best.insert(hit(at, Struck::Fixed(i as usize), f.material.surface)).distance,
                 None => far,
             }
         });
-        far = best.map_or(far, |b| b.distance);
-        for (i, b) in self.bodies.iter().enumerate() {
-            if !b.live || b.layer & mask == 0 || skip == Some(BodyId(i as u32)) {
-                continue;
-            }
-            let to = b.pose.p - from;
-            let along = to.dot(dir).clamp(0.0, far);
-            if (to - dir * along).length_squared() > b.radius * b.radius {
+        let mut far = best.map_or(max, |b| b.distance);
+        for (i, b) in self.loose(mask, skip) {
+            if !b.near(from, dir, far) {
                 continue;
             }
             for c in &b.colliders {
-                let pose = b.pose.then(&c.local);
-                let inv = pose.q.inverse();
-                if let Some((d, n)) = c.hull.ray(inv * (from - pose.p), inv * dir, far) {
-                    far = d;
-                    best = Some(RayHit { distance: d, point: from + dir * d, normal: pose.q * n, struck: Struck::Body(BodyId(i as u32)), surface: c.material.surface });
+                if let Some(at) = c.hull.ray_at(&b.pose.then(&c.local), from, dir, far) {
+                    far = best.insert(hit(at, Struck::Body(i), c.material.surface)).distance;
                 }
             }
         }
         best
     }
 
+    /// Whether nothing stands between two points.
     pub fn clear(&self, from: Vec3, to: Vec3, mask: u32, skip: Option<BodyId>) -> bool {
         let d = to - from;
         let len = d.length();
-        len < 1e-6 || self.ray(from, d / len, len - 1e-3, mask, skip).is_none()
+        if len < 1e-6 {
+            return true;
+        }
+        let (dir, far) = (d / len, len - 1e-3);
+        let mut free = true;
+        self.fixed_tree.ray(&self.fixed_bounds, from, dir, far, |i, far| {
+            let f = &self.fixed[i as usize];
+            free = f.layer & mask == 0 || f.hull.ray_at(&f.pose, from, dir, far).is_none();
+            // One is enough.
+            if free { far } else { -1.0 }
+        });
+        free && self.terrain.as_ref().is_none_or(|t| t.ray(from, dir, far).is_none())
+            && !self.loose(mask, skip).any(|(_, b)| b.near(from, dir, far) && b.colliders.iter().any(|c| c.hull.ray_at(&b.pose.then(&c.local), from, dir, far).is_some()))
+    }
+
+    /// The bodies on some layers, all but one.
+    fn loose(&self, mask: u32, skip: Option<BodyId>) -> impl Iterator<Item = (BodyId, &Body)> {
+        self.bodies.iter().enumerate().map(|(i, b)| (BodyId(i as u32), b)).filter(move |(i, b)| b.live && b.layer & mask != 0 && skip != Some(*i))
     }
 
     /// Walks every solid a segment passes through: `visit(surface, thickness)`. Ground counts as one solid.
@@ -709,7 +710,7 @@ fn solve(bodies: &mut [Body], pairs: &mut [Pair], h: f64, soft: Soft, bias: bool
             let mut j0 = c.jt[0] - c.mt[0] * (v.dot(p.t[0]) + p.drive);
             let mut j1 = c.jt[1] - c.mt[1] * v.dot(p.t[1]);
             let (m0, m1) = (p.grip[0] * c.jn, p.grip[1] * c.jn);
-            let over = if m0 > 0.0 && m1 > 0.0 { ((j0 / m0).powi(2) + (j1 / m1).powi(2)).sqrt() } else { f64::INFINITY };
+            let over = if m0 > 0.0 && m1 > 0.0 { (power(j0 / m0, 2) + power(j1 / m1, 2)).sqrt() } else { f64::INFINITY };
             if over > 1.0 {
                 (j0, j1) = if over.is_finite() { (j0 / over, j1 / over) } else { (0.0, 0.0) };
             }

@@ -16,6 +16,9 @@ pub struct Terrain {
     peak: f64,
 }
 
+/// How closely a ray meets the ground, m.
+const NEAR: f64 = 1e-6;
+
 impl Terrain {
     pub fn new(origin: Vec2, cell: f64, nx: usize, ny: usize, heights: Vec<f32>, surface: Vec<u8>) -> Self {
         assert_eq!(heights.len(), nx * ny);
@@ -40,17 +43,23 @@ impl Terrain {
         (ix, iy, gx - ix as f64, gy - iy as f64)
     }
 
-    /// Height and slope of the triangle under a point. Beyond the edge the border extends.
-    pub fn sample(&self, x: f64, y: f64) -> (f64, Vec3) {
+    /// Height of the triangle under a point, and how much it rises over a cell in x and in y. Beyond the edge the border extends.
+    #[inline]
+    fn facet(&self, x: f64, y: f64) -> (f64, f64, f64) {
         let (ix, iy, fx, fy) = self.locate(x, y);
         let (a, b, c, d) = (self.at(ix, iy), self.at(ix + 1, iy), self.at(ix, iy + 1), self.at(ix + 1, iy + 1));
         // The diagonal runs from (0,0) to (1,1).
-        let (h, dx, dy) = if fx >= fy { (a + (b - a) * fx + (d - b) * fy, b - a, d - b) } else { (a + (d - c) * fx + (c - a) * fy, d - c, c - a) };
+        if fx >= fy { (a + (b - a) * fx + (d - b) * fy, b - a, d - b) } else { (a + (d - c) * fx + (c - a) * fy, d - c, c - a) }
+    }
+
+    /// Height of the ground at a point, and which way it faces.
+    pub fn sample(&self, x: f64, y: f64) -> (f64, Vec3) {
+        let (h, dx, dy) = self.facet(x, y);
         (h, Vec3::new(-dx / self.cell, -dy / self.cell, 1.0).normalize())
     }
 
     pub fn height(&self, x: f64, y: f64) -> f64 {
-        self.sample(x, y).0
+        self.facet(x, y).0
     }
 
     pub fn surface_at(&self, x: f64, y: f64) -> u8 {
@@ -61,6 +70,12 @@ impl Terrain {
     /// First crossing of a ray with the surface, marching cell by cell. Several times as far as the ground is wide, there is
     /// nothing left to hit.
     pub fn ray(&self, from: Vec3, dir: Vec3, max: f64) -> Option<(f64, Vec3)> {
+        let flat = dir.truncate().length();
+        if flat < 1e-9 {
+            let (h, normal) = self.sample(from.x, from.y);
+            let d = (h - from.z) / dir.z;
+            return (from.z >= h && dir.z < 0.0 && d <= max).then_some((d, normal));
+        }
         let max = max.min(4.0 * self.cell * (self.nx + self.ny) as f64);
         let mut t0 = 0.0;
         if from.z > self.peak {
@@ -73,8 +88,7 @@ impl Terrain {
             let p = from + dir * t;
             p.z - self.height(p.x, p.y)
         };
-        let flat = dir.truncate().length();
-        let step = if flat > 1e-9 { self.cell * 0.5 / flat } else { max };
+        let step = self.cell * 0.5 / flat;
         let mut before = gap(t0);
         if before < 0.0 {
             return None;
@@ -85,10 +99,19 @@ impl Terrain {
             let t1 = (t0 + reach).min(max);
             let after = gap(t1);
             if after <= 0.0 {
-                let (mut lo, mut hi) = (t0, t1);
+                // The ground is made of flat pieces: with both ends over the same one, a straight line between them meets it exactly.
+                // An end that stays where it is counts for less every time (the Illinois method).
+                let ((mut lo, mut above), (mut hi, mut below)) = ((t0, before), (t1, after));
                 for _ in 0..24 {
-                    let mid = 0.5 * (lo + hi);
-                    if gap(mid) > 0.0 { lo = mid } else { hi = mid }
+                    let t = lo + (hi - lo) * above / (above - below);
+                    match gap(t) {
+                        g if g.abs() < NEAR => {
+                            hi = t;
+                            break;
+                        }
+                        g if g > 0.0 => (lo, above, below) = (t, g, 0.5 * below),
+                        g => (hi, below, above) = (t, g, 0.5 * above),
+                    }
                 }
                 let p = from + dir * hi;
                 return Some((hi, self.sample(p.x, p.y).1));

@@ -3,6 +3,7 @@
 //! HLL fluxes with hydrostatic reconstruction (Audusse et al. 2004) and Manning friction, in `f32`.
 //! Rows and columns share the same flux routine; only what counts as "across" the face differs.
 
+use super::lanes::{LANES, load, store};
 use rayon::prelude::*;
 use std::ops::Range;
 use wide::{f32x8, i32x8};
@@ -11,9 +12,6 @@ const G: f32 = 9.80665;
 /// Thinner films count as dry ground, m.
 pub const DRY: f32 = 1e-3;
 const FASTEST: f32 = 9.0;
-/// Cells worked on together.
-pub const LANES: usize = 8;
-
 /// Depth and momentum of every cell, each in its own array.
 #[derive(Clone, Default)]
 pub struct State {
@@ -85,26 +83,6 @@ pub struct Gain<'a> {
     pub east: [&'a [f32]; 3],
     pub south: [&'a [f32]; 3],
     pub north: [&'a [f32]; 3],
-}
-
-#[inline(always)]
-fn load(s: &[f32], i: usize) -> f32x8 {
-    if let Some(run) = s.get(i..i + LANES) {
-        return f32x8::from_array(run.try_into().expect("eight lanes"));
-    }
-    let mut run = [0.0; LANES];
-    run[..s.len() - i].copy_from_slice(&s[i..]);
-    f32x8::from_array(run)
-}
-
-#[inline(always)]
-fn store(s: &mut [f32], i: usize, w: f32x8) {
-    if let Some(run) = s.get_mut(i..i + LANES) {
-        run.copy_from_slice(w.as_array());
-    } else {
-        let rest = s.len() - i;
-        s[i..].copy_from_slice(&w.as_array()[..rest]);
-    }
 }
 
 #[inline(always)]

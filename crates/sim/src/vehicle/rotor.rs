@@ -4,7 +4,7 @@
 //! ring state when descending into one's own wake. Descent polynomial: Leishman, *Principles of
 //! Helicopter Aerodynamics*, section 2.13.
 
-use hd_physics::Vec2;
+use hd_physics::{Vec2, power};
 use std::f64::consts::PI;
 
 const LIFT_SLOPE: f64 = 5.7;
@@ -76,7 +76,7 @@ impl Spin {
 
         let hover = (thrust.abs() / (2.0 * rho * area)).sqrt().max(0.05);
         let (wanted, ring) = inflow(air.climb / hover, slide / hover);
-        let ground = 1.0 - (blade.radius / (4.0 * air.height.max(0.5 * blade.radius))).powi(2) / (1.0 + (slide / hover).powi(2));
+        let ground = 1.0 - power(blade.radius / (4.0 * air.height.max(0.5 * blade.radius)), 2) / (1.0 + power(slide / hover, 2));
         let wanted = wanted * hover * ground * thrust.signum();
         // The wake needs a few rotor radii of travel to rebuild.
         let lag = 0.21 * blade.radius / hover.max(1.0) + 0.02;
@@ -108,7 +108,7 @@ pub fn inflow(climb: f64, slide: f64) -> (f64, f64) {
     let x = climb;
     let steep = if x < -2.0 { -0.5 * x - (0.25 * x * x - 1.0).sqrt() } else { 1.0 + x * (-1.125 + x * (-1.372 + x * (-1.718 - 0.655 * x))) };
     // Moving sideways blows the ring away.
-    let trapped = (-(slide / 0.7).powi(2)).exp();
+    let trapped = (-power(slide / 0.7, 2)).exp();
     let ring = trapped * (((-x - 0.4) / 0.3).clamp(0.0, 1.0) * ((1.9 + x) / 0.4).clamp(0.0, 1.0));
     let skewed = momentum.min(1.0 / slide.max(0.5));
     (steep * trapped + skewed * (1.0 - trapped), ring)

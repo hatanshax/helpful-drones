@@ -33,39 +33,36 @@ impl Bvh {
 
     /// Visits items whose bound the ray enters. The callback returns the distance still of interest.
     pub fn ray(&self, bounds: &[Aabb], from: Vec3, dir: Vec3, max: f64, mut hit: impl FnMut(u32, f64) -> f64) {
-        if self.nodes.is_empty() {
-            return;
-        }
         let inv = dir.recip();
         let mut far = max;
-        let mut stack = [0u32; 64];
-        let mut top = 0;
-        let mut i = 0usize;
-        loop {
-            let n = &self.nodes[i];
-            if n.bound.ray(from, inv, far).is_some() {
-                if n.count == 0 {
-                    // Nearer child first, so `far` shrinks early.
-                    let (l, r) = (i + 1, n.at as usize);
-                    let near = |k: usize| self.nodes[k].bound.ray(from, inv, far).unwrap_or(f64::INFINITY);
-                    let (first, second) = if near(l) <= near(r) { (l, r) } else { (r, l) };
-                    stack[top] = second as u32;
-                    top += 1;
-                    i = first;
-                    continue;
-                }
-                for k in n.at..n.at + n.count {
-                    let item = self.items[k as usize];
-                    if bounds[item as usize].ray(from, inv, far).is_some() {
-                        far = hit(item, far);
+        // Nodes the ray enters, and where.
+        let mut stack = [(0u32, 0.0f64); 64];
+        let mut top = self.nodes.first().is_some_and(|n| n.bound.ray(from, inv, far).is_some()) as usize;
+        while top > 0 {
+            top -= 1;
+            let (i, begins) = stack[top];
+            if begins > far {
+                continue;
+            }
+            let n = &self.nodes[i as usize];
+            if n.count > 0 {
+                for item in &self.items[n.at as usize..(n.at + n.count) as usize] {
+                    if bounds[*item as usize].ray(from, inv, far).is_some() {
+                        far = hit(*item, far);
                     }
                 }
+                continue;
             }
-            if top == 0 {
-                return;
+            let enter = |k: u32| self.nodes[k as usize].bound.ray(from, inv, far).unwrap_or(f64::INFINITY);
+            let (l, r) = ((i + 1, enter(i + 1)), (n.at, enter(n.at)));
+            // The nearer child last, which is first to be looked at, so `far` shrinks early.
+            let (last, first) = if l.1 <= r.1 { (r, l) } else { (l, r) };
+            for child in [last, first] {
+                if child.1 < f64::INFINITY {
+                    stack[top] = child;
+                    top += 1;
+                }
             }
-            top -= 1;
-            i = stack[top] as usize;
         }
     }
 

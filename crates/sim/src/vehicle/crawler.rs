@@ -2,7 +2,7 @@
 
 use super::battery::{Battery, Rating};
 use crate::surface::Surface;
-use hd_physics::{Belt, BodyDef, BodyId, Hull, Link, Material, Pose, Servo, Vec2, Vec3, World};
+use hd_physics::{Belt, BodyDef, BodyId, Hull, Link, Material, Pose, Servo, Vec2, Vec3, World, power};
 use std::sync::Arc;
 
 pub const TRACK_RADIUS: f64 = 0.09;
@@ -204,7 +204,7 @@ impl Crawler {
             let mut goal = want[i];
             if pull[i].abs() > PULL && pull[i] * goal > 0.0 {
                 // The motor stalls rather than pulls harder.
-                goal *= (PULL / pull[i].abs()).powi(2);
+                goal *= power(PULL / pull[i].abs(), 2);
                 step *= 3.0;
             }
             self.belts[i] += (goal - self.belts[i]).clamp(-step, step);

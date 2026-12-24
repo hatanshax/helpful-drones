@@ -48,7 +48,7 @@ fn upper_layer_temperature_is_near_the_mqh_correlation() {
     burn(&mut s, 500.0, 180.0);
     let (a0, h0, at) = (4.0, 2.0_f64, 2.0 * (80.0 + 40.0 + 32.0) - 4.0);
     let hk = 0.035;
-    let want = 6.85 * (500.0_f64.powi(2) / (a0 * h0.sqrt() * hk * at)).cbrt();
+    let want = 6.85 * (500.0 * 500.0 / (a0 * h0.sqrt() * hk * at)).cbrt();
     let got = [Vec3::new(5.0, 2.0, 3.2), Vec3::new(8.0, 6.0, 3.2), Vec3::new(5.0, 6.0, 3.2)].iter().map(|p| s.at(*p).celsius - 20.0).sum::<f64>() / 3.0;
     println!("upper layer {got:.0} K above ambient; the correlation gives {want:.0} K");
     assert!(got > want * 0.5 && got < want * 1.8);

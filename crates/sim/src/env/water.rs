@@ -3,8 +3,9 @@
 //! Still water stays still over any bed, and fronts wet and dry the ground. Ripples ride on top as a shared
 //! formula, so that the display and the buoyancy agree.
 
-use super::shallow::{Bank, DRY, Flux, Gain, LANES as TILE, State, cross, quicken, settle};
-use hd_physics::{G, Vec2, Vec3};
+use super::lanes::LANES as TILE;
+use super::shallow::{Bank, DRY, Flux, Gain, State, cross, quicken, settle};
+use hd_physics::{G, Vec2, Vec3, power};
 use rayon::prelude::*;
 use std::collections::VecDeque;
 use std::f64::consts::TAU;
@@ -189,11 +190,11 @@ impl Water {
         let mut rng = crate::rng::Rng::fork(seed, "ripples");
         let height = 0.0016 * (G * FETCH).sqrt() * wind / G;
         // Eight trains that together have this significant height, four times the root mean square.
-        let share = |i: i32| 0.86_f64.powi(i);
-        let first = height / 4.0 / (0.5 * (0..8).map(|i| share(i).powi(2)).sum::<f64>()).sqrt();
+        let share = |i: i32| power(0.86, i);
+        let first = height / 4.0 / (0.5 * (0..8).map(|i| power(share(i), 2)).sum::<f64>()).sqrt();
         self.ripples = (0..8)
             .map(|i| {
-                let length = 4.0 * 0.74_f64.powi(i) * rng.range(0.9, 1.1);
+                let length = 4.0 * power(0.74, i) * rng.range(0.9, 1.1);
                 let k = TAU / length;
                 let a = way.y.atan2(way.x) + rng.range(-0.9, 0.9);
                 Ripple { k: Vec2::new(a.cos(), a.sin()) * k, omega: (G * k).sqrt(), amp: (first * share(i)).min(0.03 * length), phase: rng.range(0.0, TAU) }

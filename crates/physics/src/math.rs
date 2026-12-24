@@ -76,6 +76,12 @@ impl Aabb {
     }
 }
 
+/// A whole power, one multiplication after the other. What the compiler works out ahead for `powi` has more correct digits than
+/// what the program gets when it runs, so that a mission would depend on how it was built.
+pub fn power(x: f64, n: i32) -> f64 {
+    (0..n).fold(1.0, |p, _| p * x)
+}
+
 /// Two unit vectors that complete `n` to an orthonormal basis.
 pub fn tangents(n: Vec3) -> (Vec3, Vec3) {
     let t = if n.x.abs() < 0.57735 { Vec3::X } else { Vec3::Y };

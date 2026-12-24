@@ -1,7 +1,7 @@
 //! Radio links: loss over the distance, and what the signal has to go through or bend around.
 
 use crate::{layer, surface::Surface};
-use hd_physics::{Vec3, World};
+use hd_physics::{Vec3, World, power};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Band {
@@ -112,7 +112,7 @@ fn horizon(world: &World, from: Vec3, along: Vec3, way: Vec3) -> Option<f64> {
 
 /// Loss behind an edge, dB, from the Fresnel parameter: P.526-16, equation 31.
 fn knife(v: f64) -> f64 {
-    6.9 + 20.0 * (((v - 0.1).powi(2) + 1.0).sqrt() + v - 0.1).log10()
+    6.9 + 20.0 * ((power(v - 0.1, 2) + 1.0).sqrt() + v - 0.1).log10()
 }
 
 #[cfg(test)]

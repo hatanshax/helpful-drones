@@ -165,6 +165,12 @@ impl Body {
     pub fn mass(&self) -> f64 {
         self.mass
     }
+    /// Whether a ray comes close enough to touch it.
+    pub fn near(&self, from: Vec3, dir: Vec3, max: f64) -> bool {
+        let to = self.pose.p - from;
+        let along = to.dot(dir).clamp(0.0, max);
+        (to - dir * along).length_squared() <= self.radius * self.radius
+    }
     pub fn inertia(&self) -> Mat3 {
         self.inertia
     }

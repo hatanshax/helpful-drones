@@ -8,7 +8,7 @@ use crate::sense::camera::Target;
 use crate::sim::Sim;
 use crate::twin::SIDES;
 use crate::unit::{Craft, Harm, Hop, Model, Why};
-use hd_physics::Vec3;
+use hd_physics::{Vec3, power};
 
 /// Seconds of silence beside a ruin after which nobody can be said to have been overheard: people knock in bursts and
 /// rest in between.
@@ -120,7 +120,7 @@ pub fn gas(s: &mut Sim) {
     let mut alarms = Vec::new();
     for (k, u) in s.units.iter_mut().enumerate() {
         let at = u.frame(&s.world).p.truncate();
-        u.gas = s.leaks.iter().map(|l| 120.0 * (-2.5 * ((l.at - at).length() / l.radius).powi(2)).exp()).fold(0.0, f64::max) * (-u.around.height / 0.8).exp();
+        u.gas = s.leaks.iter().map(|l| 120.0 * (-2.5 * power((l.at - at).length() / l.radius, 2)).exp()).fold(0.0, f64::max) * (-u.around.height / 0.8).exp();
         if u.gas > ALARM {
             alarms.push(k);
         }
