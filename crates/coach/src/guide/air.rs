@@ -226,13 +226,11 @@ fn relay(b: &Board, u: &UnitView, skip: Skip, mute: &[Mute]) -> Option<Advice> {
     let m = mute.iter().filter(|m| !skip(&m.unit.id) && !taken(m)).min_by(|a, c| far(a).total_cmp(&far(c)))?;
     let spot = m.at.truncate() + beside(away(u, m.at), m.hidden) * PERCH[0];
     let there = u.route.is_empty() && (u.at.truncate() - spot).length() < 5.0 && (u.at.z - m.at.z - TALK).abs() < 4.0;
-    let orders = if there || bound_for(u, spot, 5.0) {
-        Vec::new()
-    } else {
-        let mut orders = watch(u, m.at, WIDE);
+    let mut orders: Vec<Order> = (!u.relay).then(|| Order::Relay { unit: u.id.clone(), on: true }).into_iter().collect();
+    if !there && !bound_for(u, spot, 5.0) {
+        orders.extend(watch(u, m.at, WIDE));
         orders.push(Order::Go { unit: u.id.clone(), route: vec![stop(u, spot, m.at.z + TALK, 11.0)], over: true });
-        orders
-    };
+    }
     Some(Advice { place: Some(m.unit.id.clone()), ..Advice::new(Step::Relay, orders).at(m.at) })
 }
 

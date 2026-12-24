@@ -272,18 +272,19 @@ fn somebody_marked_by_hand_is_fetched() {
     }
 }
 
-/// Behind the houses the boat falls silent, turns back, and would do so for ever: an aircraft above passes it on.
+/// Behind the houses the boat falls silent, turns back, and would do so for ever: an aircraft above passes it on, even if
+/// somebody has told it not to.
 #[test]
 fn an_aircraft_passes_on_a_boat_that_falls_silent() {
-    for relay in [false, true] {
+    for vehicles in [vec!["kawauso"], vec!["tobi", "kawauso"]] {
         let mut scenario = hd_sim::Scenario::read(&sites(), "rtf/joint").expect("scenario reads");
         scenario.people.retain(|p| p.id == "daisuke");
         (scenario.missing, scenario.sectors, scenario.antenna) = (Some(1), Vec::new(), Some(Vec3::new(274.0, -214.0, 3.0)));
-        scenario.units.retain(|u| ["tobi", "kawauso"].contains(&u.id.as_str()));
+        scenario.units.retain(|u| vehicles.contains(&u.id.as_str()));
         let mut sim = Sim::build(&sites(), scenario).expect("scenario loads");
         let at = sim.people[0].at;
         sim.order(Order::Pin { mark: Mark::Person, at }).expect("a map");
-        sim.order(Order::Relay { unit: "tobi".into(), on: relay }).expect("ready");
+        let above = sim.order(Order::Relay { unit: "tobi".into(), on: false }).is_ok();
         let mut coach = Coach::default();
         let mut steps = BTreeSet::new();
         while !sim.over && sim.time < 600.0 {
@@ -292,8 +293,8 @@ fn an_aircraft_passes_on_a_boat_that_falls_silent() {
             steps.extend(coach.advice(0).map(|a| format!("{:?}", a.step)));
         }
         let lost = sim.log.count(|f| matches!(f, Fact::LinkLost { unit } if unit == "kawauso"));
-        println!("relay {relay}: {:?} after {:.0} s, silent {lost} times, {steps:?}", sim.people[0].stage, sim.time);
-        assert!(lost > 0 && steps.contains("Relay") && (sim.people[0].stage == Stage::Safe) == relay);
+        println!("{vehicles:?}: {:?} after {:.0} s, silent {lost} times, {steps:?}", sim.people[0].stage, sim.time);
+        assert!(lost > 0 && steps.contains("Relay") == above && (sim.people[0].stage == Stage::Safe) == above);
     }
 }
 
