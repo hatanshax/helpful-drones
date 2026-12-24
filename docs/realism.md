@@ -1,8 +1,8 @@
 # How real it is
 
-Nothing in a mission is scripted. Aircraft fly on the thrust of their rotors, the boat floats on the water it displaces, houses fall in the
-physics engine, and people are found because enough lines of a camera's picture show them. The same mission with the same orders runs the same way
-every time, so a change in it is a change you made.
+Radio messages, aftershocks and some helicopters come at set times; everything else in a mission is worked out as it runs. Aircraft fly on the thrust
+of their rotors, the boat floats on the water it displaces, houses fall in the physics engine, and people are found because enough lines of a camera's
+picture show them. The same mission with the same orders runs the same way every time, so a change in it is a change you made.
 
 It is made for learning procedures, trying out ideas and testing software. It is no certified training device, does not
 predict what a real building, river or fire will do, and is no medical advice.
