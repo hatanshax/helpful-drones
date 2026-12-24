@@ -3,7 +3,7 @@
 //! and 16 min with 6 kg; 65 km/h. Matrice 350 RTK (enterprise.dji.com/matrice-350-rtk/specs): 55 min at 8 m/s
 //! to 0 %; 23 m/s.
 
-use hd_physics::{Pose, Terrain, Vec3, World};
+use hd_physics::{Pose, Terrain, Vec2, Vec3, World};
 use hd_sim::vehicle::rotor::{Blade, Spin, Stream, inflow};
 use hd_sim::vehicle::*;
 use hd_sim::{DT, SUBSTEPS};
@@ -114,6 +114,34 @@ fn holds_position_in_wind_and_lands_on_the_spot() {
     r.run(60.0);
     assert!(!r.craft.pilot.live(), "motors stop after landing, at {:?}", r.nav().pos);
     assert!(r.nav().pos.truncate().length() < 0.6, "{:?}", r.nav().pos);
+}
+
+/// Loaded to its limit, with a battery at half charge and in gusts, its motors cannot give all that is asked of them. It climbs more
+/// slowly for that, and neither leans too far nor lets the wind take it away.
+#[test]
+fn a_full_load_is_carried_home_through_gusts() {
+    for frame in [Airframe::hexa(), Airframe::quad()] {
+        let (name, load, tilt) = (frame.name, frame.payload, frame.tilt.to_degrees());
+        let mut r = Rig::up(frame, load, 20.0);
+        let nav = r.nav();
+        r.craft.pilot.follow(vec![Waypoint::new(Vec3::new(60.0, 25.0, 20.0), 8.0)], &nav);
+        r.run(25.0);
+        r.craft.battery.charge = 0.5;
+        let nav = r.nav();
+        r.craft.pilot.set_mode(Mode::Home, &nav);
+        let (mut lean, mut astray, mut time) = (0.0_f64, 0.0_f64, 0.0_f64);
+        while r.craft.pilot.live() && time < 200.0 {
+            r.wind = Vec3::new(1.0, 0.6, 0.0) * (7.0 + 3.0 * (0.9 * time).sin() * (0.23 * time).sin());
+            r.run(0.1);
+            time += 0.1;
+            let nav = r.nav();
+            lean = lean.max((nav.q * Vec3::Z).z.acos().to_degrees());
+            // Of the straight way home.
+            astray = astray.max(nav.pos.truncate().perp_dot(Vec2::new(60.0, 25.0).normalize()).abs());
+        }
+        println!("{name}: home after {time:.0} s, {:.2} m off, leaned {lean:.0} degrees, {astray:.1} m off its way", r.nav().pos.truncate().length());
+        assert!(!r.craft.pilot.live() && r.nav().pos.truncate().length() < 0.6 && lean < tilt + 8.0 && astray < 6.0);
+    }
 }
 
 /// Sent somewhere else in full flight, it comes round without dipping below the height it is to have there.

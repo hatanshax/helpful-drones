@@ -3,7 +3,7 @@
 //! Position, velocity, attitude and body rate loops are nested; each mode decides where the chain starts.
 
 use super::rotorcraft::{Airframe, torque_for};
-use hd_physics::{G, Mat3, Quat, Vec2, Vec3, wrap};
+use hd_physics::{G, Mat3, Quat, Vec2, Vec3, power, wrap};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
@@ -328,13 +328,14 @@ impl Pilot {
             (self.sum.x, self.sum.y) = (0.0, 0.0);
             accel = lean.extend(accel.z);
         }
-        accel.z = accel.z.clamp(-0.6 * G, 1.5 * G);
-        let mut up = accel + Vec3::Z * G;
-        // Height comes before speed: sinking with no more to be had from the motors, it leans less.
-        let sinks = ((miss.z - 0.2) / 0.6).clamp(0.0, 1.0);
-        let steep = up.z * self.limits.tilt.tan();
-        let room = ((self.most / self.mass).powi(2) - up.z * up.z).max(0.0).sqrt();
-        up = up.truncate().clamp_length_max(steep.min(room.max(steep * (1.0 - sinks)))).extend(up.z);
+        let lift = accel.z.clamp(-0.6 * G, 1.5 * G) + G;
+        // What the motors have to give goes first into not sinking, then into keeping its place or its course, and only what
+        // is left into climbing.
+        let most = power(self.most / self.mass, 2);
+        let keep = (lift - gain.z * self.pace.z.max(0.0)).max(0.4 * G).min(lift);
+        let flat = accel.truncate().clamp_length_max((most - keep * keep).max(0.0).sqrt());
+        let lift = lift.min((most - flat.length_squared()).max(0.0).sqrt());
+        let up = flat.clamp_length_max(lift * self.limits.tilt.tan()).extend(lift);
         self.thrust = (self.mass * up.dot(nav.q * Vec3::Z)).max(0.1 * self.mass * G);
         self.aim = attitude(up.normalize(), self.yaw);
     }

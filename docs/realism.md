@@ -18,6 +18,7 @@ These are tests: `make check` fails when one of them drifts. `cargo test --relea
 | … top speed | 18.0 m/s | 18 m/s | |
 | Tsubame at 8 m/s | 57.6 min | 55 min | [Matrice 350 RTK](https://enterprise.dji.com/matrice-350-rtk/specs) |
 | … top speed | 22.0 m/s | 23 m/s | |
+| … home with 2.7 kg, half a battery and gusts to 11.7 m/s | lands 0.1 m off | made for 12 m/s | |
 | Losing a motor | six rotors land safely, four do not | the same | |
 | Dam break, depth | 1.1 cm off on average | 2 m of water | Ritter 1892 |
 | River, depth and speed | 1.50 m, 1.95 m/s | 1.50 m, 1.95 m/s | Manning |

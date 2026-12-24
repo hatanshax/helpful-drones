@@ -4,7 +4,7 @@ use super::battery::{Battery, Rating};
 use super::pilot::{Nav, Pilot};
 use super::rotor::{Blade, Load, Spin, Stream};
 use crate::surface::Surface;
-use hd_physics::{Body, BodyDef, BodyId, Hull, Mat3, Pose, Vec2, Vec3, World};
+use hd_physics::{Body, BodyDef, BodyId, Hull, Mat3, Pose, Vec2, Vec3, World, power};
 use std::sync::Arc;
 
 #[derive(Clone, Debug)]
@@ -80,7 +80,6 @@ impl Airframe {
         Self {
             name: "quad",
             rotors: ring_of(4, 0.4475, 0.06, std::f64::consts::FRAC_PI_4),
-            full_speed: 420.0,
             // Six-way vision, RTK and dual-band radio.
             idle: 40.0,
             mass: 6.47,
@@ -223,7 +222,7 @@ impl Rotorcraft {
             let most = {
                 // Thrust at the ceiling, with a margin for inflow.
                 let unit = self.frame.speed_for(10.0, around.density);
-                10.0 * (ceiling / unit).powi(2) * 0.98
+                10.0 * power(ceiling / unit, 2) * 0.98
             };
             // A motor that is out takes the one opposite with it.
             let turning = n.saturating_sub(2 * self.failed.iter().filter(|f| **f).count());
@@ -265,7 +264,7 @@ impl Rotorcraft {
         self.battery.draw(self.watts, h);
     }
 
-    /// Splits a wanted thrust and torque among the working rotors. Level flight outranks heading.
+    /// Splits a wanted thrust and torque among the working rotors. Being level outranks height, and both outrank heading.
     fn mix(&self, body: &Body, want: [f64; 4], most: f64) -> Vec<f64> {
         use least_squares::solve;
         let n = self.frame.rotors.len();
@@ -280,12 +279,19 @@ impl Rotorcraft {
                 [1.0, a.y / reach, -a.x / reach, -r.turn * ratio / reach]
             })
             .collect();
-        let goal = [want[0], want[1] / reach, want[2] / reach, want[3] / reach];
+        let mut goal = [want[0], want[1] / reach, want[2] / reach, want[3] / reach];
         // With a motor out, the one opposite must keep turning or roll control is lost one way.
         // Its unbalanced torque makes the aircraft spin slowly; that is the price.
         let least = if self.pilot.loose { 0.13 } else { 0.02 } * most;
         let mut out = vec![0.0; n];
         let mut free: Vec<bool> = self.failed.iter().map(|f| !f).collect();
+        let share = |row: &[f64; 4], x: [f64; 4]| (0..4).map(|k| row[k] * x[k]).sum::<f64>();
+        if !self.failed.contains(&true) {
+            // Rotors that already give all they have cannot turn it upright: they carry a little less.
+            let x = solve(&rows, &free, [1e-6; 4], [0.0, goal[1], goal[2], 0.0]);
+            let top = rows.iter().map(|r| share(r, x)).fold(0.0, f64::max);
+            goal[0] = goal[0].min(n as f64 * (most - top).max(least));
+        }
         for round in 0..4 {
             let mut left = goal;
             for i in (0..n).filter(|i| !free[*i]) {
@@ -298,7 +304,7 @@ impl Rotorcraft {
             let x = solve(&rows, &free, ease, left);
             let mut clipped = false;
             for i in (0..n).filter(|i| free[*i]).collect::<Vec<_>>() {
-                out[i] = (0..4).map(|k| rows[i][k] * x[k]).sum();
+                out[i] = share(&rows[i], x);
                 if out[i] < least || out[i] > most {
                     out[i] = out[i].clamp(least, most);
                     free[i] = false;
@@ -323,7 +329,7 @@ impl Rotorcraft {
         let t = self.frame.mass * hd_physics::G / self.frame.rotors.len() as f64;
         let tip = self.frame.speed_for(t, 1.2) * b.radius;
         let v = (t / (2.0 * 1.2 * b.area())).sqrt();
-        (b.kappa * v + b.solidity * b.drag / 8.0 * 1.2 * b.area() * tip.powi(3) / t) / tip * b.radius
+        (b.kappa * v + b.solidity * b.drag / 8.0 * 1.2 * b.area() * power(tip, 3) / t) / tip * b.radius
     }
 }
 

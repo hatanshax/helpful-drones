@@ -1,0 +1,5 @@
+# Worked out ahead by the compiler these come out a little more exact than at run time, and missions would depend on the build.
+disallowed-methods = [
+    { path = "f64::powi", reason = "take hd_physics::power" },
+    { path = "f32::powi", reason = "multiply" },
+]
