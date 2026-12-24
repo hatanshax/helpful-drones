@@ -1,4 +1,7 @@
-# Every way in. Cargo and Godot have to be on the path; `GODOT=…` and `CARGO_TARGET_DIR=…` name them elsewhere.
+# Every way in. Cargo and Godot have to be on the path; `GODOT=…` and `CARGO_TARGET_DIR=…` name them elsewhere. With `ON=HOST`, another
+# computer that has Docker does the work, and this one needs neither: `make check ON=HOST`. `ON=localhost` is this one's own Docker.
+# A file `local.mk`, which git leaves alone, sets any of these for good.
+-include local.mk
 SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := help
@@ -10,7 +13,9 @@ BUILT := $(CARGO_TARGET_DIR)/release
 LIBRARY := $(if $(filter Darwin,$(shell uname)),libhd_godot.dylib,libhd_godot.so)
 IMPORTED := game/.godot/imported.stamp
 
-.PHONY: help play serve build check rust python missions dist
+RUNS ?= 48
+
+.PHONY: help play serve build import check rust python missions sweep dist
 
 help:
 	@sed -n 's/^\([a-z]*\):.*## \(.*\)/  make \1\t\2/p' $(MAKEFILE_LIST) | expand -t 18
@@ -21,12 +26,21 @@ play: build ## the game
 serve: ## the simulation for programs, without a display
 	cargo run --release --locked -p hd-cli -- serve
 
+ifdef ON
+build check rust python missions dist:
+	tools/away.sh $(ON) $@
+sweep:
+	tools/away.sh $(ON) $@ MISSION=$(MISSION) RUNS=$(RUNS)
+else
 build: ## whatever has changed: the engine, and the assets as Godot wants them
 	cargo build --release --locked -p hd-cli -p hd-godot
 	mkdir -p game/bin && cp -u $(BUILT)/$(LIBRARY) game/bin/
+	@$(MAKE) --no-print-directory import
+
+import:
 	@# Godot's very first import sometimes gives up half-way and gets through the second time.
 	if [ ! -e $(IMPORTED) ] || [ -n "$$(find game -newer $(IMPORTED) -type f -not -path 'game/.godot/*' -not -path 'game/bin/*' -print -quit)" ]; then \
-		$(GODOT) --headless --path game --import || $(GODOT) --headless --path game --import; \
+		$(GODOT) --headless --quiet --path game --import || $(GODOT) --headless --quiet --path game --import; \
 		touch $(IMPORTED); \
 	fi
 
@@ -45,5 +59,10 @@ python: build ## the package for programs; with ARDUPILOT=FOLDER also against Ar
 missions: build ## the game itself: every mission and every page, without a display
 	$(GODOT) --headless --path game -- --tour
 
+sweep: ## MISSION=minase/flood, or each of them, played RUNS=48 times by the coach, a novice and a novice alone: is everybody safe?
+	cargo build --release --locked -p hd-cli
+	$(BUILT)/drones sweep $(MISSION) $(RUNS)
+
 dist: ## the finished game for Linux and Windows, in build/ (needs Docker)
-	tools/dist.sh
+	tools/away.sh localhost dist
+endif

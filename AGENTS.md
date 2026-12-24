@@ -37,16 +37,17 @@ Dependencies run one way: physics, sim, coach, link, then cli and godot.
 
 | To | Run |
 |---|---|
-| the engine | `make rust`, then sweep the missions it touches |
-| a place or a mission | `drones prepare`, `demo`, then sweep it |
+| the engine | `make rust`, then `make sweep` |
+| a place or a mission | `drones prepare`, `demo`, then `make sweep MISSION=…` |
 | the game | `make missions`, and look at a picture |
 | the protocol or the package | `make python` |
 | anything, before merging | `make check` |
 
-A sweep is `drones sweep minase/flood 48`, and again with `--novice`: every run has to end with everybody safe. One failed run in a hundred is a
-fault, and `drones demo … SEED` replays it exactly; `trace` follows one vehicle through it.
+In a sweep, the coach, a novice and a novice alone play each mission many times over, and every run has to end with everybody safe. One failed run in
+a hundred is a fault: `drones demo SITE/SCENARIO SEED --alone` replays it exactly, `trace` follows one vehicle through it.
 
-Everything runs here; there is no other CI.
+There is no other CI. All of this is too much for a laptop with other things to do: with `ON=HOST`, a computer that has Docker does it instead, and
+what has been built comes back (`tools/away.sh`). A line `ON = HOST` in `local.mk` makes that the rule.
 
 ## Looking at it
 

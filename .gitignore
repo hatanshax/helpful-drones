@@ -1,4 +1,5 @@
 /target
+/local.mk
 /.claude
 .godot/
 __pycache__/

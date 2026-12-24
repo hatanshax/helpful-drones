@@ -17,6 +17,8 @@ A game, a school for operators and a test bench for those who build such machine
     make play
 
 This takes a current [Rust](https://rustup.rs), [Godot 4.8](https://godotengine.org/download) on the path as `godot`, and a graphics card with Vulkan.
+Building takes a few gigabytes of memory: `make play ON=HOST` leaves it to another computer that has Docker, and needs no Rust here. A line
+`ON = HOST` in `local.mk` does so every time.
 `make dist` packs versions for Linux and Windows that need nothing installed.
 
 **F** does the next step by the book, **Tab** turns to the next vehicle. Those two keys finish every mission; steer by hand, with keyboard,
@@ -71,6 +73,7 @@ Flight times, speeds, water, smoke, radio and falling houses are worked out, not
 
 ## Work on it
 
-`make check` runs all there is to check, on this computer. [AGENTS.md](AGENTS.md) says what is where and which rules keep it working.
+`make check` runs all there is to check, here or, with `ON=HOST`, on another computer that has Docker. [AGENTS.md](AGENTS.md) says what is
+where and which rules keep it working.
 
 Created in [T3 Code](https://t3.codes).

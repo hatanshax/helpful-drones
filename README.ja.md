@@ -17,6 +17,7 @@
     make play
 
 必要なもの：新しい [Rust](https://rustup.rs)、`godot` の名前で実行できる [Godot 4.8](https://godotengine.org/download)、Vulkan 対応のグラフィックス。
+ビルドには数 GB のメモリが要る。`make play ON=ホスト名` なら Docker のある別のコンピューターがビルドし、手元に Rust は要らない。`local.mk` に `ON = ホスト名` と書いておけば、毎回そうなる。
 `make dist` を実行すると、何もインストールせずに動く Linux 版と Windows 版ができる。
 
 **F** で次の手順、**Tab** で次の機体。この二つのキーだけでどの任務も最後まで進められる。もっとうまくやりたくなったら、キーボード、マウス、ゲームパッドで自分で操縦する。日本語と英語に対応。
@@ -69,6 +70,6 @@ with Simulator() as sim, sim.open("minase/quake", seed=7) as mission:
 
 ## 手を入れる
 
-`make check` がすべての検査を手元で行う。どこに何があり、何を守るかは [AGENTS.md](AGENTS.md)。
+`make check` がすべての検査を手元で、`ON=ホスト名` を付ければ Docker のある別のコンピューターで行う。どこに何があり、何を守るかは [AGENTS.md](AGENTS.md)。
 
 Created in [T3 Code](https://t3.codes).
