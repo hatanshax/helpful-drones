@@ -47,6 +47,12 @@ pub enum Model {
     Boat,
 }
 
+impl Model {
+    pub fn flies(self) -> bool {
+        matches!(self, Self::Hexa | Self::Quad)
+    }
+}
+
 /// Things a vehicle can carry to people.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -390,7 +396,7 @@ impl Unit {
             cargo: Vec::new(),
             lamp: false,
             speaker: false,
-            relay: matches!(model, Model::Hexa | Model::Quad),
+            relay: model.flies(),
             mast: LOOKOUT,
             mast_goal: LOOKOUT,
             nozzle: None,

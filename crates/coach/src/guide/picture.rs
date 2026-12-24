@@ -1,9 +1,9 @@
 //! What shows in the picture and has to be reported, or looked at more closely.
 
 use super::air::TALK;
-use super::place::roofed;
-use super::travel::{away, bound_for, stop};
+use super::travel::{away, stop};
 use super::{Advice, Skip, Step};
+use crate::place::{bound_for, roofed};
 use hd_sim::log::Mark;
 use hd_sim::order::Order;
 use hd_sim::people::Stage;
@@ -16,6 +16,8 @@ use hd_sim::view::{Board, ClueView, UnitView};
 const SURE: f64 = 0.6;
 /// Narrow enough to judge someone's condition from the talking height, rad.
 pub(super) const CLOSE_UP: f64 = 0.30;
+/// The same for a swimmer, of whom no more than head and shoulders show, rad.
+pub(super) const SWIMMER: f64 = 0.13;
 pub(super) const WIDE: f64 = 0.96;
 
 /// Somebody or something in the picture that is not on the map yet.

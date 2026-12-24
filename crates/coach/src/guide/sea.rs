@@ -1,9 +1,9 @@
 //! On the water: fetching people and bringing them ashore.
 
 use super::picture::report;
-use super::place::{attended, eyes, in_water};
-use super::travel::{away, barred, bound_for};
+use super::travel::{away, barred};
 use super::{Advice, Skip, Step, ready};
+use crate::place::{attended, bound_for, eyes, in_water};
 use hd_sim::order::Order;
 use hd_sim::people::Stage;
 use hd_sim::unit::Model;

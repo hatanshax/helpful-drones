@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORDS = ROOT / "game/ui/style/words.gd"
 LOG, ORDER, EXAM, UNIT, PEOPLE = (ROOT / "crates/sim/src" / f"{n}.rs" for n in ["log", "order", "exam", "unit", "people"])
 PILOT, HELM = (ROOT / "crates/sim/src/vehicle" / f"{n}.rs" for n in ["pilot", "helm"])
-GUIDE = ROOT / "crates/coach/src/guide.rs"
+GUIDE = ROOT / "crates/coach/src/guide/mod.rs"
 
 
 def names(file: Path, enum: str) -> list[str]:

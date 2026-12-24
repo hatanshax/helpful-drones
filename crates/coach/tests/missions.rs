@@ -8,7 +8,7 @@ use hd_sim::order::{Order, Stop};
 use hd_sim::people::Stage;
 use hd_sim::physics::{Hull, Pose, Vec2, Vec3};
 use hd_sim::sense::camera::Sighting;
-use hd_sim::unit::Craft;
+use hd_sim::unit::{Craft, Item, Model};
 use hd_sim::view::Board;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -103,42 +103,36 @@ fn fire() {
     once(|f| matches!(f, Fact::FireOut));
 }
 
-/// `drones sweep` tries many more.
-#[test]
-fn success_does_not_hang_on_the_wind() {
-    std::thread::scope(|s| {
-        // Winds that once went wrong.
-        for (name, seeds) in [("minase/quake", [26, 46, 63].as_slice()), ("minase/flood", &[29, 63, 85, 112, 167])] {
-            for seed in seeds {
-                s.spawn(move || succeeds(Coach::default(), name, Some(*seed), 90.0));
-            }
-        }
-    });
+/// One test for every mission and seed, so that they share the processor with all the others.
+macro_rules! each {
+    ($who:expr, $least:literal: $($name:ident $mission:literal $seed:literal),*) => {
+        $(#[test]
+        fn $name() {
+            succeeds($who($seed), $mission, Some($seed), $least);
+        })*
+    };
+}
+
+/// Success does not hang on the wind: some that once went wrong for the coach. `drones sweep` tries many more.
+mod winds {
+    use super::*;
+    each!(|_| Coach::default(), 90.0: quake_26 "minase/quake" 26, quake_46 "minase/quake" 46, quake_63 "minase/quake" 63);
+    each!(|_| Coach::default(), 90.0: flood_29 "minase/flood" 29, flood_63 "minase/flood" 63, flood_85 "minase/flood" 85, flood_112 "minase/flood" 112, flood_167 "minase/flood" 167);
 }
 
 /// Somebody with one pair of hands, who takes their time and does no more than the next step for one vehicle after the
-/// other, brings everybody home as well: the guide does not count on being obeyed at once.
-#[test]
-fn novices_manage() {
-    std::thread::scope(|s| {
-        // Beginners who once left somebody behind.
-        for (name, seeds) in [("minase/quake", [11, 43, 96].as_slice()), ("minase/flood", &[25, 31, 41, 64]), ("minase/fire", &[1])] {
-            for seed in seeds {
-                s.spawn(move || succeeds(Novice::new(*seed), name, Some(*seed), 88.0));
-            }
-        }
-    });
+/// other, brings everybody home as well: the guide does not count on being obeyed at once. These once left somebody behind.
+mod novice {
+    use super::*;
+    each!(Novice::new, 88.0: quake_11 "minase/quake" 11, quake_43 "minase/quake" 43, quake_96 "minase/quake" 96, fire_1 "minase/fire" 1);
+    each!(Novice::new, 88.0: flood_25 "minase/flood" 25, flood_31 "minase/flood" 31, flood_41 "minase/flood" 41, flood_64 "minase/flood" 64);
 }
 
-/// The steps suggested are enough even when nobody at the command post sorts people and sends crews for them.
-#[test]
-fn novices_manage_alone() {
-    std::thread::scope(|s| {
-        // In the flood the boat once lay in a corner between two walls and found no way out.
-        for (name, seed) in [("minase/quake", 7), ("minase/flood", 64), ("minase/fire", 3), ("field/start", 5), ("rtf/joint", 3)] {
-            s.spawn(move || succeeds(Novice::alone(seed), name, Some(seed), 88.0));
-        }
-    });
+/// The steps suggested are enough even when nobody at the command post sorts people and sends crews for them. In the flood the
+/// boat once lay in a corner between two walls and found no way out.
+mod alone {
+    use super::*;
+    each!(Novice::alone, 88.0: quake_7 "minase/quake" 7, flood_64 "minase/flood" 64, fire_3 "minase/fire" 3, start_5 "field/start" 5, joint_3 "rtf/joint" 3);
 }
 
 /// Sends an aircraft from a low hover to a place, and makes sure it stays clear of everything on the way and there.
@@ -269,6 +263,67 @@ fn somebody_marked_by_hand_is_fetched() {
         Coach::default().play(&mut sim, limit);
         println!("{who} with {vehicles:?}: {:?} after {:.0} s", sim.people[0].stage, sim.time);
         assert_eq!(sim.people[0].stage, Stage::Safe);
+    }
+}
+
+/// Whoever is left does what the others would have done: a robot searches the open ground where there is no aircraft, and where
+/// there is no robot a crew goes to somebody under rubble whom no aircraft can speak to, once a neighbour has pointed there.
+#[test]
+fn one_vehicle_alone_is_enough() {
+    for vehicle in ["mogura", "tsubame"] {
+        let mut scenario = hd_sim::Scenario::read(&sites(), "field/start").expect("scenario reads");
+        scenario.units.retain(|u| u.id == vehicle);
+        let limit = scenario.limit;
+        let mut sim = Sim::build(&sites(), scenario).expect("scenario loads");
+        if vehicle == "tsubame" {
+            let at = sim.people.iter().find(|p| p.spec.id == "shota").expect("known").at;
+            sim.order(Order::Pin { mark: Mark::Person, at }).expect("a map");
+        }
+        Coach::default().play(&mut sim, limit);
+        println!("{vehicle} alone: {:?} after {:.0} s", sim.people.iter().map(|p| p.stage).collect::<Vec<_>>(), sim.time);
+        assert!(sim.people.iter().all(|p| p.stage == Stage::Safe));
+    }
+}
+
+/// Of somebody in the stream who has passed out little shows and nothing is heard. The aircraft comes close enough with its
+/// camera to know, and the helicopter fetches them.
+#[test]
+fn a_swimmer_who_has_passed_out_is_noticed() {
+    let mut scenario = hd_sim::Scenario::read(&sites(), "minase/flood").expect("scenario reads");
+    scenario.people.retain(|p| p.id == "ryo");
+    scenario.people[0].vitality = 0.3;
+    scenario.events.clear();
+    let mut sim = Sim::build(&sites(), scenario).expect("scenario loads");
+    Coach::default().play(&mut sim, 600.0);
+    println!("{:?} after {:.0} s", sim.people[0].stage, sim.time);
+    assert!(sim.people[0].stage == Stage::Safe && sim.people[0].flown);
+}
+
+/// What somebody asks for is fetched: one thing after the other where both together are too heavy, and in place of what nobody
+/// has asked for where an aircraft is full already.
+#[test]
+fn what_nobody_carries_is_fetched() {
+    for (model, cargo) in [(Model::Quad, vec![]), (Model::Hexa, vec![Item::LifeBuoy, Item::LifeBuoy, Item::Handset])] {
+        let mut scenario = hd_sim::Scenario::read(&sites(), "field/start").expect("scenario reads");
+        let needs = [Item::Relief, Item::Medicine];
+        let mut people = vec![scenario.people[0].clone(); needs.len()];
+        for (i, p) in people.iter_mut().enumerate() {
+            (p.id, p.at, p.needs) = (i.to_string(), p.at + Vec2::new(9.0 * i as f64, 0.0), Some(needs[i]));
+        }
+        scenario.people = people;
+        // Nobody comes on foot who would make it needless.
+        scenario.crews.clear();
+        scenario.units.truncate(1);
+        (scenario.units[0].model, scenario.units[0].cargo) = (model, cargo);
+        let limit = scenario.limit;
+        let mut sim = Sim::build(&sites(), scenario).expect("scenario loads");
+        let mut coach = Coach::default();
+        while sim.time < limit && !sim.people.iter().zip(&needs).all(|(p, n)| p.kit.contains(n)) {
+            let until = sim.time + 1.0;
+            coach.play(&mut sim, until);
+        }
+        println!("{model:?}: {:?} after {:.0} s", sim.people.iter().map(|p| &p.kit).collect::<Vec<_>>(), sim.time);
+        assert!(sim.time < limit);
     }
 }
 

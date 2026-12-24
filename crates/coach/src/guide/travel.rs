@@ -1,17 +1,13 @@
 //! Getting somewhere, or no further.
 
-use super::place::marked;
 use super::{Advice, Step};
+use crate::place::marked;
 use hd_sim::log::Mark;
 use hd_sim::order::{Order, Stop};
 use hd_sim::physics::{Vec2, Vec3};
 use hd_sim::unit::Model;
 use hd_sim::vehicle::Course;
 use hd_sim::view::{Board, UnitView};
-
-pub(super) fn bound_for(u: &UnitView, at: Vec2, near: f64) -> bool {
-    u.route.last().is_some_and(|r| (r.truncate() - at).length() < near)
-}
 
 pub(super) fn away(u: &UnitView, p: Vec3) -> Vec2 {
     (u.at.truncate() - p.truncate()).normalize_or(Vec2::NEG_Y)

@@ -237,12 +237,15 @@ fn a_helicopter_fetches_whoever_is_too_weak_for_the_boat() {
     let sites = sites();
     for planned in [true, false] {
         let mut scenario = Scenario::read(&sites, "minase/flood").expect("a scenario");
-        if !planned {
-            scenario.events.clear();
+        scenario.events.retain(|e| planned && matches!(e, Event::Helicopter { .. }));
+        for e in &mut scenario.events {
+            if let Event::Helicopter { at, .. } = e {
+                *at = 420.0;
+            }
         }
         let mut s = Sim::build(&sites, scenario).expect("a site");
         let (ryo, sayuri) = (who(&s, "ryo"), who(&s, "sayuri"));
-        s.run(300.0);
+        s.run(10.0);
         for i in [ryo, sayuri] {
             s.order(Order::Pin { mark: Mark::Person, at: s.people[i].at }).expect("a place");
         }
@@ -259,8 +262,31 @@ fn a_helicopter_fetches_whoever_is_too_weak_for_the_boat() {
         assert_eq!(s.people[ryo].stage, Stage::Safe);
         assert_eq!(s.log.count(|f| matches!(f, Fact::Faded { person } if person == "ryo")), 1);
         // The scenario's own helicopter still comes for whom it was meant.
-        s.run(600.0);
+        s.run(300.0);
         assert_eq!(s.people[sayuri].stage == Stage::Safe, planned);
+    }
+}
+
+/// Where neither a crew nor a boat gets to somebody the helicopter comes, though not at once; and never for whoever has a roof
+/// above them.
+#[test]
+fn a_helicopter_fetches_whoever_is_cut_off() {
+    for (name, id, boat, comes) in [("minase/flood", "kota", true, false), ("minase/flood", "kota", false, true), ("minase/fire", "daiki", false, false)] {
+        let mut s = open(name, |s| {
+            s.events.clear();
+            s.units.retain(|u| boat || u.model != Model::Boat);
+        });
+        let i = who(&s, id);
+        s.order(Order::Pin { mark: Mark::Person, at: s.people[i].at }).expect("a place");
+        s.people[i].advance(Stage::Contacted, s.time);
+        s.run(60.0);
+        assert!(!s.people[i].open && s.visitor.is_none(), "a way may still turn up");
+        s.run(60.0);
+        let due = Board::of(&s).helicopter;
+        println!("{id}, boat {boat}: cut off since {:?}, helicopter in {due:?} s", s.people[i].cut);
+        assert_eq!(due.is_some(), comes);
+        s.run(due.map_or(0.0, |t| t + 100.0));
+        assert_eq!(s.people[i].stage == Stage::Safe, comes);
     }
 }
 
@@ -316,7 +342,7 @@ fn nobody_is_seated_beside_an_aircraft() {
         let seats: Vec<Vec2> = (0..plan.people.len()).map(|n| plan.seat(n).0).collect();
         let ways = plan.landings.iter().filter(|l| l.distance(seats[0]) < 60.0).flat_map(|l| (0..=20).map(|k| l.lerp(seats[0], k as f64 / 20.0)));
         let ways: Vec<Vec2> = ways.collect();
-        for u in plan.units.iter().filter(|u| matches!(u.model, Model::Hexa | Model::Quad)) {
+        for u in plan.units.iter().filter(|u| u.model.flies()) {
             let nearest = |of: &[Vec2]| of.iter().map(|p| p.distance(u.at)).fold(f64::INFINITY, f64::min);
             println!("{name}: {} stands {:.1} m from the seats, {:.1} m from the way there", u.id, nearest(&seats), nearest(&ways));
             assert!(nearest(&seats) > 8.0 && nearest(&ways) > 6.0);

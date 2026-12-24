@@ -81,8 +81,10 @@ pub struct Person {
     pub wants: Option<Vec2>,
     /// The way there is known to be safe.
     pub open: bool,
-    /// State of the map when that was last worked out.
-    pub asked: (u64, usize),
+    /// Since when no way at all leads there, whatever is surveyed.
+    pub cut: Option<f64>,
+    /// When that was last worked out, and from which state of the map and its marks.
+    pub asked: (f64, u64, [usize; 2]),
     /// Seen by a camera, not only heard.
     pub sighted: bool,
     /// Their body as an obstacle in the physics world.
@@ -113,7 +115,8 @@ impl Person {
             labour: None,
             wants: None,
             open: false,
-            asked: (0, 0),
+            cut: None,
+            asked: (f64::NEG_INFINITY, 0, [0; 2]),
             sighted: false,
             solid: None,
             spec,

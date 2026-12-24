@@ -1,9 +1,9 @@
 //! On tracks: to whoever has been found, against the fire, under roofs, and beside every ruin to listen.
 
 use super::picture::{CLOSE_UP, inspect, own, recheck, report, thermal, watch};
-use super::place::{buried, complete, eyes, in_water, low, marked, rubble, wall};
-use super::travel::{barred, bound_for};
+use super::travel::barred;
 use super::{Advice, Skip, Step, ready};
+use crate::place::{bound_for, buried, complete, eyes, in_water, low, marked, rubble, wall};
 use hd_sim::log::Mark;
 use hd_sim::order::Order;
 use hd_sim::people::Stage;

@@ -1,9 +1,9 @@
 //! From the air: seeing first, then things to hold on to, then a voice, and searching for whoever is still missing.
 
-use super::picture::{CLOSE_UP, WIDE, inspect, recheck, report, thermal, watch};
-use super::place::{attended, buried, complete, in_water, robot, roofed, rubble, wall};
-use super::travel::{away, bound_for, stop};
+use super::picture::{CLOSE_UP, SWIMMER, WIDE, inspect, recheck, report, thermal, watch};
+use super::travel::{away, stop};
 use super::{Advice, Mute, Skip, Step, ready};
+use crate::place::{attended, bound_for, buried, complete, in_water, robot, roofed, rubble, wall};
 use hd_sim::log::EMPTY;
 use hd_sim::order::{Order, Stop};
 use hd_sim::people::Stage;
@@ -42,17 +42,12 @@ pub(super) fn next(b: &Board, u: &UnitView, skip: Skip, mute: &BTreeMap<usize, M
         if u.service.is_some() {
             return ready(u);
         }
-        let short = missing(b, u);
-        if task.is_none() && short.is_empty() {
+        let load = load(b, u);
+        if task.is_none() && load.is_none() {
             return None;
         }
-        if u.attended && (u.charge < 0.5 || !short.is_empty()) {
-            let mut cargo = u.cargo.clone();
-            cargo.extend(short);
-            while cargo.iter().map(|i| i.mass()).sum::<f64>() > u.capacity {
-                cargo.remove(0);
-            }
-            return Some(Advice::new(Step::Service, vec![Order::Service { unit: id.clone(), cargo }]));
+        if u.attended && (u.charge < 0.5 || load.is_some()) {
+            return Some(Advice::new(Step::Service, vec![Order::Service { unit: id.clone(), cargo: load.unwrap_or_else(|| u.cargo.clone()) }]));
         }
         if closing {
             return Some(Advice::new(Step::Grounded, Vec::new()));
@@ -84,24 +79,38 @@ fn scan(u: &UnitView, route: Vec<Stop>) -> Vec<Order> {
     out
 }
 
-/// Cargo somebody asks for and no aircraft carries.
-fn missing(b: &Board, u: &UnitView) -> Vec<Item> {
-    let mut out: Vec<Item> =
-        b.people.iter().filter(|p| p.stage < Stage::Extracting && p.crew.is_none()).filter_map(|p| p.needs).filter(|n| !b.units.iter().any(|o| o.cargo.contains(n))).collect();
-    out.dedup();
-    out.truncate(((u.capacity - u.cargo.iter().map(|i| i.mass()).sum::<f64>()) / 1.0) as usize);
-    out
+/// What to load so that somebody gets what no aircraft has for them: that, with whatever else was asked for, and of the rest
+/// on board as much as still fits.
+fn load(b: &Board, u: &UnitView) -> Option<Vec<Item>> {
+    let asked: Vec<Item> = b.people.iter().filter(|p| p.stage < Stage::Extracting && p.crew.is_none()).filter_map(|p| p.needs).collect();
+    let carried = |i: &Item| b.units.iter().any(|o| o.model.flies() && o.harm.is_none() && o.cargo.contains(i));
+    let fits = |cargo: &[Item], i: &Item| cargo.iter().map(|c| c.mass()).sum::<f64>() + i.mass() <= u.capacity;
+    let (mut cargo, rest): (Vec<Item>, Vec<Item>) = u.cargo.iter().partition(|i| asked.contains(i));
+    let kept = cargo.len();
+    for i in asked.into_iter().filter(|i| !carried(i)) {
+        if !cargo.contains(&i) && fits(&cargo, &i) {
+            cargo.push(i);
+        }
+    }
+    if cargo.len() == kept {
+        return None;
+    }
+    for i in rest {
+        if fits(&cargo, &i) {
+            cargo.push(i);
+        }
+    }
+    Some(cargo)
 }
 
 /// What there is to do in the air. Holds only advice without orders while the right thing is under way.
 fn errand(b: &Board, u: &UnitView, skip: Skip, mute: &BTreeMap<usize, Mute>) -> Option<Advice> {
     let id = &u.id;
     let here = u.at.truncate();
-    let flier = |m| matches!(m, Model::Hexa | Model::Quad);
     // Whom nobody has had a proper look at yet, marked by hand or from a shape that would not go away, shows from above as well,
     // unless they lie under rubble.
     let shows = |p: &PersonView| p.posture.is_some() || !rubble(b, p);
-    let seen = || b.people.iter().filter(|p| shows(p) && p.stage < Stage::Extracting && !buried(b, p.at) && !attended(b, u, p, flier) && !robot(b, p) && !skip(&p.id));
+    let seen = || b.people.iter().filter(|p| shows(p) && p.stage < Stage::Extracting && !buried(b, p.at) && !attended(b, u, p, Model::flies) && !robot(b, p) && !skip(&p.id));
     let near = |a: &&PersonView, c: &&PersonView| (a.at.truncate() - here).length().total_cmp(&(c.at.truncate() - here).length());
     if u.winch {
         return Some(Advice::new(Step::Lower, Vec::new()));
@@ -151,8 +160,9 @@ fn errand(b: &Board, u: &UnitView, skip: Skip, mute: &BTreeMap<usize, Mute>) -> 
             return Some(Advice::new(Step::Talk, Vec::new()).about(p));
         }
         let (spot, height) = perch(b, u, p);
+        let close = if in_water(p) { SWIMMER } else { CLOSE_UP };
         let there = (here - spot).length() < 5.0 && (u.at.z - p.at.z - height).abs() < 4.0;
-        if u.route.is_empty() && there && u.speaker && u.camera.on.is_some() && u.camera.fov < CLOSE_UP * 1.3 && u.speed < 1.5 {
+        if u.route.is_empty() && there && u.speaker && u.camera.on.is_some() && u.camera.fov < close * 1.3 && u.speed < 1.5 {
             if p.hail > 0.0 || u.sightings.iter().any(|s| (s.at - p.at).length() < 4.0) {
                 return Some(Advice::new(Step::Talk, Vec::new()).about(p));
             }
@@ -165,7 +175,7 @@ fn errand(b: &Board, u: &UnitView, skip: Skip, mute: &BTreeMap<usize, Mute>) -> 
         if bound_for(u, p.at.truncate(), 11.0) || bound_for(u, spot, 6.0) && u.speaker {
             return Some(Advice::new(Step::Meet, Vec::new()).about(p));
         }
-        let mut orders = watch(u, p.at + Vec3::Z * if height < TALK { 1.2 } else { 0.4 }, CLOSE_UP);
+        let mut orders = watch(u, p.at + Vec3::Z * if height < TALK { 1.2 } else { 0.4 }, close);
         // Glass is a wall to a thermal camera.
         orders.extend(thermal(u, false));
         orders.push(Order::Speaker { unit: id.clone(), on: true });

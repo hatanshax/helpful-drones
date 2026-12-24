@@ -23,15 +23,17 @@ const OPEN: f64 = 3.0;
 /// Kept clear around a place where gas was noticed, m.
 pub const GAS: f64 = 14.0;
 
-/// How dangerous a place is known to be, from 0 to 1 (no entry). A crew sent to deal with one report is prepared for that.
-fn danger(s: &Sim, p: Vec2, masked: bool, target: Option<usize>) -> f64 {
+/// How dangerous a place is known to be, from 0 to 1 (no entry), for a crew that sets out from `from`: whoever stands within a
+/// marked hazard has to be able to leave it. A crew sent to deal with one report is prepared for that.
+fn danger(s: &Sim, from: Vec2, p: Vec2, masked: bool, target: Option<usize>) -> f64 {
     let hazard = s
         .reports
         .iter()
         .filter(|r| !r.gone && r.mark == Mark::Hazard && Some(r.id) != target)
-        .map(|r| {
-            // Gas spreads well beyond where it was noticed.
-            let (shut, wary) = if r.gas { (GAS, GAS + 4.0) } else { (5.0, 8.0) };
+        // Gas spreads well beyond where it was noticed.
+        .map(|r| (r, if r.gas { (GAS, GAS + 4.0) } else { (5.0, 8.0) }))
+        .filter(|(r, (shut, _))| (r.at.truncate() - from).length() > *shut)
+        .map(|(r, (shut, wary))| {
             let d = (r.at.truncate() - p).length();
             if d < shut { 1.0 } else { ((wary - d) / (wary - shut)).clamp(0.0, 1.0) * 0.5 }
         })
@@ -48,27 +50,37 @@ fn danger(s: &Sim, p: Vec2, masked: bool, target: Option<usize>) -> f64 {
 
 /// A walk over known ground, or the ground to survey first.
 pub fn way(s: &Sim, from: Vec2, to: Vec2, reach: f64, masked: bool, target: Option<usize>) -> Result<Vec<Vec2>, Option<Vec2>> {
-    s.twin.route(from, to, reach, s.water.as_ref(), |p| danger(s, p, masked, target))
+    s.twin.route(from, to, reach, s.water.as_ref(), |p| danger(s, from, p, masked, target))
 }
 
-/// Finds out for one person after another whether a crew could get there by now, or which ground to survey first.
+/// Finds out for one person after another whether a crew could get there by now, or which ground to survey first. That takes a
+/// search of the whole map: right away when marks have changed or that ground has been seen, but not for every bit of any other.
 pub fn scout(s: &mut Sim, turn: usize) {
     let needy: Vec<usize> = (0..s.people.len())
         .filter(|i| matches!(s.people[*i].stage, Stage::Located | Stage::Contacted | Stage::Supported) && s.people[*i].crew.is_none() && s.people[*i].aboard.is_none())
         .collect();
     let Some(i) = needy.get(turn % needy.len().max(1)).copied() else { return };
     let p = &s.people[i];
-    let to = s.reports.iter().find(|r| !r.gone && r.person == Some(i)).map_or(p.at, |r| r.at).truncate();
-    let known = (s.twin.version, s.reports.len());
-    // Nothing new to go by: ask again only now and then.
-    if p.asked == known && !turn.is_multiple_of(24) {
+    let marks = [s.reports.len(), s.reports.iter().filter(|r| r.gone).count()];
+    let (time, map, before) = p.asked;
+    let wait = if marks != before || p.wants.is_some_and(|w| s.twin.known(w)) {
+        0.0
+    } else if map != s.twin.version {
+        2.0
+    } else {
+        12.0
+    };
+    if s.time < time + wait {
         return;
     }
+    let to = s.reports.iter().find(|r| !r.gone && r.person == Some(i)).map_or(p.at, |r| r.at).truncate();
     let found = way(s, s.scenario.base, to, REACH, s.crews.iter().any(|c| c.masked), None);
+    let (time, map) = (s.time, s.twin.version);
     let p = &mut s.people[i];
-    p.asked = known;
+    p.asked = (time, map, marks);
     p.open = found.is_ok();
     p.wants = found.err().flatten();
+    p.cut = (!p.open && p.wants.is_none()).then(|| p.cut.unwrap_or(time));
 }
 
 pub fn send(s: &mut Sim, k: usize, report: usize) -> Result<(), Refusal> {

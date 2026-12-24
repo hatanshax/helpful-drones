@@ -1,6 +1,7 @@
 //! The command post's standing duties: sort by urgency, send crews, pull them out in time.
 
 use crate::Operator;
+use crate::place::speaks;
 use hd_sim::ops::GAS;
 use hd_sim::order::Order;
 use hd_sim::people::{Stage, Tag, Work};
@@ -21,10 +22,11 @@ pub fn sort(p: &PersonView) -> Option<Tag> {
     }
 }
 
-/// Who waits for a crew that could go now, most urgent first.
+/// Who waits for a crew that could go now, most urgent first: whoever has been met, and whoever no vehicle that is left could
+/// speak to.
 pub fn waiting(b: &Board) -> Vec<&PersonView> {
-    let mut all: Vec<_> =
-        b.people.iter().filter(|p| (Stage::Contacted..Stage::Extracting).contains(&p.stage) && p.open && p.crew.is_none() && p.walks != Some(true) && p.report.is_some()).collect();
+    let met = |p: &PersonView| p.stage >= Stage::Contacted || p.stage == Stage::Located && !b.units.iter().any(|u| speaks(b, u, p));
+    let mut all: Vec<_> = b.people.iter().filter(|p| p.stage < Stage::Extracting && met(p) && p.open && p.crew.is_none() && p.walks != Some(true) && p.report.is_some()).collect();
     all.sort_by_key(|p| (p.weak != Some(true) && p.responds != Some(false), p.report));
     all
 }

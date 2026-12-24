@@ -2,12 +2,14 @@
 
 use super::help;
 use crate::env::Quake;
+use crate::layer;
 use crate::log::Fact;
 use crate::people::{Person, Stage, Work};
 use crate::scenario::{Event, Posture};
 use crate::sim::{Sim, Visitor};
 use crate::site::props;
 use crate::site::spec::Prop;
+use crate::unit::Craft;
 use hd_physics::{Vec2, Vec3};
 
 /// Announced shaking.
@@ -41,6 +43,10 @@ const RETURN: f64 = 150.0;
 const VISIT: f64 = 120.0;
 /// How far off it appears, and how high above the hills it passes, m.
 const AFAR: Vec2 = Vec2::new(420.0, 120.0);
+/// Seconds somebody has to be cut off before it is called for them: heat and mistaken marks may pass.
+const PATIENCE: f64 = 90.0;
+/// Free sky it needs above whoever it hoists, m.
+const HOIST: f64 = 40.0;
 
 pub fn step(s: &mut Sim) {
     recall(s);
@@ -86,10 +92,20 @@ fn meant(s: &Sim, p: &Person) -> bool {
     s.scenario.events.iter().any(|e| matches!(e, Event::Helicopter { lift, .. } if lift.contains(&p.spec.id)))
 }
 
-/// Whether somebody depends on the helicopter: they were meant to, or water keeps every crew away from them and they have
-/// become too weak to climb into a boat.
+/// Whether somebody depends on the helicopter: they were meant to, or no crew can get to them and no boat can take them, because
+/// there is none, it does not get there, or they have become too weak to climb into it. A leak that keeps crews away gets shut.
 pub fn by_air(s: &Sim, p: &Person) -> bool {
-    meant(s, p) || p.stage >= Stage::Contacted && !p.conscious() && !p.open && p.wants.is_none() && help::afloat(s, p.at)
+    if meant(s, p) {
+        return true;
+    }
+    if p.stage < Stage::Contacted || p.open || p.wants.is_some() {
+        return false;
+    }
+    let afloat = help::afloat(s, p.at);
+    let boat = afloat && s.units.iter().any(|u| matches!(u.craft, Craft::Sea(_)) && u.harm.is_none());
+    let leak = s.reports.iter().any(|r| r.gas && !r.gone);
+    let cut_off = !boat && !leak && p.cut.is_some_and(|t| s.time - t > PATIENCE);
+    (cut_off || afloat && !p.conscious()) && s.world.clear(p.at + Vec3::Z * 2.0, p.at + Vec3::Z * HOIST, layer::SOLID, None)
 }
 
 /// Whom the helicopter has to fetch, the weakest first: their place has been reported, and nobody else has them.

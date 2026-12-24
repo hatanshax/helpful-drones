@@ -6,6 +6,7 @@ mod adviser;
 mod drill;
 mod guide;
 mod novice;
+mod place;
 mod post;
 
 pub use adviser::Adviser;

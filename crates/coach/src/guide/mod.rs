@@ -6,10 +6,11 @@
 mod air;
 mod ground;
 mod picture;
-mod place;
 mod sea;
+mod search;
 mod travel;
 
+use crate::place::roofed;
 use crate::post;
 use hd_sim::Refusal;
 use hd_sim::order::Order;
@@ -17,7 +18,6 @@ use hd_sim::people::Stage;
 use hd_sim::physics::Vec3;
 use hd_sim::unit::Model;
 use hd_sim::view::{Board, PersonView, UnitView};
-use place::roofed;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use travel::reopen;
@@ -112,6 +112,11 @@ impl Advice {
         self.at = Some(at);
         self
     }
+    /// What it goes by when it does not work out.
+    fn what(&self) -> Option<String> {
+        let gap = self.at.filter(|_| self.step == Step::Gap).map(|at| search::name(at.truncate()));
+        gap.or_else(|| self.person.clone()).or_else(|| self.place.clone())
+    }
 }
 
 /// How far from where it fell silent a vehicle still needs somebody to pass it on, m.
@@ -119,11 +124,13 @@ const SILENCE: f64 = 60.0;
 /// Degrees Celsius inside a robot at which it leaves the heat, well before it fails, and below which it may go back in.
 const HOT: f64 = 70.0;
 const COOL: f64 = 48.0;
+/// Seconds before a crew is sent once more where there was no way for it.
+const RESEND: f64 = 20.0;
 
 /// Seconds for which something is left alone after it could not be done the first time, doubled every time after that
 /// as long as there are other things to do: an aircraft always has some, a robot runs out of them.
 fn shelf(model: Model, times: i32) -> f64 {
-    45.0 * 2_f64.powi(times.min(if matches!(model, Model::Hexa | Model::Quad) { 4 } else { 1 }))
+    45.0 * (1 << times.min(if model.flies() { 4 } else { 1 })) as f64
 }
 
 /// Seconds after which something that has not worked out makes way for the next best thing.
@@ -143,6 +150,8 @@ fn patience(step: Step, model: Model) -> f64 {
         (Step::FindFire, _) => 60.0,
         // Whatever keeps the other one there, it is not the link.
         (Step::Relay, _) => 180.0,
+        // What does not show from beside it shows from nowhere.
+        (Step::Gap, Model::Crawler | Model::Boat) => 40.0,
         _ => f64::INFINITY,
     }
 }
@@ -162,6 +171,8 @@ pub struct Guide {
     tasks: HashMap<usize, Task>,
     /// Robots that have to cool down.
     hot: HashSet<usize>,
+    /// Until when no crew is sent to a report, because there was no way.
+    unsent: HashMap<usize, f64>,
     mute: BTreeMap<usize, Mute>,
 }
 
@@ -183,7 +194,7 @@ impl Guide {
             self.mute.remove(&k);
             return None;
         }
-        if !assisted && let Some(a) = command(b) {
+        if !assisted && let Some(a) = command(b, |report| self.unsent.get(&report).is_some_and(|until| *until > b.time)) {
             return Some(a);
         }
         let advice = self.advise(b, k, u);
@@ -201,16 +212,18 @@ impl Guide {
             self.shelve(b.time, k, u.model);
         }
         let skip = |what: &str| self.shelved.get(&(k, what.to_owned())).is_some_and(|(until, _)| *until > b.time);
+        let waits = || self.shelved.iter().any(|((i, _), (until, _))| *i == k && *until > b.time);
+        let last = || reopen(b, u).filter(|_| waits()).or_else(|| search::gaps(b, u, &skip));
         let advice = match u.model {
             Model::Hexa | Model::Quad => air::next(b, u, &skip, &self.mute),
-            Model::Crawler => ground::next(b, u, &skip).or_else(|| reopen(b, u).filter(|_| self.shelved.iter().any(|((i, _), (until, _))| *i == k && *until > b.time))),
-            Model::Boat => sea::next(b, u, &skip),
+            Model::Crawler => ground::next(b, u, &skip).or_else(last),
+            Model::Boat => sea::next(b, u, &skip).or_else(last),
         }?;
         if advice.step == Step::Reopen {
             // What was out of reach is worth another try at once.
             self.shelved.iter_mut().filter(|((i, _), _)| *i == k).for_each(|(_, (until, _))| *until = until.min(b.time + 2.0));
         }
-        self.watch(b.time, k, u.model, &advice);
+        self.watch(b.time, k, u, &advice);
         Some(advice)
     }
 
@@ -239,17 +252,22 @@ impl Guide {
     }
 
     /// Notices what takes too long.
-    fn watch(&mut self, time: f64, k: usize, model: Model, advice: &Advice) {
-        let Some(what) = advice.person.as_ref().or(advice.place.as_ref()) else { return };
+    fn watch(&mut self, time: f64, k: usize, u: &UnitView, advice: &Advice) {
+        if advice.step == Step::Gap && !u.route.is_empty() {
+            // It is given its time from when somebody is there.
+            self.tasks.remove(&k);
+            return;
+        }
+        let Some(what) = advice.what() else { return };
         // Coming alongside and taking aboard are one thing.
         let step = if advice.step == Step::Aboard { Step::Alongside } else { advice.step };
         match self.tasks.get(&k) {
-            Some(t) if t.step == step && t.what == *what => {
-                if time - t.since > patience(step, model) {
-                    self.shelve(time, k, model);
+            Some(t) if t.step == step && t.what == what => {
+                if time - t.since > patience(step, u.model) {
+                    self.shelve(time, k, u.model);
                 }
             }
-            _ => _ = self.tasks.insert(k, Task { step, what: what.clone(), since: time }),
+            _ => _ = self.tasks.insert(k, Task { step, what, since: time }),
         }
     }
 
@@ -260,12 +278,16 @@ impl Guide {
         }
     }
 
-    /// Learns that a vehicle's order was refused.
+    /// Learns that an order was refused.
     pub fn refused(&mut self, b: &Board, order: &Order, why: &Refusal) {
-        if let (Order::Reach { unit, .. } | Order::Go { unit, .. }, Refusal::NoRoute { .. } | Refusal::Outside) = (order, why)
-            && let Some(k) = b.units.iter().position(|u| u.id == *unit)
-        {
-            self.shelve(b.time, k, b.units[k].model);
+        match (order, why) {
+            (Order::Reach { unit, .. } | Order::Go { unit, .. }, Refusal::NoRoute { .. } | Refusal::Outside) => {
+                if let Some(k) = b.units.iter().position(|u| u.id == *unit) {
+                    self.shelve(b.time, k, b.units[k].model);
+                }
+            }
+            (Order::Send { report, .. }, Refusal::NoRoute { .. }) => _ = self.unsent.insert(*report, b.time + RESEND),
+            _ => {}
         }
     }
 }
@@ -273,8 +295,8 @@ impl Guide {
 /// Whether something could not be done a moment ago.
 type Skip<'a> = &'a dyn Fn(&str) -> bool;
 
-/// What the command post would do.
-fn command(b: &Board) -> Option<Advice> {
+/// What the command post would do. To some reports there was no way for a crew a moment ago.
+fn command(b: &Board, unsent: impl Fn(usize) -> bool) -> Option<Advice> {
     if b.shake.is_some_and(|t| t < post::ALARM) {
         return b.crews.iter().any(|c| c.work.recallable()).then(|| Advice::new(Step::Withdraw, vec![Order::Withdraw { crew: None }]));
     }
@@ -285,10 +307,10 @@ fn command(b: &Board) -> Option<Advice> {
         return Some(Advice::new(Step::Sort, vec![Order::Triage { report, tag }]).about(p));
     }
     let crew = b.crews.iter().find(|c| c.free)?;
-    if let Some(r) = post::leaking(b).next().and_then(|id| b.reports.iter().find(|r| r.id == id)) {
+    if let Some(r) = post::leaking(b).find(|id| !unsent(*id)).and_then(|id| b.reports.iter().find(|r| r.id == id)) {
         return Some(Advice::new(Step::ShutGas, vec![Order::Send { crew: crew.id.clone(), report: r.id }]).at(r.at));
     }
-    let p = post::waiting(b).into_iter().next()?;
+    let p = post::waiting(b).into_iter().find(|p| p.report.is_some_and(|id| !unsent(id)))?;
     Some(Advice::new(Step::Send, vec![Order::Send { crew: crew.id.clone(), report: p.report? }]).about(p))
 }
 
