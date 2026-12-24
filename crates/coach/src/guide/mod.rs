@@ -19,7 +19,7 @@ use hd_sim::unit::Model;
 use hd_sim::view::{Board, PersonView, UnitView};
 use place::roofed;
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use travel::reopen;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
@@ -162,33 +162,38 @@ pub struct Guide {
     tasks: HashMap<usize, Task>,
     /// Robots that have to cool down.
     hot: HashSet<usize>,
-    /// Where vehicles on the ground and the water have fallen silent.
-    silent: HashMap<usize, Vec3>,
+    mute: BTreeMap<usize, Mute>,
 }
 
-/// A vehicle that needs somebody above to pass it on, where, and the bearings from which that place is hidden.
-struct Mute<'a> {
-    unit: &'a UnitView,
+/// A vehicle on the ground or the water that has fallen silent where it has something to do: somebody above has to pass it on.
+struct Mute {
+    unit: String,
+    fell: Vec3,
+    /// Where it has to go near there, and the bearings from which that place is hidden.
     at: Vec3,
-    hidden: &'a [f64],
+    hidden: Vec<f64>,
 }
 
 impl Guide {
     /// The next step for vehicle `k`, or `None` when it is busy with the right thing or there is nothing to do.
     /// `assisted` leaves sorting and crews to the command post.
     pub fn next(&mut self, b: &Board, k: usize, assisted: bool) -> Option<Advice> {
-        self.listen(b);
         let u = b.units.get(k).filter(|_| !b.over)?;
         if u.harm.is_some() || u.remote {
+            self.mute.remove(&k);
             return None;
         }
         if !assisted && let Some(a) = command(b) {
             return Some(a);
         }
-        // It hears nothing: whoever has only two hands turns to the others.
-        if u.control <= 0.0 {
-            return None;
-        }
+        let advice = self.advise(b, k, u);
+        self.listen(b, k, u, advice.as_ref());
+        // What hears nothing cannot be told anything: whoever has only two hands turns to the others.
+        advice.filter(|_| u.control > 0.0)
+    }
+
+    /// What it should do, whether it hears that or not.
+    fn advise(&mut self, b: &Board, k: usize, u: &UnitView) -> Option<Advice> {
         if u.model == Model::Crawler && self.heated(k, u) {
             return Some(ground::cool(b, u));
         }
@@ -197,7 +202,7 @@ impl Guide {
         }
         let skip = |what: &str| self.shelved.get(&(k, what.to_owned())).is_some_and(|(until, _)| *until > b.time);
         let advice = match u.model {
-            Model::Hexa | Model::Quad => air::next(b, u, &skip, &self.mute(b)),
+            Model::Hexa | Model::Quad => air::next(b, u, &skip, &self.mute),
             Model::Crawler => ground::next(b, u, &skip).or_else(|| reopen(b, u).filter(|_| self.shelved.iter().any(|((i, _), (until, _))| *i == k && *until > b.time))),
             Model::Boat => sea::next(b, u, &skip),
         }?;
@@ -209,38 +214,18 @@ impl Guide {
         Some(advice)
     }
 
-    /// What a vehicle was last told to deal with, for as long as that is undone: where, and from which bearings it is hidden.
-    fn goal<'a>(&self, b: &'a Board, k: usize) -> Option<(Vec3, &'a [f64])> {
-        let what = &self.tasks.get(&k)?.what;
-        let person = b.people.iter().find(|p| p.id == *what && p.stage < Stage::Extracting).map(|p| (p.at, &p.hidden[..]));
-        person.or_else(|| b.ruins.iter().find(|r| r.id == *what && !r.listened).map(|r| (r.at.extend(b.units[k].at.z), &[][..])))
-    }
-
-    /// Notices where vehicles fall silent, and forgets it when they have nothing more to do there.
-    fn listen(&mut self, b: &Board) {
-        for (k, o) in b.units.iter().enumerate().filter(|(_, o)| o.course.is_some()) {
-            let near = |at: &Vec3, p: Vec3| (p - *at).truncate().length() < SILENCE;
-            if o.harm.is_none() && o.control <= 0.0 {
-                self.silent.entry(k).or_insert(o.at);
-            } else if self.silent.get(&k).is_some_and(|at| o.harm.is_some() || !near(at, o.at) && self.goal(b, k).is_none_or(|(p, _)| !near(at, p))) {
-                self.silent.remove(&k);
-            }
+    /// Notices where a vehicle falls silent, and forgets it once nothing it has to do there takes another order. Under a roof
+    /// nobody can help.
+    fn listen(&mut self, b: &Board, k: usize, u: &UnitView, advice: Option<&Advice>) {
+        let fell = self.mute.remove(&k).map(|m| m.fell).or((u.control <= 0.0 && u.course.is_some()).then_some(u.at));
+        let (Some(fell), Some(a)) = (fell, advice) else { return };
+        let near = |p: &Vec3| (*p - fell).truncate().length() < SILENCE;
+        let goal = a.at.filter(|p| (a.person.is_some() || a.place.is_some()) && near(p));
+        let at = goal.unwrap_or(fell);
+        if (goal.is_some() || !a.orders.is_empty() && (near(&u.at) || u.control <= 0.0)) && !roofed(b, at.truncate()) {
+            let hidden = b.people.iter().find(|p| a.person.as_ref() == Some(&p.id)).map_or_else(Vec::new, |p| p.hidden.clone());
+            self.mute.insert(k, Mute { unit: u.id.clone(), fell, at, hidden });
         }
-    }
-
-    /// Vehicles that need somebody above them. Under a roof nobody can help.
-    fn mute<'a>(&self, b: &'a Board) -> Vec<Mute<'a>> {
-        let mut out: Vec<Mute> = self
-            .silent
-            .iter()
-            .map(|(k, at)| {
-                let (at, hidden) = self.goal(b, *k).filter(|(p, _)| (*p - *at).truncate().length() < SILENCE).unwrap_or((*at, &[]));
-                Mute { unit: &b.units[*k], at, hidden }
-            })
-            .filter(|m| !roofed(b, m.at.truncate()))
-            .collect();
-        out.sort_by(|a, c| a.unit.id.cmp(&c.unit.id));
-        out
     }
 
     /// Whether a robot has to leave the heat, or stays out of it until it has cooled.

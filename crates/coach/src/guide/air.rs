@@ -12,6 +12,7 @@ use hd_sim::twin::{PERCH, beside, inside};
 use hd_sim::unit::{Item, Model};
 use hd_sim::vehicle::Mode;
 use hd_sim::view::{Board, PersonView, SectorView, UnitView};
+use std::collections::BTreeMap;
 
 /// Seconds before a crewed helicopter arrives by which every aircraft has to be down.
 const DOWN: f64 = 30.0;
@@ -31,7 +32,7 @@ const SILL: f64 = 6.0;
 /// Share of an area that counts as searched.
 const DONE: f64 = 0.9;
 
-pub(super) fn next(b: &Board, u: &UnitView, skip: Skip, mute: &[Mute]) -> Option<Advice> {
+pub(super) fn next(b: &Board, u: &UnitView, skip: Skip, mute: &BTreeMap<usize, Mute>) -> Option<Advice> {
     let id = &u.id;
     let closing = b.airspace_closed || b.helicopter.is_some_and(|t| t < u.back + DOWN);
     let homing = matches!(u.mode, Some(Mode::Home | Mode::Land));
@@ -93,7 +94,7 @@ fn missing(b: &Board, u: &UnitView) -> Vec<Item> {
 }
 
 /// What there is to do in the air. Holds only advice without orders while the right thing is under way.
-fn errand(b: &Board, u: &UnitView, skip: Skip, mute: &[Mute]) -> Option<Advice> {
+fn errand(b: &Board, u: &UnitView, skip: Skip, mute: &BTreeMap<usize, Mute>) -> Option<Advice> {
     let id = &u.id;
     let here = u.at.truncate();
     let flier = |m| matches!(m, Model::Hexa | Model::Quad);
@@ -218,20 +219,20 @@ fn errand(b: &Board, u: &UnitView, skip: Skip, mute: &[Mute]) -> Option<Advice> 
     Some(Advice { place, at, ..Advice::new(Step::Gap, scan(u, tour(u, open.gaps.clone()))) })
 }
 
-/// Above the nearest vehicle that falls silent where it has to go, unless another aircraft is there.
-fn relay(b: &Board, u: &UnitView, skip: Skip, mute: &[Mute]) -> Option<Advice> {
+/// Above the nearest vehicle that has fallen silent where it has something to do, unless another aircraft is there.
+fn relay(b: &Board, u: &UnitView, skip: Skip, mute: &BTreeMap<usize, Mute>) -> Option<Advice> {
     let far = |m: &Mute| (m.at - u.at).truncate().length();
     let above = |o: &UnitView, m: &Mute| o.flying && o.harm.is_none() && ((o.at - m.at).truncate().length() < 2.0 * PERCH[0] || bound_for(o, m.at.truncate(), 2.0 * PERCH[0]));
     let taken = |m: &Mute| b.units.iter().any(|o| o.id != u.id && above(o, m));
-    let m = mute.iter().filter(|m| !skip(&m.unit.id) && !taken(m)).min_by(|a, c| far(a).total_cmp(&far(c)))?;
-    let spot = m.at.truncate() + beside(away(u, m.at), m.hidden) * PERCH[0];
+    let m = mute.values().filter(|m| !skip(&m.unit) && !taken(m)).min_by(|a, c| far(a).total_cmp(&far(c)))?;
+    let spot = m.at.truncate() + beside(away(u, m.at), &m.hidden) * PERCH[0];
     let there = u.route.is_empty() && (u.at.truncate() - spot).length() < 5.0 && (u.at.z - m.at.z - TALK).abs() < 4.0;
     let mut orders: Vec<Order> = (!u.relay).then(|| Order::Relay { unit: u.id.clone(), on: true }).into_iter().collect();
     if !there && !bound_for(u, spot, 5.0) {
         orders.extend(watch(u, m.at, WIDE));
         orders.push(Order::Go { unit: u.id.clone(), route: vec![stop(u, spot, m.at.z + TALK, 11.0)], over: true });
     }
-    Some(Advice { place: Some(m.unit.id.clone()), ..Advice::new(Step::Relay, orders).at(m.at) })
+    Some(Advice { place: Some(m.unit.clone()), ..Advice::new(Step::Relay, orders).at(m.at) })
 }
 
 /// A building on fire is looked at from all sides before anything else; then its heat shows from above where it burns.
