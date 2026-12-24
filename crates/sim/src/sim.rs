@@ -67,7 +67,7 @@ const WINCH: [f64; 4] = [0.38, 0.50, 0.60, 0.73];
 /// How high it stays, m.
 const HOVER: f64 = 28.0;
 /// Coming to rest against something is no blow, m/s.
-const BLOW: f64 = 0.5;
+pub(crate) const BLOW: f64 = 0.5;
 
 impl Visitor {
     pub fn at(&self, time: f64) -> Option<Vec3> {
@@ -456,7 +456,7 @@ impl Sim {
                 u.endure(world, &scene);
             }
         }
-        self.blows.extend(self.world.touches().filter(|t| t.approach > BLOW));
+        self.blows.extend(self.world.touches().filter(|t| t.approach > BLOW || t.surface == Surface::Skin as u8));
         if let Some(w) = &mut self.water {
             w.advance(DT);
         }

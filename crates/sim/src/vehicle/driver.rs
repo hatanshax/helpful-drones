@@ -1,10 +1,10 @@
 //! The robot's judgement of the ground: which line it takes past what is too high for it, how it holds its flippers for the
 //! rest, and how it works itself free where it hangs.
 
-use super::crawler::{Crawler, FLIPPER, FLIPPER_TIP, STEP, TRACK_RADIUS};
+use super::crawler::{Crawler, FLIPPER, FLIPPER_TIP, STEP, TRACK_RADIUS, WHEELBASE};
 use super::pilot::Nav;
-use crate::layer::SOLID;
-use hd_physics::{BodyId, Pose, Vec2, Vec3, World, wrap};
+use crate::layer::{PERSON, SOLID};
+use hd_physics::{Aabb, BodyId, Fixed, Pose, Vec2, Vec3, World, wrap};
 
 /// Height over its middle from which on something is a wall to it and not a step, m.
 const WALL: f64 = STEP - TRACK_RADIUS + 0.03;
@@ -20,6 +20,9 @@ const BERTH: f64 = 0.10;
 const SNAGS: usize = 4;
 /// Nearer to its middle than this, a wall behind it leaves it no room to back off, m.
 const CLEARANCE: f64 = 0.9;
+/// Room it leaves people, m, and how far ahead it looks whether it will, s.
+const RESPECT: f64 = 0.14;
+const FORESIGHT: f64 = 0.5;
 /// Seconds on its back before it begins to right itself, and for which it tries that before it lets itself down again.
 const WAIT: f64 = 1.5;
 const HEAVE: f64 = 6.0;
@@ -126,8 +129,9 @@ pub struct Driver {
     jam: Jam,
     /// It is letting itself down from where it stood on end.
     steep: bool,
-    /// Seconds it has been lying on its back or side.
+    /// Seconds it has been lying on its back or side, and for which somebody has kept it from going on.
     over: f64,
+    kept: f64,
 }
 
 impl Driver {
@@ -142,9 +146,16 @@ impl Driver {
         self.jam.count > 2 || self.jam.vain >= WAYS.len() || self.jam.idle > Jam::CIRCLING
     }
 
-    /// Something has kept it where it is for a moment.
-    pub fn held(&self) -> bool {
-        self.jam.since > 1.0
+    /// How near it has to come to be there, m. Close by with something in the way is there as well, and so is in front of
+    /// somebody who lies there.
+    pub fn leeway(&self) -> f64 {
+        if self.kept > 0.6 {
+            1.5
+        } else if self.jam.since > 1.0 {
+            0.45
+        } else {
+            0.15
+        }
     }
 
     /// Drives at `x`, m/s, and turns at `r`, rad/s, as far as the ground allows. `left` is the rest of the way, m, if it drives by
@@ -176,8 +187,33 @@ impl Driver {
                 x = -0.35 * nose.signum();
             }
         }
+        if left.is_some() {
+            let may = Self::spare(c, world, &real, [x, r]);
+            self.kept = if x != 0.0 && may[0] == 0.0 { self.kept + dt } else { 0.0 };
+            [x, r] = may;
+        }
         (c.drive, c.turn) = (x, r);
         self.righting(c, world, nav, flips, dt);
+    }
+
+    /// What it may do of what it is about to, a speed in m/s and a turn in rad/s, without coming too close to anybody: all of
+    /// it, less of it, only the turn, only the way, or nothing. Away from them it may always go.
+    pub fn spare(c: &Crawler, world: &World, real: &Pose, [x, r]: [f64; 2]) -> [f64; 2] {
+        let about = Aabb { min: real.p - Vec3::new(1.6, 1.6, 0.3), max: real.p + Vec3::new(1.6, 1.6, 0.5) };
+        let people: Vec<&Fixed> = world.fixed_near(&about).into_iter().map(|i| &world.fixed()[i]).filter(|f| f.layer == PERSON).collect();
+        if people.is_empty() {
+            return [x, r];
+        }
+        let ends = c.lift.map(|a| WHEELBASE * 0.5 + (FLIPPER * a.cos() + FLIPPER_TIP).max(TRACK_RADIUS));
+        let yaw = (real.q * Vec3::X).truncate().to_angle();
+        let room = |[x, r]: [f64; 2]| {
+            let (half, at) = (0.5 * r * FORESIGHT, real.p.truncate());
+            let then = at + Vec2::from_angle(yaw + half) * x * FORESIGHT;
+            people.iter().map(|f| gap(then, Vec2::from_angle(yaw + 2.0 * half), ends, f)).fold(f64::INFINITY, f64::min)
+        };
+        let least = room([0.0; 2]).min(RESPECT) - 0.005;
+        let less = [[1.0, 1.0], [0.4, 1.0], [0.0, 1.0], [1.0, 0.0], [0.4, 0.0]].map(|[go, swing]| [x * go, r * swing]);
+        less.into_iter().find(|way| room(*way) > least).unwrap_or_default()
     }
 
     /// Remembers where it hangs, and looks for the way out.
@@ -220,9 +256,10 @@ impl Driver {
             let flat = ahead.extend(0.0);
             let way = (flat - up * flat.dot(up)).normalize_or(flat);
             let wall = |s: f64| {
-                let from = real.p + up.cross(way) * s;
-                let stands = super::range(world, body, from + up * WALL, way, reach).filter(|h| h.normal.z < RAMP);
-                stands.into_iter().chain(super::lying(world, body, from, way, reach)).map(|h| h.distance).fold(reach, f64::min)
+                let from = |s: f64| real.p + up.cross(way) * s;
+                let stands = super::range(world, body, from(s) + up * WALL, way, reach).filter(|h| h.normal.z < RAMP);
+                // People want more room than walls do.
+                stands.into_iter().chain(super::lying(world, body, from(1.4 * s), way, reach)).map(|h| h.distance).fold(reach, f64::min)
             };
             // Where it has hung before it does not go again.
             let snag = |s: f64| {
@@ -300,6 +337,19 @@ impl Driver {
             }
         }
     }
+}
+
+/// Room between somebody and the robot's outline, seen from above, m: at `at`, facing `along`, and reaching as far to its front
+/// and to its rear as `ends` tells. Below zero it is upon them.
+fn gap(at: Vec2, along: Vec2, ends: [f64; 2], somebody: &Fixed) -> f64 {
+    let Fixed { hull, pose, .. } = somebody;
+    let lies = (pose.q * Vec3::X).truncate().normalize_or(Vec2::X);
+    let between = |n: Vec2| {
+        let own = (n.dot(along) * ends[0]).max(-n.dot(along) * ends[1]) + n.dot(along.perp()).abs() * Crawler::WIDTH * 0.5;
+        let theirs = (pose.q * hull.support(pose.q.inverse() * -n.extend(0.0))).truncate().dot(n);
+        (pose.p.truncate() - at).dot(n) + theirs - own
+    };
+    [along, along.perp(), lies, lies.perp()].into_iter().flat_map(|n| [between(n), between(-n)]).fold(f64::NEG_INFINITY, f64::max)
 }
 
 /// Whether what stands right before it goes on upwards: a wall and not a step or stairs.

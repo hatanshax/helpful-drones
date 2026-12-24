@@ -4,7 +4,7 @@ use crate::layer;
 use crate::log::Fact;
 use crate::people::{Person, Stage, Work};
 use crate::scenario::Posture;
-use crate::sim::Sim;
+use crate::sim::{BLOW, Sim};
 use crate::surface::Surface;
 use crate::unit::{Craft, Item};
 use hd_physics::{Vec2, Vec3};
@@ -352,7 +352,8 @@ pub fn harm(s: &mut Sim) {
         }
     }
     for t in s.blows.iter().filter(|t| t.surface == Surface::Skin as u8 && t.other.is_none()) {
-        if let Some(k) = s.units.iter().position(|u| u.owns(t.body))
+        // Tracks hurt however slowly they come, while a boat has to come alongside.
+        if let Some(k) = s.units.iter().position(|u| u.owns(t.body) && (t.approach > BLOW || matches!(u.craft, Craft::Ground(_))))
             && let Some(i) = (0..s.people.len()).min_by(|a, b| (s.people[*a].at - t.point).length().total_cmp(&(s.people[*b].at - t.point).length()))
         {
             found.push(("bump", k, i));

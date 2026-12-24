@@ -257,9 +257,11 @@ impl Helm {
         let (mut x, mut r, mut left) = (0.0, 0.0, None);
         match self.course {
             Course::Manual => (x, r) = (self.x * CRAWL.speed, -self.r * CRAWL.turn),
-            Course::Hold => r = self.face.map_or(0.0, |yaw| (wrap(yaw - nav.yaw()) * 1.8).clamp(-0.9, 0.9)),
-            // Close by, with something in the way, is there as well.
-            Course::Route | Course::Retrace => match self.next(at, 0.45, if self.driver.held() { 0.45 } else { 0.15 }) {
+            Course::Hold => {
+                let swing = self.face.map_or(0.0, |yaw| (wrap(yaw - nav.yaw()) * 1.8).clamp(-0.9, 0.9));
+                [x, r] = Driver::spare(c, world, &real, [0.0, swing]);
+            }
+            Course::Route | Course::Retrace => match self.next(at, 0.45, self.driver.leeway()) {
                 Some(goal) => {
                     let to = goal - at;
                     let ahead = self.driver.around(world, c.body, &real, to.to_angle(), to.length(), dt);

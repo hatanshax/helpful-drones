@@ -284,6 +284,36 @@ fn drives_round_somebody_who_lies_in_the_way() {
     }
 }
 
+/// Where somebody lies is only known to within a metre or two, so its goal may be right beside or even under them. It stops
+/// before them, wherever it comes from, and gets away again without a scratch.
+#[test]
+fn stops_before_somebody_who_lies_at_its_goal() {
+    use std::f64::consts::{FRAC_PI_4, PI, TAU};
+    let mut far = 0.0_f64;
+    for k in 0..48 {
+        let (turn, side) = (k as f64 * 0.41, Vec2::from_angle(k as f64 * FRAC_PI_4 * 1.13));
+        let goal = side * [0.0, 0.3, 0.6, 0.9, 1.2, 1.5][k % 6];
+        let mut w = ground(Surface::Asphalt, 0.0);
+        put(&mut w, Hull::cuboid(Vec3::new(0.82, 0.22, 0.13)), Pose::new(Vec3::Z * 0.15, Quat::from_rotation_z(turn)), Surface::Skin, layer::PERSON);
+        let mut c = robot(&mut w, Vec2::new(-4.0, 0.0));
+        let mut helm = Helm::default();
+        let mut touched = false;
+        let mut go = |to: Vec2, seconds: f64| {
+            helm.follow(vec![to], 1.0);
+            steer(&mut w, &mut c, &mut helm, Vec3::ZERO, seconds, |w, _, h| {
+                touched |= w.touches().any(|t| t.surface == Surface::Skin as u8);
+                h.course == Course::Hold
+            })
+        };
+        let came = go(goal, 30.0);
+        let on = go(Vec2::from_angle(k as f64 * TAU / 7.0 + PI) * 4.0, 40.0);
+        far = far.max(came.unwrap_or(f64::INFINITY));
+        println!("somebody at {turn:.1} rad, goal {goal:.1}: there after {came:.1?} s, away after {on:.1?} s, touched {touched}");
+        assert!(came.is_some() && on.is_some() && !touched);
+    }
+    assert!(far < 20.0);
+}
+
 /// Something too narrow to miss: a road cone, a post, whichever part of the robot it stands in front of.
 #[test]
 fn passes_a_post_wherever_it_stands_in_the_way() {
