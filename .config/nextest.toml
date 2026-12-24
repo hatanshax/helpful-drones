@@ -1,0 +1,11 @@
+# How `cargo nextest run` goes about the tests: all of them share the processor, on one thread each.
+[profile.default]
+fail-fast = false
+status-level = "fail"
+final-status-level = "slow"
+slow-timeout = "3m"
+
+# Whole missions take longest and go first.
+[[profile.default.overrides]]
+filter = "binary_id(hd-coach::missions)"
+priority = 50

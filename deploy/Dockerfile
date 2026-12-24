@@ -4,7 +4,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target \
-    cargo build --release --locked -p hd-cli && cp target/release/drones /drones
+    cargo build --profile dist --locked -p hd-cli && cp target/dist/drones /drones
 
 FROM debian:bookworm-slim
 COPY --from=build /drones /usr/local/bin/drones

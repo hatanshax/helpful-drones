@@ -7,10 +7,10 @@ use hd_sim::people::Stage;
 use hd_sim::physics::Vec3;
 use hd_sim::site::Fault;
 use hd_sim::{Scenario, Sim};
-use rayon::prelude::*;
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 struct Run {
     seed: u64,
@@ -33,7 +33,7 @@ pub fn sweep(sites: &Path, names: &[String], seeds: Range<u64>, who: Option<Play
     for name in names {
         let scenario = Scenario::read(sites, name)?;
         for player in Player::of(&scenario).iter().copied().filter(|p| who.is_none_or(|w| w == *p)) {
-            let runs = seeds.clone().into_par_iter().map(|i| play(sites, &scenario, i, player)).collect::<Result<Vec<_>, String>>()?;
+            let runs = abreast(seeds.clone(), |i| play(sites, &scenario, i, player))?;
             for r in runs.iter().filter(|r| !r.held || !r.marred.is_empty()) {
                 println!("{r}");
             }
@@ -52,6 +52,23 @@ pub fn sweep(sites: &Path, names: &[String], seeds: Range<u64>, who: Option<Play
         }
     }
     if failed > 0 { Err(format!("{failed} of {played} runs failed").into()) } else { Ok(()) }
+}
+
+/// Many runs at a time, each on one thread alone: to share out the work within a run as well would cost more than it brings.
+fn abreast<T: Send>(seeds: Range<u64>, run: impl Fn(u64) -> Result<T, String> + Sync) -> Result<Vec<T>, String> {
+    let next = AtomicU64::new(seeds.start);
+    let work = || {
+        let alone = rayon::ThreadPoolBuilder::new().num_threads(1).use_current_thread().build().map_err(|e| e.to_string())?;
+        let mine = std::iter::from_fn(|| Some(next.fetch_add(1, Ordering::Relaxed)).filter(|i| *i < seeds.end));
+        mine.map(|i| Ok((i, alone.install(|| run(i))?))).collect::<Result<Vec<_>, String>>()
+    };
+    let parts = std::thread::scope(|s| {
+        let all: Vec<_> = (0..rayon::current_num_threads()).map(|_| s.spawn(work)).collect();
+        all.into_iter().map(|part| part.join().expect("a run ends")).collect::<Result<Vec<_>, _>>()
+    })?;
+    let mut all: Vec<(u64, T)> = parts.into_iter().flatten().collect();
+    all.sort_by_key(|(i, _)| *i);
+    Ok(all.into_iter().map(|(_, run)| run).collect())
 }
 
 fn play(sites: &Path, scenario: &Scenario, i: u64, who: Player) -> Result<Run, String> {

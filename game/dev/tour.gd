@@ -2,7 +2,7 @@ class_name Tour extends Node
 ## Goes through the whole game with nobody looking: `godot --headless --path game -- --tour`. Every page in both languages, then
 ## every mission for its first minutes, played with no more than the keys for the next step and the next vehicle; tests are
 ## demonstrated. Any error on the way, and anything that does not come up, ends it with exit code 1.
-## `-- --tour minase/quake` goes through that one alone.
+## `-- --tour minase/quake` goes through that one alone, `-- --tour pages` through the pages; `tools/tour.sh` does all of it side by side.
 
 ## Seconds of each mission, and how fast they pass.
 const SPAN := 90.0
@@ -53,7 +53,7 @@ func _ready() -> void:
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var only := args[args.find("--tour") + 1] if args.find("--tour") + 1 < args.size() else ""
-	if not only:
+	if only in ["", "pages"]:
 		for language: String in ["ja", "en"]:
 			await _leaf(language)
 	_desk.settings.lend({ language = "en", graphics = "low", fullscreen = false })

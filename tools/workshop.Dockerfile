@@ -6,6 +6,9 @@ ARG RELEASE=https://github.com/godotengine/godot/releases/download/4.8-stable
 FROM rust:1.97.1-bookworm AS check
 RUN apt-get update && apt-get install --yes --no-install-recommends fontconfig python3 unzip && rm -rf /var/lib/apt/lists/* \
     && rustup component add clippy rustfmt
+# The tests of all programs side by side, instead of one program after the other.
+RUN curl -fsSLo /tmp/nextest https://get.nexte.st/0.9.154/linux && echo 4168dffaa1d41dd9490c7027e4f59fe654d0a139cebcc96bf418d42c7c4b0e31 /tmp/nextest \
+    | sha256sum --check && tar -xzf /tmp/nextest -C /usr/local/bin && rm /tmp/nextest
 # Whoever runs it, Godot keeps its things here.
 ENV HOME=/tmp XDG_DATA_HOME=/opt/data
 RUN mkdir -p -m 777 $XDG_DATA_HOME/godot

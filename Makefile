@@ -15,7 +15,7 @@ IMPORTED := game/.godot/imported.stamp
 
 RUNS ?= 48
 
-.PHONY: help play serve build import check rust python missions sweep dist
+.PHONY: help play serve build import check lint tests python missions sweep dist
 
 help:
 	@sed -n 's/^\([a-z]*\):.*## \(.*\)/  make \1\t\2/p' $(MAKEFILE_LIST) | expand -t 18
@@ -27,8 +27,8 @@ serve: ## the simulation for programs, without a display
 	cargo run --release --locked -p hd-cli -- serve
 
 ifdef ON
-build check rust python missions dist:
-	tools/away.sh $(ON) $@
+build check lint tests python missions dist:
+	tools/away.sh $(ON) $@ $(if $(AGAIN),AGAIN=1)
 sweep:
 	tools/away.sh $(ON) $@ MISSION=$(MISSION) RUNS=$(RUNS)
 else
@@ -44,20 +44,23 @@ import:
 		touch $(IMPORTED); \
 	fi
 
-check: rust python missions ## all that has to hold before anything is merged
+# The next three leave out what has passed already with exactly the same files (tools/passed.py); AGAIN=1 repeats it all the same.
+check: lint tests python missions ## all that has to hold before anything is merged
 
-rust: ## format, lints, licences, words, and the engine against theory and published figures
+lint: ## format, lints, licences and words
 	cargo fmt --all --check
 	cargo clippy --workspace --all-targets --locked -- -D warnings
-	cargo test --release --workspace --locked
 	python3 tools/licences.py --check
 	python3 tools/words.py
 
+tests: ## the engine against theory and published figures, and the missions played by the coach and by novices
+	python3 tools/tests.py
+
 python: build ## the package for programs; with ARDUPILOT=FOLDER also against ArduPilot's firmware
-	HD_PROGRAM=$(BUILT)/drones HD_SITES=$(CURDIR)/sites python3 -m unittest discover -s python/tests
+	HD_PROGRAM=$(BUILT)/drones HD_SITES=$(CURDIR)/sites tools/passed.py python $(BUILT)/drones python sites $(ARDUPILOT) -- python3 -m unittest discover -s python/tests
 
 missions: build ## the game itself: every mission and every page, without a display
-	$(GODOT) --headless --path game -- --tour
+	tools/passed.py missions "$$($(GODOT) --version)" $(BUILT)/$(LIBRARY) game sites tools/tour.sh -- tools/tour.sh $(GODOT) --path game
 
 sweep: ## MISSION=minase/flood, or each of them, played RUNS=48 times by the coach, a novice and a novice alone: is everybody safe?
 	cargo build --release --locked -p hd-cli

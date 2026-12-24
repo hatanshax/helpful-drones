@@ -15,15 +15,15 @@ how far to trust it is in [docs](docs): [programs](docs/programs.md), [sites](do
 | `crates/godot` | geometry, poses and boards out, orders in | decisions |
 | `game` | display, controls, sound; `main.gd` is its composition root, `ui` draws what `session` prepares | rules of the mission |
 | `python` | the same door for programs | everything but the protocol |
-| `tools` | scripts that made `game/assets` and `sites` | |
+| `tools` | scripts that made `game/assets` and `sites`, checks, and work on other computers | |
 
 Dependencies run one way: physics, sim, coach, link, then cli and godot.
 
 ## What keeps it working
 
 - **The simulation decides.** Whether somebody is found, a road is passable or an order is refused is worked out in `crates/sim`, never in GDScript.
-- **The same mission, seed and orders give the same result.** No clock, no global random numbers, no order that depends on a hash map or on which
-  thread is first.
+- **The same mission, seed and orders give the same result**, to the last digit and in every build. No clock, no global random numbers, no order
+  that depends on a hash map or on which thread is first, no `powi` (`clippy.toml` knows why).
 - **What is known is not what is true.** `Board` holds what a command post could know; coach, screens and programs see nothing else. Orders and
   maps use the measured `nav.pos`, sensors and examiners the true `frame()`.
 - **Facts are data, words are the game's.** A new `Fact`, `Refusal`, `Step` or reason for lost points needs its line in `game/ui/style/words.gd`, in
@@ -37,7 +37,7 @@ Dependencies run one way: physics, sim, coach, link, then cli and godot.
 
 | To | Run |
 |---|---|
-| the engine | `make rust`, then `make sweep` |
+| the engine | `make lint tests`, then `make sweep` |
 | a place or a mission | `drones prepare`, `demo`, then `make sweep MISSION=…` |
 | the game | `make missions`, and look at a picture |
 | the protocol or the package | `make python` |
@@ -45,6 +45,10 @@ Dependencies run one way: physics, sim, coach, link, then cli and godot.
 
 In a sweep, the coach, a novice and a novice alone play each mission many times over, and every run has to end with everybody safe. One failed run in
 a hundred is a fault: `drones demo SITE/SCENARIO SEED --alone` replays it exactly, `trace` follows one vehicle through it.
+
+`make check` leaves out what has passed before with exactly the same files, `AGAIN=1` repeats it. With
+[cargo-nextest](https://nexte.st) at hand all tests share the processor. After an edit a `release` build takes seconds; `dist` runs a tenth
+faster and is for what is handed out.
 
 There is no other CI. All of this is too much for a laptop with other things to do: with `ON=HOST`, a computer that has Docker does it instead, and
 what has been built comes back (`tools/away.sh`). A line `ON = HOST` in `local.mk` makes that the rule.
