@@ -120,17 +120,17 @@ pub fn talk(s: &mut Sim, dt: f64) {
 
 /// Parcels that landed within reach.
 pub fn supply(s: &mut Sim) {
-    let mut struck = Vec::new();
     for t in s.world.touches() {
-        if let Some(k) = s.drops.iter().position(|d| d.body == t.body) {
-            struck.push((k, t.approach));
+        if let Some(d) = s.drops.iter_mut().find(|d| d.body == t.body) {
+            d.landed = true;
         }
     }
-    for (k, speed) in struck {
-        let d = &mut s.drops[k];
-        d.landed = true;
-        // Bottles burst when dropped from more than a storey.
-        d.broken |= speed > 8.0 && d.item != Item::LifeBuoy;
+    // Bottles burst when dropped from more than a storey.
+    for t in s.blows.iter().filter(|t| t.approach > 8.0) {
+        if let Some(d) = s.drops.iter_mut().find(|d| d.body == t.body && !d.broken && d.item != Item::LifeBuoy) {
+            d.broken = true;
+            s.log.add(s.time, Some(t.point.truncate()), Fact::Burst { item: d.item });
+        }
     }
     for k in 0..s.drops.len() {
         let d = &s.drops[k];
@@ -246,7 +246,7 @@ pub fn board(s: &mut Sim, dt: f64) {
             }
             continue;
         }
-        if full || s.units[k].harm.is_some() {
+        if full || (frame.q * Vec3::Z).z < 0.7 || s.units[k].harm.is_some() {
             continue;
         }
         let mut boarded = false;
@@ -348,9 +348,8 @@ pub fn harm(s: &mut Sim) {
             }
         }
     }
-    // Coming to rest against somebody is no blow.
-    for t in s.world.touches().filter(|t| t.surface == Surface::Skin as u8 && t.other.is_none() && t.approach > 0.5) {
-        if let Some(k) = s.units.iter().position(|u| u.body() == t.body)
+    for t in s.blows.iter().filter(|t| t.surface == Surface::Skin as u8 && t.other.is_none()) {
+        if let Some(k) = s.units.iter().position(|u| u.owns(t.body))
             && let Some(i) = (0..s.people.len()).min_by(|a, b| (s.people[*a].at - t.point).length().total_cmp(&(s.people[*b].at - t.point).length()))
         {
             found.push(("bump", k, i));

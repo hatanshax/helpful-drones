@@ -5,7 +5,7 @@
 
 use crate::post;
 use hd_sim::Refusal;
-use hd_sim::log::Mark;
+use hd_sim::log::{EMPTY, Mark};
 use hd_sim::order::{Order, Stop};
 use hd_sim::people::Stage;
 use hd_sim::physics::{Vec2, Vec3};
@@ -107,6 +107,8 @@ impl Advice {
     }
 }
 
+/// Seconds before a crewed helicopter arrives by which every aircraft has to be down.
+const DOWN: f64 = 30.0;
 /// Heights above people in metres: to talk from, to throw a buoy from, to lower a parcel from. All well clear of the downwash.
 const TALK: f64 = PERCH[1];
 const THROW: f64 = 11.0;
@@ -442,7 +444,7 @@ fn scan(u: &UnitView, route: Vec<Stop>) -> Vec<Order> {
 
 fn air(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
     let id = &u.id;
-    let closing = b.airspace_closed || b.helicopter.is_some_and(|t| t < 50.0);
+    let closing = b.airspace_closed || b.helicopter.is_some_and(|t| t < u.back + DOWN);
     let homing = matches!(u.mode, Some(Mode::Home | Mode::Land));
     let go_home = |step| Some(Advice::new(step, vec![Order::Mode { unit: id.clone(), mode: Mode::Home }]));
     let task = errand(b, u, skip);
@@ -475,7 +477,7 @@ fn air(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
     if closing {
         return go_home(Step::ClearAir);
     }
-    if u.left < u.back * 1.3 + 60.0 {
+    if u.charge < u.bingo + EMPTY {
         return go_home(Step::GoHome);
     }
     report(b, u).or(task).or_else(|| if u.route.is_empty() { go_home(Step::GoHome) } else { None })

@@ -65,15 +65,26 @@ func _ready() -> void:
 		_stop()
 		_turn_to(controls, null))
 	_desk.session.opened.connect(_opened, CONNECT_DEFERRED)
-	_desk.session.failed.connect(func(_why: String) -> void: title())
+	_desk.session.failed.connect(_failed)
 
 
 func title() -> void:
 	_leave()
+	menu.fault = ""
 	_director.active = true
 	menu.open()
 	turned.emit("title")
 	_preview()
+
+
+## Back to the title, which tells why, with nothing behind it.
+func _failed(why: String) -> void:
+	_leave()
+	_director.active = true
+	veil.rest()
+	menu.fault = why
+	menu.open()
+	turned.emit("title")
 
 
 func _preview() -> void:

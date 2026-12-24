@@ -317,6 +317,8 @@ pub struct Scene<'a> {
 pub const LOOKOUT: f64 = 0.35;
 /// How much warmer than the air around it a machine gets in radiant heat, K per kW/m2.
 const GLARE: f64 = 25.0;
+/// Voltage collapses near empty: aircraft come down while there is still thrust to land with, wherever they are.
+const RESERVE: f64 = 0.045;
 
 impl Unit {
     pub fn new(world: &mut World, id: &str, name: Text, model: Model, at: Vec3, yaw: f64, corrected: bool, seed: u64) -> Self {
@@ -391,6 +393,13 @@ impl Unit {
             Craft::Sea(c) => c.body,
         }
     }
+    /// Whether a body is the vehicle or one of its flippers.
+    pub fn owns(&self, body: BodyId) -> bool {
+        match &self.craft {
+            Craft::Ground(c) => c.ids().contains(&body),
+            _ => self.body() == body,
+        }
+    }
     pub fn battery(&self) -> &Battery {
         match &self.craft {
             Craft::Air(c) => &c.battery,
@@ -444,10 +453,19 @@ impl Unit {
         }
     }
 
+    /// Charge an aircraft has to be down with.
+    fn reserve(&self) -> f64 {
+        if matches!(self.craft, Craft::Air(_)) { RESERVE } else { 0.0 }
+    }
+
+    /// Share of the battery that a second of the present work takes.
+    fn drain(&self) -> f64 {
+        self.watts().max(30.0) / (self.battery().energy() * 3600.0)
+    }
+
     /// Seconds of work left at the present draw, and seconds needed to get home.
     pub fn endurance(&self) -> (f64, f64) {
-        let b = self.battery();
-        let left = b.energy() * b.charge * 3600.0 / self.watts().max(30.0);
+        let left = (self.battery().charge - self.reserve()).max(0.0) / self.drain();
         let way = (self.home - self.nav.pos).truncate().length();
         let back = match &self.craft {
             Craft::Air(c) if c.flying() => way / (c.frame.speed * 0.6) + self.nav.height / 1.5 + (c.pilot.transit - (self.nav.pos.z - self.home.z)).max(0.0) / 3.0 + 15.0,
@@ -456,6 +474,11 @@ impl Unit {
             Craft::Sea(_) => way / 2.0,
         };
         (left, back)
+    }
+
+    /// Charge at which it has to set out for home to arrive with its reserve.
+    pub fn bingo(&self) -> f64 {
+        self.reserve() + self.endurance().1 * 1.08 * self.drain()
     }
 
     /// What sticks pushed all the way ask for.
@@ -709,7 +732,7 @@ impl Unit {
             return;
         }
         let lost = self.link.silent > 3.0;
-        let (left, back) = self.endurance();
+        let bingo = self.bingo();
         match &mut self.craft {
             Craft::Air(c) => {
                 let p = &mut c.pilot;
@@ -718,11 +741,10 @@ impl Unit {
                     p.set_mode(Mode::Home, &self.nav);
                     self.duty = Some(Why::LinkLost);
                 }
-                // Voltage collapses near empty: come down while there is still thrust to land with.
-                if c.battery.charge < 0.045 && p.live() && p.mode != Mode::Land {
+                if c.battery.charge < RESERVE && p.live() && p.mode != Mode::Land {
                     p.set_mode(Mode::Land, &self.nav);
                     self.duty = Some(Why::LowBattery);
-                } else if busy && left < back * 1.08 && self.nav.height > 1.0 && !self.overruled {
+                } else if busy && c.battery.charge < bingo && self.nav.height > 1.0 && !self.overruled {
                     p.set_mode(Mode::Home, &self.nav);
                     self.duty = Some(Why::LowBattery);
                 }
@@ -775,22 +797,18 @@ impl Unit {
     /// Consequences of the step just taken: knocks, broken propellers, water, heat.
     pub fn endure(&mut self, world: &mut World, scene: &Scene) {
         let me = self.body();
-        (self.knock, self.bump) = (0.0, 0.0);
-        let mut struck = Vec::new();
-        for t in world.touches().filter(|t| t.body == me) {
-            self.knock = self.knock.max(t.approach);
-            self.bump = self.bump.max(t.approach * t.normal.truncate().length());
-            struck.push((t.collider, t.approach, t.force));
-        }
+        let struck: Vec<_> = world.touches().filter(|t| self.owns(t.body) && !t.other.is_some_and(|o| self.owns(o))).collect();
+        self.knock = struck.iter().map(|t| t.approach).fold(0.0, f64::max);
+        self.bump = struck.iter().map(|t| t.approach * t.normal.truncate().length()).fold(0.0, f64::max);
         let Pose { p: at, q } = world.body(me).frame();
         if let Craft::Air(c) = &mut self.craft {
             let n = c.failed.len();
-            for (collider, speed, force) in struck {
+            for t in struck {
                 // Colliders 1..=n are the propeller discs: a turning blade that touches anything breaks.
-                if (1..=n).contains(&collider) && force > 2.0 && c.spins[collider - 1].speed > 60.0 {
-                    c.failed[collider - 1] = true;
+                if (1..=n).contains(&t.collider) && t.force > 2.0 && c.spins[t.collider - 1].speed > 60.0 {
+                    c.failed[t.collider - 1] = true;
                 }
-                if speed > 4.0 {
+                if t.approach > 4.0 {
                     self.harm.get_or_insert(Harm::Crashed);
                 }
             }

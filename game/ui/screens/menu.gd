@@ -10,6 +10,9 @@ signal asked_credits
 
 const WIDE := 620.0
 
+## Why the chosen mission could not be opened.
+var fault := ""
+
 var _missions: Array
 var _settings: Settings
 var _chosen := 0
@@ -76,6 +79,7 @@ func _choose(i: int) -> void:
 		return
 	_chosen = i
 	_part = 0
+	fault = ""
 	_unfold(i)
 	looked_at.emit(chosen())
 
@@ -108,6 +112,8 @@ func _unfold(i: int) -> void:
 	var brief := Look.label("\n".join(Ui.wrap(text, 18, WIDE - 64)), 18, Color(Ui.TEXT, 0.88))
 	brief.add_theme_constant_override("line_spacing", 7)
 	inner.add_child(brief)
+	if fault:
+		inner.add_child(Look.label("\n".join(Ui.wrap(Words.say("broke", { why = fault }), 18, WIDE - 64)), 18, Ui.DANGER))
 	inner.add_child(Conditions.new(m))
 	var row := Look.row(10)
 	var start := Look.button(Words.say("start" if m.exam == null else "begin"), "play", true)

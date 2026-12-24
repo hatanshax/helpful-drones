@@ -27,6 +27,7 @@ fn passes(name: &str) {
                 let t = sim.trial.as_ref().expect("a test");
                 println!("{name} with seed {seed}: {:?}, {} marks, {:?} after {:.0} s", t.verdict, t.marks, t.faults, sim.time);
                 assert!(t.verdict == Some(Verdict::Passed) && t.marks >= 95.0);
+                assert!(sim.score().losses.is_empty(), "a demonstration that leaves something out: {:?}", sim.score().losses);
             });
         }
     });

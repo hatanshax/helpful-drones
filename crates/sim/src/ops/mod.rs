@@ -67,12 +67,11 @@ impl State {
         }
     }
 
-    /// True once per `gap` seconds for the same matter.
+    /// True once per `gap` seconds for the same matter; with an infinite one, only once.
     fn fresh(&mut self, what: &'static str, a: usize, b: usize, time: f64, gap: f64) -> bool {
-        let last = self.told.entry((what, a, b)).or_insert(f64::NEG_INFINITY);
-        let due = time - *last > gap;
+        let due = self.told.get(&(what, a, b)).is_none_or(|last| time - last > gap);
         if due {
-            *last = time;
+            self.told.insert((what, a, b), time);
         }
         due
     }
@@ -112,6 +111,7 @@ pub fn tick(s: &mut Sim, dt: f64) {
         blaze::attack(s, dt * 10.0);
     }
     finish(s);
+    s.blows.clear();
 }
 
 /// Clues that lead to people whose place is known by now are done with.
@@ -211,5 +211,18 @@ pub fn examine(s: &mut Sim, trial: &mut Trial) {
     if let Some(verdict) = trial.verdict {
         s.note(Some(k), Fact::Judged { verdict, marks: trial.marks });
         s.close(verdict == Verdict::Passed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn news_comes_once_or_once_in_a_while() {
+        let mut ops = State::new(0, 0, Vec::new(), None);
+        assert_eq!([0.0, 5.0, 50.0].map(|t| ops.fresh("searched", 0, 0, t, f64::INFINITY)), [true, false, false]);
+        assert_eq!([0.0, 5.0, 50.0].map(|t| ops.fresh("gas", 0, 0, t, 20.0)), [true, false, true]);
+        assert!(ops.fresh("searched", 1, 0, 50.0, f64::INFINITY), "news of another place");
     }
 }

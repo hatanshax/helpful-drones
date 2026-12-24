@@ -5,14 +5,14 @@ const KEEP := 13.0
 const LINES := 6
 const STEP := 30.0
 ## Facts by weight; the rest is plain.
-const BAD := ["harmed", "propeller_lost", "crew_hurt", "conflict", "gas_ignored", "faded", "overboard", "bumped", "jet_near", "downwash", "shake_warning"]
+const BAD := ["harmed", "propeller_lost", "crew_hurt", "conflict", "gas_ignored", "faded", "overboard", "bumped", "jet_near", "downwash", "burst", "shake_warning"]
 const CARE := ["gas", "gas_met", "link_lost", "returning", "helicopter_due", "nothing_there", "search_again", "docked"]
 const GOOD := ["freed", "handed_over", "searched", "sized_up", "fire_found", "fire_out", "valve_shut", "part_done"]
 const ICONS := {
 	checked = "check", took_off = "height", landed = "check", harmed = "wrench", propeller_lost = "wrench", link_lost = "link", link_back = "link", returning = "back",
-	contacted = "talk", supported = "relief", extracting = "crew", safe = "check", heard = "ear", triaged = "person", sent = "crew", nothing_there = "crew", freed = "crew",
+	contacted = "talk", supplied = "relief", extracting = "crew", safe = "check", heard = "ear", triaged = "person", sent = "crew", nothing_there = "crew", freed = "crew",
 	handed_over = "check", faded = "weak", shake_warning = "shake", shaken = "shake", crew_hurt = "crew", helicopter_due = "helicopter", helicopter_gone = "helicopter",
-	conflict = "helicopter", downwash = "downwash", jet_near = "hazard", bumped = "hazard", overboard = "life_buoy", gas = "gas", gas_ignored = "gas", gas_met = "gas", valve_shut = "gas", searched = "search", search_again = "search",
+	conflict = "helicopter", downwash = "downwash", jet_near = "hazard", bumped = "hazard", burst = "relief", overboard = "life_buoy", gas = "gas", gas_ignored = "gas", gas_met = "gas", valve_shut = "gas", searched = "search", search_again = "search",
 	quiet = "quiet", sized_up = "eye", fire_found = "fire", fire_out = "fire", person = "person", hazard = "hazard", blocked = "blocked", clear = "check", docked = "hazard", judged = "cap", part_done = "check",
 }
 
@@ -35,8 +35,8 @@ func _init(desk_: Desk) -> void:
 
 
 func _hear(fact: Dictionary) -> void:
-	# Safe comes together with who handed them over; speech is in the subtitles.
-	if fact.what in ["started", "over", "note", "spoke"] or (fact.what == "progress" and fact.stage in ["safe", "located", "suspected"]):
+	# Safe comes together with who handed them over, supported with what arrived; speech is in the subtitles.
+	if fact.what in ["started", "over", "note", "spoke"] or (fact.what == "progress" and fact.stage in ["safe", "supported", "located", "suspected"]):
 		return
 	var text := desk.roster.tell(fact)
 	if text.is_empty():

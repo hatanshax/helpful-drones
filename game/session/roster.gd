@@ -67,7 +67,8 @@ func tell(fact: Dictionary) -> String:
 		return ""
 	return Words.say(key, {
 		unit = Words.pick(unit(fact.get("unit")).get("name", "")), crew = Words.pick(crew(fact.get("crew")).get("name", "")),
-		who = Words.who(person(fact.get("person"))), place = sector(int(fact.get("sector", 0))) })
+		who = Words.who(person(fact.get("person"))), place = sector(int(fact.get("sector", 0))),
+		item = Words.say("item_" + fact.item) if fact.get("item") else "" })
 
 
 ## Whether this is the news that somebody was reached who does not answer.

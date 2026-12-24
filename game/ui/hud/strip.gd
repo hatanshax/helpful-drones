@@ -132,14 +132,14 @@ func _link(at: Vector2, u: Dictionary) -> void:
 		draw_rect(Rect2(at + Vector2(i * 8.0, -h), Vector2(5, h)), colour if i < bars else Color(1, 1, 1, 0.18))
 
 
-## How full, how much of it the way home takes, and for how long.
+## How full, at what mark it has to set out for home, and for how long it lasts.
 func _draw_power(rect: Rect2, u: Dictionary) -> void:
 	var colour := _power(u)
 	Ui.write(self, rect.position + Vector2(-12, 10), "%d%%" % roundi(u.charge * 100.0), 17, colour, 1.0, Ui.bold)
 	Ui.bar(self, rect, u.charge, colour)
 	if u.left < 5400.0:
 		if u.back > 1.0:
-			var tick := rect.position.x + rect.size.x * clampf(u.charge * u.back / maxf(u.left, 1.0), 0.0, 1.0)
+			var tick := rect.position.x + rect.size.x * clampf(u.bingo, 0.0, 1.0)
 			draw_rect(Rect2(tick - 1.5, rect.position.y - 5, 3, rect.size.y + 10), Ui.TEXT)
 		Ui.write(self, rect.position + Vector2(rect.size.x + 12, 10), Words.say("minutes", { n = floori(u.left / 60.0) }), 16, Ui.TEXT)
 

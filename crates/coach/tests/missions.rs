@@ -26,13 +26,13 @@ fn play(mut who: impl Operator, name: &str, seed: Option<u64>, seconds: f64) -> 
     sim
 }
 
-/// Everyone comes home, and well.
+/// Everyone comes home, and well, and nothing in the book has been left out.
 fn succeeds(who: impl Operator, name: &str, seed: Option<u64>, least: f64) {
     let sim = play(who, name, seed, sim_limit(name));
     let score = sim.score();
     println!("{score:?} after {:.0} s", sim.time);
     assert!(sim.people.iter().all(|p| p.stage == Stage::Safe), "{name} with seed {seed:?}");
-    assert!(score.total > least, "{name} with seed {seed:?}: {score:?}");
+    assert!(score.total > least && score.procedure > 14.9, "{name} with seed {seed:?}: {score:?}");
 }
 
 fn sim_limit(name: &str) -> f64 {
@@ -96,7 +96,11 @@ fn fire() {
     let score = sim.score();
     println!("{score:?} after {:.0} s", sim.time);
     assert!(sim.people.iter().all(|p| p.stage == Stage::Safe) && sim.units.iter().all(|u| u.harm.is_none()));
-    assert!(score.total > 90.0, "{score:?}");
+    assert!(score.total > 95.0 && score.procedure > 14.9, "{score:?}");
+    let once = |pick: fn(&Fact) -> bool| assert_eq!(sim.log.count(pick), 1);
+    once(|f| matches!(f, Fact::SizedUp { .. }));
+    once(|f| matches!(f, Fact::FireFound { .. }));
+    once(|f| matches!(f, Fact::FireOut));
 }
 
 /// `drones sweep` tries many more.
@@ -252,4 +256,24 @@ fn a_blocked_way_does_not_hide_anybody() {
     (board.units[k].checked, board.units[k].at) = (true, who + Vec3::new(4.9, -0.6, 0.0));
     board.units[k].sightings = vec![Sighting { person: None, at: who, frame: [-0.4, -0.1, 0.4, 0.1], confidence: 0.9, known: false }];
     assert_eq!(Guide::default().next(&board, k, true).expect("something to do").step, Step::Report);
+}
+
+/// Called home while there is still enough in it to land with some to spare, it gets a fresh battery and goes on.
+#[test]
+fn an_aircraft_is_called_home_in_time() {
+    let mut sim = Sim::open(&sites(), "minase/quake").expect("scenario loads");
+    let mut coach = Coach::default();
+    coach.play(&mut sim, 60.0);
+    sim.units[0].battery_mut().charge = 0.22;
+    let left = |s: &Sim| s.log.entries.iter().find_map(|e| if let Fact::Landed { charge, .. } = &e.fact { Some(*charge) } else { None });
+    while left(&sim).is_none() && sim.time < 400.0 {
+        let until = sim.time + 1.0;
+        coach.play(&mut sim, until);
+    }
+    let landed = left(&sim).expect("home");
+    println!("landed after {:.0} s with {landed:.3}", sim.time);
+    assert!((hd_sim::log::EMPTY..0.2).contains(&landed));
+    let until = sim.time + 200.0;
+    coach.play(&mut sim, until);
+    assert!(sim.units[0].battery().charge > 0.8 && sim.units[0].airborne());
 }

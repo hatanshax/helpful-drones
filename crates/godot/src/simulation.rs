@@ -68,7 +68,7 @@ impl Simulation {
             .unwrap_or_default()
             .iter()
             .filter_map(|n| {
-                let s = Scenario::read(&sites, n).ok()?;
+                let s = Scenario::read(&sites, n).inspect_err(|e| godot_warn!("{n}: {e}")).ok()?;
                 let mut v = serde_json::to_value(&s).ok()?;
                 let o = v.as_object_mut()?;
                 // The menu needs no answers to the mission.

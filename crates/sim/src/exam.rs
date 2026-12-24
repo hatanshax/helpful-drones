@@ -204,8 +204,8 @@ struct Seen {
     out: f64,
     outs: u32,
     marked: bool,
-    /// Seconds at a wrong height, and with the nose askew, the progress at which that began, and whether it went on for
-    /// too long.
+    /// Seconds at a wrong height, and with the nose askew, the progress at which that began, and whether it was charged as
+    /// going the wrong way.
     high: f64,
     askew: f64,
     since: Option<f64>,
@@ -416,9 +416,13 @@ impl Trial {
                 let whole = TAU * turns.abs();
                 self.progress = (seen.swept / whole).clamp(0.0, 1.0);
                 out.done = seen.swept > whole - 0.08;
-                let (took, asked, wrong) = (seen.waited, seconds * turns.abs(), seen.swept < -0.6);
+                let (took, asked, wrong) = (seen.waited, seconds * turns.abs(), !seen.astray && seen.swept < -0.6);
+                seen.astray |= wrong;
+                if seen.astray {
+                    // Told that once, one turns the other way from wherever that is.
+                    seen.swept = seen.swept.max(0.0);
+                }
                 if wrong {
-                    seen.swept = 0.0;
                     self.charge(Fault::Astray);
                 } else if out.done && took < asked * TURN[0] {
                     self.charge(Fault::TooFast);

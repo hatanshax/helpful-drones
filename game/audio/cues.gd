@@ -7,7 +7,8 @@ const CUES := {
 	"progress:contacted": "stage_up", "progress:supported": "stage_up", "progress:extracting": "stage_up", "progress:safe": "person_safe",
 	"link_lost": "alarm_link", "link_back": "link_back", "helicopter_due": "helicopter_notice", "helicopter_gone": "confirm", "quiet": "quiet_begin",
 	"harmed": "warn", "propeller_lost": "warn", "gas": "warn", "gas_met": "warn", "gas_ignored": "warn", "crew_hurt": "warn", "conflict": "warn", "faded": "warn",
-	"overboard": "warn", "bumped": "warn", "valve_shut": "confirm", "fire_out": "confirm", "heard": "mark_hazard",
+	"overboard": "warn", "bumped": "warn", "jet_near": "warn", "downwash": "warn", "burst": "warn", "valve_shut": "confirm", "fire_out": "confirm", "searched": "confirm", "sized_up": "confirm", "fire_found": "confirm",
+	"heard": "mark_hazard",
 }
 ## The most important ones cut off the rest.
 const MANY := 4

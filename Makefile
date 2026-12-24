@@ -32,11 +32,12 @@ build: ## whatever has changed: the engine, and the assets as Godot wants them
 
 check: rust python missions ## all that has to hold before anything is merged
 
-rust: ## format, lints, licences, and the engine against theory and published figures
+rust: ## format, lints, licences, words, and the engine against theory and published figures
 	cargo fmt --all --check
 	cargo clippy --workspace --all-targets --locked -- -D warnings
 	cargo test --release --workspace --locked
 	python3 tools/licences.py --check
+	python3 tools/words.py
 
 python: build ## the package for programs; with ARDUPILOT=FOLDER also against ArduPilot's firmware
 	HD_PROGRAM=$(BUILT)/drones HD_SITES=$(CURDIR)/sites python3 -m unittest discover -s python/tests

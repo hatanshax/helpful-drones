@@ -1,11 +1,11 @@
 //! What the control station keeps for an operator who has only two eyes and two hands.
 
 use hd_sim::Sim;
-use hd_sim::log::Mark;
+use hd_sim::log::{Fact, Mark};
 use hd_sim::order::{Order, Stop};
 use hd_sim::people::Stage;
 use hd_sim::physics::{Vec2, Vec3};
-use hd_sim::scenario::Scenario;
+use hd_sim::scenario::{Event, Scenario};
 use hd_sim::twin::{PERCH, beside};
 use hd_sim::view::Board;
 use std::path::{Path, PathBuf};
@@ -154,10 +154,34 @@ fn a_helicopter_fetches_whoever_is_too_weak_for_the_boat() {
         s.run(due + 100.0);
         println!("planned {planned}: due in {due:.0} s, {:?} at {:.0} s", s.people[ryo].stage, s.time);
         assert_eq!(s.people[ryo].stage, Stage::Safe);
+        assert_eq!(s.log.count(|f| matches!(f, Fact::Faded { person } if person == "ryo")), 1);
         // The scenario's own helicopter still comes for whom it was meant.
         s.run(600.0);
         assert_eq!(s.people[sayuri].stage == Stage::Safe, planned);
     }
+}
+
+/// A crewed helicopter has the air to itself. Whoever stays up beside it hears about it once, and pays for it.
+#[test]
+fn nobody_flies_beside_a_helicopter() {
+    let sites = sites();
+    let mut scenario = Scenario::read(&sites, "minase/flood").expect("a scenario");
+    for e in &mut scenario.events {
+        if let Event::Helicopter { at, warning, .. } = e {
+            (*at, *warning) = (30.0, 20.0);
+        }
+    }
+    let mut s = Sim::build(&sites, scenario).expect("a site");
+    let conflicts = |s: &Sim| s.log.count(|f| matches!(f, Fact::Conflict { .. }));
+    s.order(Order::Pin { mark: Mark::Person, at: s.people[who(&s, "sayuri")].at }).expect("a place");
+    s.order(Order::Check { unit: "tobi".into() }).expect("ready");
+    s.order(Order::TakeOff { unit: "tobi".into(), height: 20.0 }).expect("cleared");
+    s.run(25.0);
+    assert!(Board::of(&s).helicopter.is_some_and(|t| t > 0.0) && conflicts(&s) == 0, "announced, not here yet");
+    s.run(80.0);
+    assert_eq!(conflicts(&s), 1);
+    let losses = s.score().losses;
+    assert!(losses.iter().any(|l| (l.what, l.count, l.points) == ("conflict", 1, 7.0)), "{losses:?}");
 }
 
 /// Two spots in one quarter of the town, the smaller one easily forgotten: both are named.

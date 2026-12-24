@@ -53,6 +53,7 @@ func back() -> void:
 ## The total, its four parts, and what was lost.
 class Marks extends Control:
 	const WIDE := 460.0
+	const REASONS := 7
 	var _review: Review
 
 	func _init(review_: Review) -> void:
@@ -77,7 +78,7 @@ class Marks extends Control:
 			Ui.write(self, Vector2(WIDE, y + 7), str(part[2]), 14, Ui.FAINT, 1.0)
 			y += 40.0
 		y += 22.0
-		for l: Dictionary in _review.score.losses:
+		for l: Dictionary in _review.reasons().slice(0, REASONS):
 			Ui.write(self, Vector2(34, y), "−%d" % roundi(l.points), 20, Ui.DANGER, 1.0, Ui.bold)
 			Ui.write(self, Vector2(48, y), Words.say("loss_" + l.what) + (" ×%d" % l.count if l.count > 1 else ""), 19)
 			y += 34.0

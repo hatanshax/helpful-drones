@@ -12,13 +12,13 @@ use crate::log::{Fact, Log, Mark};
 use crate::ops;
 use crate::people::{Crew, Person, Staff};
 use crate::scenario::{Blaze, Flood, Leak, PersonSpec, Posture, Scenario, Spot};
-use crate::site::spec::Prop;
+use crate::site::spec::{Grid, Prop};
 use crate::site::{Fault, Site, Skin, Standing, collapse, props};
 use crate::surface::Surface;
 use crate::twin::{Hall, Twin, inside};
 use crate::unit::{Craft, Item, Nozzle, Scene, Unit, Winch};
 use crate::{DT, SUBSTEPS, layer};
-use hd_physics::{BodyDef, BodyId, Fixed, Hull, Link, Pose, Quat, Vec2, Vec3, World};
+use hd_physics::{BodyDef, BodyId, Fixed, Hull, Link, Pose, Quat, Touch, Vec2, Vec3, World};
 use rayon::prelude::*;
 use std::path::Path;
 use std::sync::Arc;
@@ -66,6 +66,8 @@ const HOIST: [f64; 2] = [0.35, 0.75];
 const WINCH: [f64; 4] = [0.38, 0.50, 0.60, 0.73];
 /// How high it stays, m.
 const HOVER: f64 = 28.0;
+/// Coming to rest against something is no blow, m/s.
+const BLOW: f64 = 0.5;
 
 impl Visitor {
     pub fn at(&self, time: f64) -> Option<Vec3> {
@@ -139,6 +141,8 @@ pub struct Sim {
     pub over: bool,
     /// Counts changes to terrain or fixed scenery.
     pub scenery: u64,
+    /// Contacts that began with a blow since operations last looked: one lasts a single step.
+    pub(crate) blows: Vec<Touch>,
     pub(crate) events: Vec<(f64, crate::scenario::Event)>,
     pub(crate) ops: ops::State,
     tick: u64,
@@ -211,6 +215,26 @@ impl Scenario {
         }
         Ok(s)
     }
+
+    /// Refuses what nobody could play: no vehicle, a name used twice, something where the place does not reach.
+    fn check(&self, grid: &Grid) -> Result<(), Fault> {
+        if self.units.is_empty() {
+            return Err("no vehicles".into());
+        }
+        let people = self.people.iter().map(|p| (p.id.as_str(), p.at, p.building.is_none()));
+        let named: Vec<_> = self.units.iter().map(|u| (u.id.as_str(), u.at, true)).chain(self.crews.iter().map(|c| (c.id.as_str(), c.at, true))).chain(people).collect();
+        let far = grid.origin + Vec2::new((grid.nx - 1) as f64, (grid.ny - 1) as f64) * grid.cell;
+        let places = named.iter().filter(|n| n.2).map(|n| (n.0, n.1)).chain([("base", self.base)]).chain(self.landings.iter().map(|l| ("landings", *l)));
+        for (who, at) in places {
+            if at.cmplt(grid.origin).any() || at.cmpgt(far).any() {
+                return Err(format!("{who}: {at} is outside the place, which reaches from {} to {far}", grid.origin).into());
+            }
+        }
+        match named.iter().enumerate().find(|(i, n)| named[..*i].iter().any(|o| o.0 == n.0)) {
+            Some((_, n)) => Err(format!("{}: this name is used twice", n.0).into()),
+            None => Ok(()),
+        }
+    }
 }
 
 impl Sim {
@@ -249,6 +273,7 @@ impl Sim {
     pub fn build(sites: &Path, scenario: Scenario) -> Result<Self, Fault> {
         let root = sites.join(&scenario.site);
         let mut site = Site::load(&root, scenario.ground.as_deref(), &scenario.falls, Some(&Prepared::ruins(&root, &scenario.id)))?;
+        scenario.check(&site.spec.grid)?;
         site.sea += scenario.flood.as_ref().map_or(0.0, |f| f.tide);
         let mut world = World::new();
         site.install(&mut world, scenario.weather.rain > 0.5);
@@ -341,6 +366,7 @@ impl Sim {
             twin,
             reports: Vec::new(),
             drops: Vec::new(),
+            blows: Vec::new(),
             log,
             quake: None,
             visitor: None,
@@ -420,6 +446,7 @@ impl Sim {
                 u.endure(world, &scene);
             }
         }
+        self.blows.extend(self.world.touches().filter(|t| t.approach > BLOW));
         if let Some(w) = &mut self.water {
             w.advance(DT);
         }

@@ -66,11 +66,17 @@ fn main() -> Result<(), Fault> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words[..] {
         ["list"] => {
+            let mut broken = 0;
             for name in Scenario::all(&sites)? {
-                let s = Scenario::read(&sites, &name)?;
-                println!("{name:28} {} / {}", s.title.ja, s.title.en);
+                match Scenario::read(&sites, &name) {
+                    Ok(s) => println!("{name:28} {} / {}", s.title.ja, s.title.en),
+                    Err(e) => {
+                        broken += 1;
+                        eprintln!("{name:28} {e}");
+                    }
+                }
             }
-            Ok(())
+            if broken > 0 { Err(format!("{broken} cannot be read").into()) } else { Ok(()) }
         }
         ["prepare"] => Scenario::all(&sites)?.iter().try_for_each(|n| prepare::prepare(&sites, n)),
         ["prepare", name] => prepare::prepare(&sites, name),

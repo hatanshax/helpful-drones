@@ -46,11 +46,11 @@ func _ready() -> void:
 	_camera.far = 4000.0
 	add_child(_camera)
 	add_child(_hands)
-	_desk.session.failed.connect(func(_why: String) -> void: get_tree().quit(1))
 	if _plan.shots[0].get("page", "") == "title":
 		_stage.title()
 		_run.call_deferred()
 	else:
+		_desk.session.failed.connect(func(_why: String) -> void: get_tree().quit(1))
 		_desk.session.opened.connect(func(_s: Dictionary) -> void: _run.call_deferred(), CONNECT_ONE_SHOT)
 		_stage.play(_plan.scenario, _plan.get("coach", false))
 

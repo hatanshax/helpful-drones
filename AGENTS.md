@@ -26,7 +26,8 @@ Dependencies run one way: physics, sim, coach, link, then cli and godot.
   thread is first.
 - **What is known is not what is true.** `Board` holds what a command post could know; coach, screens and programs see nothing else. Orders and
   maps use the measured `nav.pos`, sensors and examiners the true `frame()`.
-- **Facts are data, words are the game's.** A new `Fact`, `Refusal` or `Step` needs its line in `game/ui/style/words.gd`, in Japanese and English.
+- **Facts are data, words are the game's.** A new `Fact`, `Refusal`, `Step` or reason for lost points needs its line in `game/ui/style/words.gd`, in
+  Japanese and English; `tools/words.py` tells which are missing.
 - **Axes:** x east, y north, z up; bodies x forward, y left, z up; radians in code, degrees in files. Godot gets (x, z, −y), through `axes.rs` and `Enu` only.
 - **Numbers from the real world** have a source or a test. What is checked is listed in `docs/realism.md`; keep it in step.
 - **Assets and sites are built, not edited.** Change the script and run it again. Missions (`sites/*/*.json` but `site.json`) are written by hand, apart from `rtf`.

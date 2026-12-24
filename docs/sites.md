@@ -74,6 +74,7 @@ found by the simulation, so people and vehicles are placed by x and y alone.
 
 ## Trying it out
 
+    drones list                             # every mission, or what is wrong with its file
     drones prepare takayama/search          # collapses, floods and smoke; again after every change to them
     drones near takayama/search 12 70       # what stands there, and how deep the water is
     drones truth takayama/search            # where everybody ended up

@@ -82,6 +82,8 @@ pub struct UnitView {
     pub remote: bool,
     /// 0 to 1.
     pub charge: f64,
+    /// Charge at which it has to set out for home.
+    pub bingo: f64,
     pub volts: f64,
     pub watts: f64,
     /// Seconds of work left, and seconds to get home.
@@ -458,6 +460,7 @@ fn unit(s: &Sim, k: usize) -> UnitView {
         duty: u.duty,
         remote: u.remote,
         charge: u.battery().charge,
+        bingo: u.bingo(),
         volts: u.battery().volts,
         watts: u.watts(),
         left,

@@ -37,6 +37,9 @@ impl Drill {
     pub fn orders(&mut self, board: &Board) -> Vec<Order> {
         let Some(t) = board.trial.as_ref().filter(|t| t.verdict.is_none()) else { return Vec::new() };
         let Some(u) = board.units.iter().find(|u| u.id == t.unit) else { return Vec::new() };
+        if !u.checked {
+            return vec![Order::Check { unit: u.id.clone() }];
+        }
         let mut out = Vec::new();
         let mut hands = match u.model {
             Model::Hexa | Model::Quad => fly(u, t),

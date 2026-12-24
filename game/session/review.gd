@@ -48,5 +48,17 @@ func result() -> float:
 	return score.total
 
 
+## What cost whole points, each reason once however many parts of the score it touches, dearest first.
+func reasons() -> Array[Dictionary]:
+	var sums := {}
+	for l: Dictionary in score.get("losses", []):
+		var r: Dictionary = sums.get_or_add(l.what, { what = l.what, count = l.count, points = 0.0 })
+		r.points += l.points
+	var out: Array[Dictionary] = []
+	out.assign(sums.values().filter(func(r: Dictionary) -> bool: return r.points >= 0.5))
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.points > b.points)
+	return out
+
+
 func rescued() -> int:
 	return people.filter(func(p: Dictionary) -> bool: return p.steps and p.steps[-1][1] == "safe").size()
