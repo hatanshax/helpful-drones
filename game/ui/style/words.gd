@@ -27,6 +27,7 @@ const TABLE := {
 	step_shut_gas = ["隊を送り、ガスの元栓を閉める", "Send a crew to shut the gas valve"],
 	step_send = ["{who}へ救助隊を送る", "Send a crew to {who}"],
 	step_survey = ["救助隊が通る道を確かめる", "Check the ground crews will walk on"],
+	step_relay = ["{place}の上空で、電波を中継する", "Hover above {place} and relay its link"],
 	step_search = ["{place}を捜索する", "Search {place}"],
 	step_gap = ["{place}の見落としを確かめる", "Check what was missed in {place}"],
 	step_blocked = ["通れない所を地図に記して、別の道へ", "Mark what is in the way and go round it"],

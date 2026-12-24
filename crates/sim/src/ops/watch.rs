@@ -39,7 +39,7 @@ pub fn radio(s: &mut Sim, dt: f64) {
 pub fn sight(s: &mut Sim, dt: f64) {
     let targets: Vec<Option<Target>> = s.people.iter().map(|p| (p.stage < Stage::Safe && p.aboard.is_none() && p.crew.is_none()).then(|| p.target())).collect();
     let far = s.scenario.weather.visibility;
-    let Sim { units, people, world, twin, smoke, time, ops, .. } = s;
+    let Sim { units, people, reports, world, twin, smoke, time, ops, .. } = s;
     let smoke = smoke.as_ref();
     for (k, u) in units.iter_mut().enumerate() {
         let thermal = u.eye.thermal;
@@ -54,6 +54,10 @@ pub fn sight(s: &mut Sim, dt: f64) {
             v.known = known;
             if let Some(i) = v.person.filter(|_| v.confidence > 0.5) {
                 people[i].sighted = true;
+                // Marked by hand, they are now put where they really are.
+                if people[i].stage == Stage::Located {
+                    reports.iter_mut().filter(|r| r.person == Some(i) && !r.sure).for_each(|r| (r.at, r.sure) = (v.at + error, true));
+                }
             }
         }
         let least = |at: Vec3, barred: u32| match u.craft {

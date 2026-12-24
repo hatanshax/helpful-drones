@@ -96,6 +96,30 @@ fn a_sighting_is_as_far_off_as_the_vehicle() {
     assert!(off.length() > 0.01 && (shown - who - off).length() < 0.1);
 }
 
+/// A mark made by hand is moved to where a camera shows somebody for certain, once: two vehicles do not agree to the last
+/// metre, and the mark does not go back and forth between them.
+#[test]
+fn a_camera_corrects_a_mark_made_by_hand() {
+    let mut s = open("field/start", |_| {});
+    let who = s.people[0].at;
+    let ground = s.footing(who.truncate() - Vec2::X * 6.0);
+    place(&mut s, 1, (who.truncate() - Vec2::X * 6.0).extend(ground + 0.12), Quat::IDENTITY);
+    let mark = who + Vec3::new(1.5, 2.0, 0.0);
+    s.order(Order::Pin { mark: Mark::Person, at: mark }).expect("a place");
+    let placed = |s: &Sim| Board::of(s).people[0].at;
+    assert_eq!(placed(&s), mark);
+    s.order(Order::Check { unit: "mogura".into() }).expect("ready");
+    s.run(8.0);
+    s.order(Order::Track { unit: "mogura".into(), at: Some(mark) }).expect("a camera");
+    s.run(4.0);
+    let (at, off) = (placed(&s), s.units[1].nav.pos - s.units[1].frame(&s.world).p);
+    println!("{:.2} m off, the vehicle {:.2} m", (at - who).length(), off.length());
+    assert!((at - who).length() < 2.0 && s.reports.len() == 1);
+    s.units[1].gnss.error += Vec3::X * 3.0;
+    s.run(0.4);
+    assert_eq!(placed(&s), at);
+}
+
 /// Struck off by mistake, somebody in the stream is put back where the map had them, and they are nobody else although they have
 /// drifted on.
 #[test]

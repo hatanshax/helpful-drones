@@ -598,12 +598,12 @@ impl Sim {
         if let Some(r) = self.reports.iter_mut().find(|r| !r.gone && r.mark == mark && r.person == person && (person.is_some() || (r.at - at).length() < SAME)) {
             // Somebody pinned again beside where they are on the map has not moved.
             if seen || person.is_none() || (r.at - at).length() > FOUND[0] {
-                r.at = at;
+                (r.at, r.sure) = (at, seen);
             }
             return r.id;
         }
         let id = self.reports.len();
-        self.reports.push(Report { id, mark, at, time: self.time, person, gas: false, gone: false });
+        self.reports.push(Report { id, mark, at, time: self.time, person, sure: seen, gas: false, gone: false });
         let (hit, error) = match mark {
             Mark::Person => (person.is_some(), person.map(|i| (self.people[i].at - at).length())),
             Mark::Hazard => (self.leaks.iter().any(|l| (l.at - flat).length() < l.radius * 1.6) || self.twin.trouble(flat, self.water.as_ref()) || self.fires.flux(at) > 0.5, None),

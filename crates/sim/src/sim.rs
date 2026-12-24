@@ -32,6 +32,8 @@ pub struct Report {
     pub time: f64,
     /// Whom it turned out to be about.
     pub person: Option<usize>,
+    /// A camera has shown them there for certain.
+    pub sure: bool,
     /// A detector or a nose has found gas around it.
     pub gas: bool,
     pub gone: bool,

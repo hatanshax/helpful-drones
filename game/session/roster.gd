@@ -79,6 +79,8 @@ func unanswered(fact: Dictionary) -> bool:
 ## What advice asks for, in words.
 func advise(advice: Dictionary) -> String:
 	var place: String = advice.place if advice.get("place") is String else ""
+	if unit(place):
+		place = Words.pick(unit(place).name)
 	for s: Dictionary in _session.board.get("sectors", []):
 		if place in [s.name.ja, s.name.en]:
 			place = Words.pick(s.name)

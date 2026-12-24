@@ -212,6 +212,8 @@ fn a_robot_looks_at_whoever_does_not_answer() {
     sim.order(Order::Pin { mark: Mark::Person, at: who }).expect("marked");
     sim.run(0.5);
     let mut board = Board::of(&sim);
+    // Long after the fire.
+    board.blaze = None;
     let k = board.units.iter().position(|u| u.id == "mogura").expect("a robot");
     let u = &mut board.units[k];
     (u.checked, u.speaker, u.at) = (true, true, who + Vec3::new(4.9, -0.6, 0.0));
@@ -247,6 +249,72 @@ fn a_robot_searches_every_aisle() {
     println!("found after {:.0} s", sim.time);
     assert!(sim.people[0].stage >= Stage::Located);
     assert!(!sim.log.entries.iter().any(|e| matches!(e.fact, Fact::SearchAgain { .. })), "found only in a second round");
+}
+
+/// Marked by hand and never seen clearly by any detector, somebody is looked after like everybody else: from the air if there is
+/// an aircraft, by the boat alone if there is none, and under rubble by the robot, however far that is.
+#[test]
+fn somebody_marked_by_hand_is_fetched() {
+    for (name, who, vehicles) in [("rtf/joint", "daisuke", vec!["tobi", "kawauso"]), ("rtf/joint", "daisuke", vec!["kawauso"]), ("minase/quake", "haruko", vec!["tobi", "mogura"])]
+    {
+        let mut scenario = hd_sim::Scenario::read(&sites(), name).expect("scenario reads");
+        scenario.people.retain(|p| p.id == who);
+        (scenario.missing, scenario.sectors) = (Some(1), Vec::new());
+        scenario.units.retain(|u| vehicles.contains(&u.id.as_str()));
+        let limit = scenario.limit;
+        let mut sim = Sim::build(&sites(), scenario).expect("scenario loads");
+        let at = sim.people[0].at + Vec3::new(1.2, -0.8, 0.0);
+        sim.order(Order::Pin { mark: Mark::Person, at }).expect("a map");
+        assert!(Board::of(&sim).people[0].posture.is_none());
+        Coach::default().play(&mut sim, limit);
+        println!("{who} with {vehicles:?}: {:?} after {:.0} s", sim.people[0].stage, sim.time);
+        assert_eq!(sim.people[0].stage, Stage::Safe);
+    }
+}
+
+/// Behind the houses the boat falls silent, turns back, and would do so for ever: an aircraft above passes it on.
+#[test]
+fn an_aircraft_passes_on_a_boat_that_falls_silent() {
+    for relay in [false, true] {
+        let mut scenario = hd_sim::Scenario::read(&sites(), "rtf/joint").expect("scenario reads");
+        scenario.people.retain(|p| p.id == "daisuke");
+        (scenario.missing, scenario.sectors, scenario.antenna) = (Some(1), Vec::new(), Some(Vec3::new(274.0, -214.0, 3.0)));
+        scenario.units.retain(|u| ["tobi", "kawauso"].contains(&u.id.as_str()));
+        let mut sim = Sim::build(&sites(), scenario).expect("scenario loads");
+        let at = sim.people[0].at;
+        sim.order(Order::Pin { mark: Mark::Person, at }).expect("a map");
+        sim.order(Order::Relay { unit: "tobi".into(), on: relay }).expect("ready");
+        let mut coach = Coach::default();
+        let mut steps = BTreeSet::new();
+        while !sim.over && sim.time < 600.0 {
+            let until = sim.time + 0.2;
+            coach.play(&mut sim, until);
+            steps.extend(coach.advice(0).map(|a| format!("{:?}", a.step)));
+        }
+        let lost = sim.log.count(|f| matches!(f, Fact::LinkLost { unit } if unit == "kawauso"));
+        println!("relay {relay}: {:?} after {:.0} s, silent {lost} times, {steps:?}", sim.people[0].stage, sim.time);
+        assert!(lost > 0 && steps.contains("Relay") && (sim.people[0].stage == Stage::Safe) == relay);
+    }
+}
+
+/// Somebody deep inside a burning building is marked by hand, and in the wrong aisle: the fire comes first, and then they are found.
+#[test]
+fn a_robot_fights_its_way_in() {
+    let mut scenario = hd_sim::Scenario::read(&sites(), "minase/fire").expect("scenario reads");
+    scenario.people.retain(|p| p.id == "daiki");
+    scenario.missing = Some(1);
+    let limit = scenario.limit;
+    let mut sim = Sim::build(&sites(), scenario).expect("scenario loads");
+    let at = sim.people[0].at + Vec3::new(1.0, -2.6, 0.0);
+    sim.order(Order::Pin { mark: Mark::Person, at }).expect("a map");
+    let (mut coach, mut hottest) = (Coach::default(), 0_f64);
+    while !sim.over && sim.time < limit {
+        let until = sim.time + 1.0;
+        coach.play(&mut sim, until);
+        hottest = hottest.max(sim.units[1].warmth);
+    }
+    println!("{:?} after {:.0} s, robot at {hottest:.0} °C", sim.people[0].stage, sim.time);
+    assert!(sim.people[0].stage == Stage::Safe && sim.units[1].harm.is_none() && hottest < 75.0);
 }
 
 /// Side by side in one picture: whoever has been found accounts for one of them and not for both.
