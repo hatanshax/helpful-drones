@@ -35,7 +35,7 @@ mouse or gamepad, whenever you want to do better. The game speaks English and Ja
 | **Tobi**, six rotors | searches wide areas, carries 6 kg |
 | **Tsubame**, four rotors | small and quick, flies the tests |
 | **Mogura**, tracks and flippers | goes under collapsed roofs, listens, pulls a hose into the fire |
-| **Kawauso**, two water jets | takes three people off roofs and out of the current |
+| **Kawauso**, two water jets | takes four people off roofs and out of the current |
 
 ## Learn
 
