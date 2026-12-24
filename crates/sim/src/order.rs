@@ -45,9 +45,13 @@ pub enum Order {
         unit: String,
         mode: Mode,
     },
+    /// Along a route as it is given.
     Go {
         unit: String,
         route: Vec<Stop>,
+        /// An aircraft climbs over whatever is known to stand between two places.
+        #[serde(default)]
+        over: bool,
     },
     /// Finds its own way to a place on the shared map: round buildings and what is known to block it on the ground,
     /// between the walls and out of the strongest current on the water, over everything known to stand there in the air.
@@ -202,6 +206,8 @@ pub enum Refusal {
     /// Nobody has talked to or looked closely at this person yet.
     Unassessed,
     NothingInView,
+    /// Beyond the edge of the map.
+    Outside,
     /// A test is taken by hand, and with the help that belongs to it.
     ByHand,
     /// Somebody outside flies or drives this vehicle.

@@ -2,6 +2,7 @@
 //! several vehicles; what the recordings hold is not lost because nobody was watching just then.
 
 use crate::sense::camera::{LINES, notice};
+use crate::twin::{SIDES, toward};
 use crate::unit::{Hearing, Unit};
 use hd_physics::{Vec3, World};
 
@@ -20,6 +21,10 @@ pub struct Clue {
     /// Seconds for which a camera close on the spot has shown it, and since then for which none did.
     shown: f64,
     vain: f64,
+    /// Sides, a bit each, from which an aircraft found something in the way that is not on the map; and seconds it has looked
+    /// at that something.
+    pub barred: u32,
+    dim: f64,
     /// How many people had been found around there when it showed beside them.
     beside: usize,
 }
@@ -28,14 +33,18 @@ pub struct Clue {
 const SAME: [f64; 2] = [4.0, 8.0];
 /// How near a person who has been found accounts for it.
 pub const FOUND: [f64; 2] = [5.0, 9.0];
+/// Metres that full certainty of the detector makes up for when it is about which of several shapes somebody is.
+const PLAIN: f64 = 4.0;
 /// Seconds under a close look after which a shape that stays is somebody: laundry never passes for a person that long.
 const SURE: f64 = 6.5;
 /// Seconds of a close look that settle that there is nobody.
 const NOBODY: f64 = 2.5;
 /// What a second of looking counts for when something stands in the way that is not on the map, or smoke does; and how sure
 /// the detector must have been for that to count for nothing.
-const HIDDEN: f64 = 0.25;
+pub const HIDDEN: f64 = 0.25;
 const CERTAIN: f64 = 0.6;
+/// Seconds after which an aircraft with something in the way tries another side.
+const GLANCE: f64 = 1.5;
 /// Height of somebody sitting and of the middle of whoever is there, m, and how surely a look through clear air has to
 /// recognise them to count as a close one.
 const SITTING: f64 = 0.9;
@@ -61,12 +70,14 @@ impl Clues {
         &self.open
     }
 
-    /// Which of the shapes in one picture are people who have been found: everybody accounts for one, the nearest.
-    pub fn known(&self, shapes: &[Vec3]) -> Vec<bool> {
+    /// Which of the shapes in one picture, each with how sure the detector is, are people who have been found: everybody
+    /// accounts for one, the nearest, or one that is not much further and clearly more of a person.
+    pub fn known(&self, shapes: &[(Vec3, f64)]) -> Vec<bool> {
         let mut known = vec![false; shapes.len()];
         for p in &self.about {
-            let far = |i: &usize| (shapes[*i] - *p).length();
-            if let Some(i) = (0..shapes.len()).filter(|i| !known[*i] && far(i) < FOUND[0]).min_by(|a, b| far(a).total_cmp(&far(b))) {
+            let far = |i: usize| (shapes[i].0 - *p).length();
+            let unlike = |i: usize| far(i) - PLAIN * shapes[i].1;
+            if let Some(i) = (0..shapes.len()).filter(|i| !known[*i] && far(*i) < FOUND[0]).min_by(|a, b| unlike(*a).total_cmp(&unlike(*b))) {
                 known[i] = true;
             }
         }
@@ -88,17 +99,17 @@ impl Clues {
                 (c.unit, c.time, c.confidence, c.vain, c.beside) = (unit, time, c.confidence.max(confidence), 0.0, beside);
             }
             None => {
-                self.open.push(Clue { id: self.count, unit, time, at, heard, confidence, shown: 0.0, vain: 0.0, beside });
+                self.open.push(Clue { id: self.count, unit, time, at, heard, confidence, shown: 0.0, vain: 0.0, barred: 0, dim: 0.0, beside });
                 self.count += 1;
             }
         }
     }
 
     /// Goes through what the camera of vehicle `k` shows now, and through what it no longer does. `clear` tells how much
-    /// of the contrast between two points is left, `faces` whether the vehicle is on the right side of what is known to
-    /// stand around a place.
+    /// of the contrast between two points is left, `least` what a second of looking at a place counts for whatever stands in
+    /// the way, given the sides from which it has been tried.
     #[allow(clippy::too_many_arguments)]
-    pub fn look(&mut self, k: usize, u: &Unit, world: &World, time: f64, dt: f64, clear: impl Fn(Vec3, Vec3) -> f64, faces: impl Fn(Vec3) -> bool) {
+    pub fn look(&mut self, k: usize, u: &Unit, world: &World, time: f64, dt: f64, clear: impl Fn(Vec3, Vec3) -> f64, least: impl Fn(Vec3, u32) -> f64) {
         let mut shapes: Vec<(Vec3, f64)> = u.watch.sightings.iter().filter(|v| !v.known).map(|v| (v.at + u.gnss.error, v.confidence)).collect();
         // Of several close together the clearest says where it is.
         shapes.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -117,13 +128,21 @@ impl Clues {
             if notice(lines, u.eye.thermal, false) < CLOSE {
                 continue;
             }
+            let around = |spread: usize| (0..=2 * spread).fold(0, |bits, i| bits | 1 << ((toward((pose.p - at).truncate()) + SIDES + i - spread) % SIDES));
             // What another camera shows this one has to show as well before it counts here.
             if shapes.iter().any(|s| (s.0 - c.at).length() < SAME[0]) {
                 c.shown += dt;
+                c.barred &= !around(1);
             } else if time - c.time > 0.5 && u.eye.project(&pose, at).is_some_and(|p| p.x.abs() < 1.5 && p.y.abs() < 0.85) {
                 // Behind leaves or smoke it takes longer to be sure, and from the wrong side of a house or a rack for ever.
                 let open = if world.clear(pose.p, at, walls, Some(u.body())) { clear(pose.p, at) } else { 0.0 };
-                c.vain += dt * if c.confidence < CERTAIN && faces(at) { open.max(HIDDEN) } else { open };
+                if u.airborne() {
+                    c.dim = if open < HIDDEN { c.dim + dt } else { 0.0 };
+                    if c.dim > GLANCE {
+                        (c.barred, c.dim) = (c.barred | around(2), 0.0);
+                    }
+                }
+                c.vain += dt * if c.confidence < CERTAIN { open.max(least(at, c.barred)) } else { open };
                 c.shown = 0.0;
             }
             if c.shown > SURE {

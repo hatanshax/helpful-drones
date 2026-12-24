@@ -113,8 +113,6 @@ const DOWN: f64 = 30.0;
 const TALK: f64 = PERCH[1];
 const THROW: f64 = 11.0;
 const LOWER: f64 = 13.0;
-/// Height above everything that stands in a town of low houses.
-const CLEAR: f64 = 20.0;
 /// Height for searching and the distance between two lanes.
 const SEARCH: f64 = 38.0;
 const LANE: f64 = 34.0;
@@ -197,7 +195,7 @@ impl Guide {
             return Some(cool(b, u));
         }
         let skip = |what: &str| self.shelved.get(&(k, what.to_owned())).is_some_and(|(until, _)| *until > b.time);
-        let mut advice = match u.model {
+        let advice = match u.model {
             Model::Hexa | Model::Quad => air(b, u, &skip),
             Model::Crawler => ground(b, u, &skip).or_else(|| reopen(b, u).filter(|_| self.shelved.iter().any(|((i, _), (until, _))| *i == k && *until > b.time))),
             Model::Boat => sea(b, u, &skip),
@@ -205,9 +203,6 @@ impl Guide {
         if advice.step == Step::Reopen {
             // What was out of reach is worth another try at once.
             self.shelved.iter_mut().filter(|((i, _), _)| *i == k).for_each(|(_, (until, _))| *until = until.min(b.time + 2.0));
-        }
-        if u.flying {
-            advice.orders.iter_mut().for_each(|o| rise(u, o));
         }
         self.watch(b.time, k, u.model, &advice);
         Some(advice)
@@ -247,20 +242,11 @@ impl Guide {
 
     /// Learns that a vehicle's order was refused.
     pub fn refused(&mut self, b: &Board, order: &Order, why: &Refusal) {
-        if let (Order::Reach { unit, .. }, Refusal::NoRoute { .. }) = (order, why)
+        if let (Order::Reach { unit, .. } | Order::Go { unit, .. }, Refusal::NoRoute { .. } | Refusal::Outside) = (order, why)
             && let Some(k) = b.units.iter().position(|u| u.id == *unit)
         {
             self.shelve(b.time, k, b.units[k].model);
         }
-    }
-}
-
-/// Down among roofs and wires an aircraft climbs before it goes anywhere.
-fn rise(u: &UnitView, order: &mut Order) {
-    let Order::Go { route, .. } = order else { return };
-    let here = u.at.truncate();
-    if u.height < CLEAR && route.first().is_some_and(|p| (Vec2::new(p.x, p.y) - here).length() > 12.0) {
-        route.insert(0, stop(u, here, u.at.z - u.height + CLEAR, 4.0));
     }
 }
 
@@ -275,7 +261,7 @@ type Skip<'a> = &'a dyn Fn(&str) -> bool;
 /// What the command post would do.
 fn command(b: &Board) -> Option<Advice> {
     if b.shake.is_some_and(|t| t < post::ALARM) {
-        return b.crews.iter().any(|c| !c.free).then(|| Advice::new(Step::Withdraw, vec![Order::Withdraw { crew: None }]));
+        return b.crews.iter().any(|c| c.work.recallable()).then(|| Advice::new(Step::Withdraw, vec![Order::Withdraw { crew: None }]));
     }
     if let Some(c) = post::exposed(b).next() {
         return Some(Advice::new(Step::Withdraw, vec![Order::Withdraw { crew: Some(c.id.clone()) }]).at(c.at.extend(0.0)));
@@ -315,6 +301,10 @@ fn ready(u: &UnitView) -> Option<Advice> {
 fn report(b: &Board, u: &UnitView) -> Option<Advice> {
     if u.gas > 10.0 && !b.reports.iter().any(|r| r.mark == Mark::Hazard && (r.at - u.at).length() < 20.0) {
         return Some(Advice::new(Step::ReportGas, vec![Order::Pin { mark: Mark::Hazard, at: u.at }]).at(u.at));
+    }
+    // Struck off the map by mistake: no crew can be sent to them any more.
+    if let Some(p) = b.people.iter().find(|p| p.report.is_none() && p.crew.is_none() && p.stage < Stage::Extracting) {
+        return Some(Advice::new(Step::Report, vec![Order::Pin { mark: Mark::Person, at: p.at }]).about(p));
     }
     // Reported just as the valve was being shut: the detector on the spot says so.
     if u.model == Model::Crawler
@@ -377,7 +367,7 @@ fn recheck(b: &Board, u: &UnitView, skip: Skip, here: impl Fn(&ClueView) -> bool
         let side = beside(here, &c.hidden);
         if !bound_for(u, c.at.truncate(), 11.0) && !(u.route.is_empty() && far(c) < 13.0 && side == here) {
             orders.extend(thermal(u, false));
-            orders.push(Order::Go { unit: u.id.clone(), route: vec![stop(u, c.at.truncate() + side * PERCH[0], c.at.z + TALK, 9.0)] });
+            orders.push(Order::Go { unit: u.id.clone(), route: vec![stop(u, c.at.truncate() + side * PERCH[0], c.at.z + TALK, 9.0)], over: true });
         }
     }
     Some(Advice { place: Some(name(c)), ..Advice::new(Step::Inspect, orders).at(c.at) })
@@ -434,7 +424,7 @@ fn thermal(u: &UnitView, on: bool) -> Option<Order> {
 /// Looking steeply ahead, wide open, as for searching.
 fn scan(u: &UnitView, route: Vec<Stop>) -> Vec<Order> {
     let id = &u.id;
-    let mut out = vec![Order::Look { unit: id.clone(), yaw: 0.0, pitch: -1.15, fov: Some(WIDE), pan: 0.0 }, Order::Go { unit: id.clone(), route }];
+    let mut out = vec![Order::Look { unit: id.clone(), yaw: 0.0, pitch: -1.15, fov: Some(WIDE), pan: 0.0 }, Order::Go { unit: id.clone(), route, over: true }];
     out.extend(thermal(u, false));
     if u.speaker {
         out.push(Order::Speaker { unit: id.clone(), on: false });
@@ -535,7 +525,7 @@ fn errand(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
             route.push(stop(u, spot, (p.at.z + 26.0).max(u.at.z.min(p.at.z + SEARCH)), 11.0));
         }
         route.push(stop(u, spot, p.at.z + height, 3.0));
-        let orders = if under_way { Vec::new() } else { vec![Order::Track { unit: id.clone(), at: Some(p.at) }, Order::Go { unit: id.clone(), route }] };
+        let orders = if under_way { Vec::new() } else { vec![Order::Track { unit: id.clone(), at: Some(p.at) }, Order::Go { unit: id.clone(), route, over: true }] };
         return Some(Advice::new(Step::Reach, orders).about(p));
     }
 
@@ -556,7 +546,7 @@ fn errand(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
             let out = spot - p.at.truncate();
             let turned = Vec2::from_angle(if height < TALK { 0.35 } else { 1.9 }).rotate(out.normalize_or(Vec2::NEG_Y));
             let side = p.at.truncate() + if height < TALK { turned } else { beside(turned, &p.hidden) } * out.length();
-            return Some(Advice::new(Step::Meet, vec![Order::Go { unit: id.clone(), route: vec![stop(u, side, p.at.z + height, 5.0)] }]).about(p));
+            return Some(Advice::new(Step::Meet, vec![Order::Go { unit: id.clone(), route: vec![stop(u, side, p.at.z + height, 5.0)], over: true }]).about(p));
         }
         if bound_for(u, p.at.truncate(), 11.0) || bound_for(u, spot, 6.0) && u.speaker {
             return Some(Advice::new(Step::Meet, Vec::new()).about(p));
@@ -565,7 +555,7 @@ fn errand(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
         // Glass is a wall to a thermal camera.
         orders.extend(thermal(u, false));
         orders.push(Order::Speaker { unit: id.clone(), on: true });
-        orders.push(Order::Go { unit: id.clone(), route: vec![stop(u, spot, p.at.z + height, 10.0)] });
+        orders.push(Order::Go { unit: id.clone(), route: vec![stop(u, spot, p.at.z + height, 10.0)], over: true });
         return Some(Advice::new(Step::Meet, orders).about(p));
     }
 
@@ -638,11 +628,13 @@ fn size_up(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
         let lap = (0..n).map(|i| if first % 2 == 0 { (first + i) % n } else { (first + n - i) % n });
         let mut lap: Vec<usize> = lap.collect();
         let last = lap.iter().rposition(|i| !f.sides[i / 2])?;
-        lap.truncate(last + 1);
-        let route = lap.into_iter().map(|i| stop(u, ends[i], u.home.z + LOW, 4.0)).collect();
+        // From farther away it comes in over whatever stands before the building, and to the first corner only.
+        let over = (ends[first] - here).length() > LAP;
+        lap.truncate(if over { 1 } else { last + 1 });
+        let route = lap.into_iter().map(|i| stop(u, ends[i], u.home.z + LOW, if over { 9.0 } else { 4.0 })).collect();
         let mut orders = watch(u, middle.extend(u.home.z + 2.5), WIDE);
         orders.extend(thermal(u, false));
-        orders.push(Order::Go { unit: id.clone(), route });
+        orders.push(Order::Go { unit: id.clone(), route, over });
         return busy(Step::SizeUp).map(|a| Advice { orders, ..a });
     }
     if f.burning && f.hot.is_empty() && !skip("FindFire") {
@@ -654,7 +646,7 @@ fn size_up(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
         }
         let mut orders = watch(u, roof, WIDE);
         orders.extend(thermal(u, true));
-        orders.push(Order::Go { unit: id.clone(), route: vec![stop(u, spot, z, 6.0)] });
+        orders.push(Order::Go { unit: id.clone(), route: vec![stop(u, spot, z, 6.0)], over: true });
         return busy(Step::FindFire).map(|a| Advice { orders, ..a });
     }
     None

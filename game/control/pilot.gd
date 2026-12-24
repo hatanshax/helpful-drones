@@ -193,7 +193,7 @@ func _do(action: String, u: Dictionary) -> void:
 			if "mode" in u:
 				_session.order({ do = "mode", unit = u.id, mode = "home" if u.mode != "home" else "hold" })
 			else:
-				_session.order({ do = "go", unit = u.id, route = [{ x = u.home[0], y = u.home[1] }] })
+				_session.order({ do = "reach", unit = u.id, x = u.home[0], y = u.home[1] })
 		"view": _deck.turn_view()
 		"map": _deck.map_open = not _deck.map_open
 		"thermal": _session.order({ do = "thermal", unit = u.id, on = not u.camera.thermal })

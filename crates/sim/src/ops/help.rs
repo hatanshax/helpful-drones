@@ -28,7 +28,7 @@ fn advance(s: &mut Sim, i: usize, stage: Stage) {
         if stage == Stage::Contacted {
             // Talking tells where they really are.
             let at = s.people[i].at;
-            s.reports.iter_mut().filter(|r| !r.gone && r.person == Some(i)).for_each(|r| r.at = at);
+            s.reports.iter_mut().filter(|r| r.person == Some(i)).for_each(|r| r.at = at);
         }
         let person = s.people[i].spec.id.clone();
         say(s, i, Fact::Progress { person, stage });
@@ -328,6 +328,9 @@ pub fn seat_of(n: usize) -> Vec3 {
     Vec3::new(row as f64 - 0.45, 0.27 * side, 0.24)
 }
 
+/// How far to the side of an aircraft and how far below it its downwash knocks people about, m.
+pub const WASH: [f64; 2] = [3.0, 7.0];
+
 /// Vehicles doing harm: downwash, jets, tracks.
 pub fn harm(s: &mut Sim) {
     let mut found = Vec::new();
@@ -340,7 +343,7 @@ pub fn harm(s: &mut Sim) {
             }
             let d = at - p.at;
             match &u.craft {
-                Craft::Air(c) if c.flying() && d.truncate().length() < 3.0 && (0.0..7.0).contains(&d.z) => found.push(("wash", k, i)),
+                Craft::Air(c) if c.flying() && d.truncate().length() < WASH[0] && (0.0..WASH[1]).contains(&d.z) => found.push(("wash", k, i)),
                 Craft::Sea(b) if p.posture == Posture::Floating && (frame.point(STERN) - p.at).truncate().length() < 1.4 && b.jets.iter().any(|j| j.abs() > 0.35) => {
                     found.push(("jet", k, i))
                 }

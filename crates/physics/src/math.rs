@@ -89,6 +89,13 @@ pub fn spin(q: Quat, w: Vec3) -> Quat {
     Quat::from_xyzw(q.x + d.x, q.y + d.y, q.z + d.z, q.w + d.w).normalize()
 }
 
+/// How far aside a point lies of the stretch between two others.
+pub fn aside(p: Vec2, a: Vec2, b: Vec2) -> f64 {
+    let leg = b - a;
+    let along = ((p - a).dot(leg) / leg.length_squared().max(1e-9)).clamp(0.0, 1.0);
+    (a + leg * along - p).length()
+}
+
 /// Angle folded into (-pi, pi].
 pub fn wrap(a: f64) -> f64 {
     let t = std::f64::consts::TAU;

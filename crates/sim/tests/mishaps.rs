@@ -1,78 +1,18 @@
 //! What careless orders lead to, and what is refused before it can. Whatever goes wrong the operator hears about, once, and pays for.
 
-use hd_sim::Sim;
-use hd_sim::layer;
+mod shared;
+
 use hd_sim::log::{Fact, Mark};
-use hd_sim::order::{Order, Refusal, Stop};
+use hd_sim::order::{Order, Refusal};
 use hd_sim::people::{Stage, Tag, Work};
-use hd_sim::physics::{Pose, Quat, Vec2, Vec3};
+use hd_sim::physics::{Fixed, Hull, Pose, Quat, Vec2, Vec3};
 use hd_sim::scenario::{Event, Posture, Scenario};
-use hd_sim::unit::{Craft, Hands, Harm, Item, Why};
+use hd_sim::site::props::tree_size;
+use hd_sim::unit::{Craft, Harm, Item, Why};
 use hd_sim::vehicle::{Fix, Mode};
-use std::path::{Path, PathBuf};
-
-fn sites() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sites")
-}
-
-/// A mission without what its scenario has in store, unless a test wants that.
-fn open(name: &str, change: impl FnOnce(&mut Scenario)) -> Sim {
-    let mut scenario = Scenario::read(&sites(), name).expect("a scenario");
-    scenario.events.clear();
-    change(&mut scenario);
-    Sim::build(&sites(), scenario).expect("a site")
-}
-
-fn who(s: &Sim, id: &str) -> usize {
-    s.people.iter().position(|p| p.spec.id == id).expect("known")
-}
-
-fn count(s: &Sim, pick: impl Fn(&Fact) -> bool) -> usize {
-    s.log.count(pick)
-}
-
-fn stop(at: Vec2, z: f64, speed: f64) -> Stop {
-    Stop { x: at.x, y: at.y, z: Some(z), speed: Some(speed), heading: None, pause: 0.0 }
-}
-
-fn go(unit: &str, to: Stop) -> Order {
-    Order::Go { unit: unit.into(), route: vec![to] }
-}
-
-fn push(unit: &str, x: f64) -> Order {
-    Order::Hands { unit: unit.into(), hands: Hands { x, ..Hands::default() } }
-}
-
-/// Checked and in the air.
-fn aloft(s: &mut Sim, unit: &str, height: f64) {
-    s.order(Order::Check { unit: unit.into() }).expect("ready");
-    s.order(Order::TakeOff { unit: unit.into(), height }).expect("cleared");
-    s.run(4.0 + height / 2.0);
-}
-
-/// What it cost, by name.
-fn costs(s: &Sim, what: &str) -> f64 {
-    s.score().losses.iter().filter(|l| l.what == what).map(|l| l.points).sum()
-}
-
-/// Puts a vehicle somewhere, at rest and with all its parts.
-fn place(s: &mut Sim, k: usize, at: Vec3, turn: Quat) {
-    let parts = match &s.units[k].craft {
-        Craft::Ground(c) => c.ids().to_vec(),
-        _ => vec![s.units[k].body()],
-    };
-    let old = s.units[k].frame(&s.world);
-    let swing = turn * old.q.inverse();
-    for id in parts {
-        let body = s.world.body_mut(id);
-        body.pose = Pose::new(at + swing * (body.pose.p - old.p), swing * body.pose.q);
-        (body.vel, body.spin) = (Vec3::ZERO, Vec3::ZERO);
-    }
-}
-
-fn facing(way: Vec2) -> Quat {
-    Quat::from_rotation_z(way.to_angle())
-}
+use hd_sim::{Sim, Surface, layer};
+use shared::*;
+use std::sync::Arc;
 
 /// With its guard on, an aircraft that is sent through a house finds a way past. Without, it is lost.
 #[test]
@@ -93,6 +33,76 @@ fn an_aircraft_flies_into_a_house() {
             assert_eq!(s.order(Order::Hold { unit: "tobi".into() }), Err(Refusal::Broken));
             assert_eq!(costs(&s, "harmed"), 8.0);
         }
+    }
+}
+
+/// Nothing it flies towards is too thin for its sensors, nor does it fly too fast for them: steered by hand it slips past a
+/// lone pole and stops short of the trees, on a route it rises over what stands in the way.
+#[test]
+fn an_aircraft_meets_a_lone_pole() {
+    for by_hand in [true, false] {
+        let mut s = open("field/start", |_| {});
+        aloft(&mut s, "tsubame", 3.0);
+        let nav = s.units[0].nav;
+        let (from, ahead) = (nav.pos, Vec2::from_angle(nav.yaw()));
+        // Not quite straight ahead.
+        let foot = from.truncate() + ahead * 25.0 + ahead.perp() * 0.3;
+        s.world.fix(Fixed {
+            hull: Arc::new(Hull::cuboid(Vec3::new(0.06, 0.06, 4.0))),
+            pose: Pose::at(foot.extend(s.footing(foot) + 4.0)),
+            material: Surface::Metal.material(),
+            layer: layer::SCENERY,
+            tag: 0,
+        });
+        let goal = from.truncate() + ahead * 45.0;
+        if !by_hand {
+            s.order(go("tsubame", stop(goal, 3.0, 9.0))).expect("a way");
+        }
+        let mut closest = f64::INFINITY;
+        for _ in 0..80 {
+            if by_hand {
+                s.order(push("tsubame", 1.0)).expect("in the air");
+            }
+            s.run(0.25);
+            let at = s.units[0].nav.pos;
+            if at.z - from.z < 5.0 {
+                closest = closest.min((at.truncate() - foot).length());
+            }
+        }
+        let left = (s.units[0].nav.pos.truncate() - goal).length();
+        println!("{}: {closest:.1} m from the pole at least, {left:.1} m from the goal", if by_hand { "by hand" } else { "on a route" });
+        assert!(s.units[0].harm.is_none() && closest > 1.2);
+        assert!(by_hand || left < 1.0);
+    }
+}
+
+/// Where it sinks at an angle it looks as well: sent down through a treetop, steeply or not, it passes over it.
+#[test]
+fn an_aircraft_sinks_towards_a_treetop() {
+    let base = open("field/start", |_| {});
+    let (species, trees) = base.site.spec.trees.iter().max_by_key(|(_, list)| list.len()).expect("a wood");
+    let (_, trunk, _, crown) = tree_size(species);
+    let mut near: Vec<Vec2> = trees.iter().map(|t| Vec2::new(t[0], t[1])).filter(|p| p.abs().max_element() < 100.0).collect();
+    near.sort_by(|a, b| a.distance(base.base.truncate()).total_cmp(&b.distance(base.base.truncate())));
+    for (k, far) in [4.0, 8.0, 16.0, 32.0].into_iter().enumerate() {
+        let mut s = open("field/start", |_| {});
+        let home = s.units[0].nav.pos;
+        let tree = near[k * 7];
+        let top = s.footing(tree) + trunk + crown - 0.6 - home.z;
+        let way = Vec2::from_angle(k as f64);
+        aloft(&mut s, "tsubame", top + 12.0);
+        s.order(go("tsubame", stop(tree - way * far, top + 9.0, 10.0))).expect("a way");
+        s.run(20.0);
+        s.order(go("tsubame", stop(tree + way * far * 0.2, top - 2.5, 9.0))).expect("a way");
+        s.run(12.0);
+        let (at, lost) = (s.units[0].nav.pos - home, count(&s, |f| matches!(f, Fact::PropellerLost { .. })));
+        println!(
+            "9 m down over {far} m: {:.1} m above the top in the end, {:.1} m from the tree, {lost} propellers lost, {:?}",
+            at.z - top,
+            (s.units[0].nav.pos.truncate() - tree).length(),
+            s.units[0].harm
+        );
+        assert!(s.units[0].harm.is_none() && lost == 0);
     }
 }
 
@@ -297,6 +307,26 @@ fn the_ground_shakes_with_a_crew_in_a_ruin() {
         assert_eq!(count(&s, |f| matches!(f, Fact::CrewHurt { .. })), !withdrawn as usize, "withdrawn {withdrawn}");
         assert_eq!(costs(&s, "crew_hurt"), if withdrawn { 0.0 } else { 10.0 });
     }
+}
+
+/// Its way home leads close past another ruin. A crew waits in the open until the shaking is over.
+#[test]
+fn a_crew_on_its_way_out_stays_in_the_open() {
+    let mut s = open("minase/quake", |scenario| scenario.events.push(Event::Aftershock { at: 20.0, peak: 3.6, seconds: 14.0, warning: 10.0, debris: Vec::new() }));
+    s.run(9.0);
+    let ruin = s.site.buildings.iter().find(|b| b.spec.id == "h14").expect("a ruin");
+    let beside = |along: f64| ruin.frame.point(Vec3::new(along, ruin.spec.size.y * 0.5 + 1.0, 0.0)).truncate();
+    // Ten metres short of it when the warning comes, and beside it at the strongest shock if nobody thinks.
+    let (from, to) = (beside(18.0), beside(-12.0));
+    assert!(!s.site.ruined(from, 3.0) && s.site.ruined(beside(0.0), 1.9));
+    let crew = &mut s.crews[0];
+    (crew.at, crew.work, crew.hurry) = (from.extend(0.0), Work::Returning, false);
+    crew.path = [to].into();
+    s.run(26.0);
+    assert_eq!(count(&s, |f| matches!(f, Fact::CrewHurt { .. })), 0);
+    assert!((s.crews[0].at.truncate() - from).length() > 5.0 && matches!(s.crews[0].work, Work::Returning));
+    s.run(40.0);
+    assert_eq!(s.crews[0].work, Work::Standby);
 }
 
 /// Every order that makes no sense at the moment is refused with its reason.

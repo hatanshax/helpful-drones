@@ -18,6 +18,8 @@ const REACH: f64 = 4.5;
 const PACK: f64 = 25.0;
 /// Seconds to find and shut a gas valve.
 const VALVE: f64 = 20.0;
+/// This far from a collapsed building one is in the open, m.
+const OPEN: f64 = 3.0;
 /// Kept clear around a place where gas was noticed, m.
 pub const GAS: f64 = 14.0;
 
@@ -88,7 +90,7 @@ pub fn withdraw(s: &mut Sim, k: usize) {
     if let Work::Freeing { person, .. } = s.crews[k].work {
         s.people[person].crew = None;
     }
-    if matches!(s.crews[k].work, Work::Going { .. } | Work::Freeing { .. } | Work::Closing { .. }) {
+    if s.crews[k].work.recallable() {
         s.crews[k].hurry = true;
         back(s, k, Work::Returning);
     }
@@ -150,9 +152,16 @@ pub fn step(s: &mut Sim, dt: f64) {
     }
 }
 
+/// On along the path. While the ground shakes, or is about to, nobody leaves the open for what may come down.
 fn march(s: &mut Sim, k: usize, pace: f64, dt: f64) -> bool {
     let mut crew = s.crews[k].clone();
     let there = crew.walk(pace, |p| s.footing(p), dt);
+    if let Some(shake) = &s.ops.shake {
+        let near = |p: Vec2| s.site.ruined(p, OPEN) || shake.threatens(p, 1.0);
+        if near(crew.at.truncate()) && !near(s.crews[k].at.truncate()) {
+            return false;
+        }
+    }
     s.crews[k] = crew;
     there
 }

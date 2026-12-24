@@ -11,6 +11,7 @@ use crate::scenario::Posture;
 use crate::sense::camera::Sighting;
 use crate::sim::Sim;
 use crate::site::Text;
+use crate::twin::bearings;
 use crate::unit::{Craft, Hands, Harm, Hearing, Item, Model, Why};
 use crate::vehicle::{Course, Fix, Mode, Rates};
 use hd_physics::{Vec2, Vec3, wrap};
@@ -396,7 +397,15 @@ impl Board {
                 .clues
                 .open()
                 .iter()
-                .map(|c| ClueView { id: c.id, unit: s.units[c.unit].id.clone(), time: c.time, at: c.at, heard: c.heard, confidence: c.confidence, hidden: s.twin.hidden(c.at) })
+                .map(|c| ClueView {
+                    id: c.id,
+                    unit: s.units[c.unit].id.clone(),
+                    time: c.time,
+                    at: c.at,
+                    heard: c.heard,
+                    confidence: c.confidence,
+                    hidden: bearings(s.twin.hidden(c.at) | c.barred).collect(),
+                })
                 .collect(),
             shake: s.ops.shake.as_ref().map(|k| k.at - s.time),
             helicopter: s.visitor.as_ref().map(|v| v.start - s.time),
@@ -532,7 +541,7 @@ fn person(s: &Sim, i: usize) -> PersonView {
         boat: help::afloat(s, p.at),
         air: events::by_air(s, p),
         wants: p.wants,
-        hidden: s.twin.hidden(s.placed(i)),
+        hidden: bearings(s.twin.hidden(s.placed(i))).collect(),
     }
 }
 
@@ -545,7 +554,7 @@ impl Sim {
     /// Where somebody who has been found is on the map: where they were reported, until they are on their way.
     pub fn placed(&self, i: usize) -> Vec3 {
         let p = &self.people[i];
-        let report = || self.reports.iter().find(|r| !r.gone && r.mark == Mark::Person && r.person == Some(i));
+        let report = || self.reports.iter().rev().find(|r| r.mark == Mark::Person && r.person == Some(i));
         if p.stage >= Stage::Extracting { p.at } else { report().map_or(p.at, |r| r.at) }
     }
 

@@ -109,6 +109,7 @@ const TABLE := {
 	why_too_heavy = ["重すぎる", "Too heavy"],
 	why_unassessed = ["まず話しかけるか、近くで見る", "Talk to them or look closely first"],
 	why_nothing_in_view = ["画面に写っていない", "Nothing there in view"],
+	why_outside = ["地図の外", "Off the map"],
 	why_low_battery = ["電池が足りない", "Battery too low"],
 	why_no_fix = ["位置がまだ定まらない", "No position fix yet"],
 	why_not_carried = ["積んでいない", "Not on board"],

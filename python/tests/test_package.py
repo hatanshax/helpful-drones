@@ -1,6 +1,7 @@
 """`python -m unittest discover -s python/tests` from the root of the repository, with `drones` built or served somewhere."""
 
 import json
+import re
 import sys
 import threading
 import unittest
@@ -33,6 +34,13 @@ class Missions(unittest.TestCase):
             x, y, _ = mission.truth().units[0].at
             self.assertLess(abs(x + 60) + abs(y - 50), 2)
             self.assertFalse(mission.wait(lambda: False, seconds=0.5))
+
+    def test_no_order_is_missing(self):
+        root = Path(__file__).parents[2]
+        rust = (root / "crates/sim/src/order.rs").read_text(encoding="utf-8").split("pub enum Order {\n")[1].split("\n}")[0]
+        orders = {re.sub(r"\B([A-Z])", r"_\1", name).lower() for name in re.findall(r"^    (\w+)", rust, re.M)}
+        package = (root / "python/helpful_drones/mission.py").read_text(encoding="utf-8")
+        self.assertEqual(orders, set(re.findall(r'\.order\("(\w+)"', package)))
 
     def test_the_globe(self):
         with self.sim.open("minase/quake") as mission:

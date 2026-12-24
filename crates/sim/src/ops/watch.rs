@@ -2,11 +2,12 @@
 
 use crate::env::sound::{self, Cry, Noise};
 use crate::log::{Fact, Mark};
+use crate::ops::clues::HIDDEN;
 use crate::people::Stage;
 use crate::sense::camera::Target;
 use crate::sim::Sim;
 use crate::twin::SIDES;
-use crate::unit::{Craft, Harm, Model, Why};
+use crate::unit::{Craft, Harm, Hop, Model, Why};
 use hd_physics::Vec3;
 
 /// Seconds of silence beside a ruin after which nobody can be said to have been overheard: people knock in bursts and
@@ -27,10 +28,11 @@ pub struct Before {
 }
 
 pub fn radio(s: &mut Sim, dt: f64) {
-    let hop = s.units.iter().position(|u| u.relay && u.airborne() && u.harm.is_none());
-    let relay = hop.map(|k| (s.units[k].frame(&s.world).p, s.units[k].link.video));
+    // Whoever flies within reach of the antenna passes on the others. There is one hop at most: two that are both out of
+    // reach would keep each other up.
+    let hops: Vec<(usize, Hop)> = s.units.iter().enumerate().filter(|(_, u)| u.relay && u.airborne() && u.harm.is_none()).map(|(k, u)| (k, u.hop(&s.world, s.base))).collect();
     for (k, u) in s.units.iter_mut().enumerate() {
-        u.listen_for(&s.world, s.base, relay.filter(|_| hop != Some(k)), dt);
+        u.listen_for(&s.world, s.base, hops.iter().filter(|(by, _)| *by != k).map(|(_, hop)| hop), dt);
     }
 }
 
@@ -47,18 +49,19 @@ pub fn sight(s: &mut Sim, dt: f64) {
         let lit = if u.lamp { 1.0 } else { 0.97 };
         u.look(world, &targets, dt, |a, b| clear(a, b) * lit);
         let error = u.gnss.error;
-        let shapes: Vec<Vec3> = u.watch.sightings.iter().map(|v| v.at + error).collect();
+        let shapes: Vec<(Vec3, f64)> = u.watch.sightings.iter().map(|v| (v.at + error, v.confidence)).collect();
         for (v, known) in u.watch.sightings.iter_mut().zip(ops.clues.known(&shapes)) {
             v.known = known;
             if let Some(i) = v.person.filter(|_| v.confidence > 0.5) {
                 people[i].sighted = true;
             }
         }
-        let faces = |at: Vec3| match u.craft {
-            Craft::Ground(_) => twin.faces(u.nav.pos.truncate(), at.truncate()),
-            _ => twin.overlooks(u.nav.pos, at) || twin.hidden(at).len() == SIDES,
+        let least = |at: Vec3, barred: u32| match u.craft {
+            Craft::Ground(_) => HIDDEN * f64::from(twin.faces(u.nav.pos.truncate(), at.truncate())),
+            // There is no side left to look from.
+            _ => f64::from((twin.hidden(at) | barred).count_ones() as usize == SIDES),
         };
-        ops.clues.look(k, u, world, *time, dt, clear, faces);
+        ops.clues.look(k, u, world, *time, dt, clear, least);
         if !u.watching() {
             continue;
         }

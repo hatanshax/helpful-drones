@@ -8,11 +8,35 @@ use crate::sense::{Eye, Gnss};
 use crate::site::Text;
 use crate::vehicle::crawler::{TRACK_RADIUS, Trim};
 use crate::vehicle::helm::{Course, Helm};
+use crate::vehicle::pilot::SIGHT;
 use crate::vehicle::*;
 use crate::{DT, layer};
-use hd_physics::{BodyId, Pose, Quat, Vec2, Vec3, World};
+use hd_physics::{BodyId, Hull, Pose, Quat, Vec2, Vec3, World};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
+use std::sync::Arc;
+
+/// Within this distance an aircraft also minds what it is not flying towards, m.
+const BESIDE: f64 = 18.0;
+
+/// How far something `half` as wide, and as high as from the lower to the upper of two levels, gets before it meets anything.
+fn lane(world: &World, from: Vec3, way: Vec3, half: f64, [low, high]: [f64; 2]) -> f64 {
+    let turn = Quat::from_rotation_z(way.y.atan2(way.x)) * Quat::from_rotation_y(-way.z.asin());
+    let tall = (high - low) * 0.5 * way.truncate().length() + half * way.z.abs();
+    let blocked = |far: f64| {
+        let middle = from + Vec3::Z * (low + high) * 0.5 + way * far * 0.5;
+        world.blocked(&Arc::new(Hull::cuboid(Vec3::new(far * 0.5, half, tall))), &Pose::new(middle, turn), layer::SOLID | layer::FOLIAGE)
+    };
+    if !blocked(SIGHT) {
+        return f64::INFINITY;
+    }
+    let (mut free, mut shut) = (0.0, SIGHT);
+    while shut - free > 0.2 {
+        let far = (free + shut) * 0.5;
+        *if blocked(far) { &mut shut } else { &mut free } = far;
+    }
+    free
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -78,6 +102,14 @@ pub struct Link {
     pub silent: f64,
     /// Through the relay rather than directly.
     pub relayed: bool,
+}
+
+/// An aircraft that passes on the radio of the others.
+#[derive(Clone, Copy, Debug)]
+pub struct Hop {
+    pub at: Vec3,
+    /// How well it hears the antenna itself.
+    pub up: f64,
 }
 
 /// Why a failsafe took over.
@@ -507,7 +539,8 @@ impl Unit {
         match &mut self.craft {
             Craft::Air(c) => c.direct = motors.map(<[f64]>::to_vec),
             Craft::Ground(c) => c.direct = motors.map(pair),
-            Craft::Sea(c) => c.throttle = motors.map_or([0.0; 2], pair),
+            // Whoever steers it knows nothing of a boat hook.
+            Craft::Sea(c) => (c.throttle, c.aground) = (motors.map_or([0.0; 2], pair), false),
         }
     }
 
@@ -581,7 +614,7 @@ impl Unit {
             Craft::Sea(_) if self.remote => {}
             Craft::Sea(c) => {
                 let flow = scene.water.and_then(|w| w.at(truth.p.truncate())).map_or(Vec2::ZERO, |h| h.flow);
-                self.helm.boat(c, world, &self.nav, spin.z, flow, DT);
+                self.helm.boat(c, world, &self.nav, spin.z, flow, scene.water, DT);
             }
         }
         let seen = Pose::new(self.nav.pos + self.slip, self.nav.q);
@@ -660,18 +693,22 @@ impl Unit {
         self.shelter += (lee.max(roofed) - self.shelter) * 0.15;
         self.around = Around { wind: scene.air.at(at, height, self.shelter), density: scene.air.density, height };
         if let Craft::Air(c) = &mut self.craft {
-            c.pilot.near.clear();
-            for k in 0..10 {
-                let way = match k {
-                    8 => Vec3::Z,
-                    9 => -Vec3::Z,
-                    _ => Vec3::new((k as f64 * std::f64::consts::FRAC_PI_4).cos(), (k as f64 * std::f64::consts::FRAC_PI_4).sin(), 0.0),
-                };
-                let reach = if k == 9 { down } else { world.ray(at, way, 18.0, layer::SOLID | layer::FOLIAGE, Some(me)).map_or(f64::INFINITY, |h| h.distance) };
-                if reach < 18.0 {
-                    c.pilot.near.push((way, reach - if k == 9 { c.frame.stance() } else { 0.6 }));
-                }
-            }
+            // Its sensors look into cones: an edge just below the feet or above the rotors shows from afar as well. What it
+            // flies over closely does not count as standing in the way.
+            let heights = [-(c.frame.stance() + 0.7).min(down - 0.5).max(0.0), 0.0, 0.5];
+            let look = |up: f64, way: Vec3| world.ray(at + Vec3::Z * up, way, BESIDE, layer::SOLID | layer::FOLIAGE, Some(me)).map_or(f64::INFINITY, |h| h.distance);
+            let round = (0..8).map(|k| {
+                let way = Vec2::from_angle(k as f64 * std::f64::consts::FRAC_PI_4).extend(0.0);
+                (way, heights.map(|up| look(up, way)).into_iter().fold(f64::INFINITY, f64::min))
+            });
+            // Where it is going, and where it is meant to go, nothing is too thin to be seen: straight ahead, or down there if
+            // it sinks.
+            let way = |v: Vec3, least: f64| Some(if v.z < -0.3 { v } else { v.with_z(0.0) }).filter(|v| v.length() > least).map(|v| v.normalize());
+            let going = way(self.nav.vel, 1.0);
+            let meant = way(c.pilot.wish, 0.3).filter(|w| going.is_none_or(|g| g.dot(*w) < 0.998));
+            let lanes = [going, meant].into_iter().flatten().map(|way| (way, lane(world, at, way, c.frame.reach() + 0.25, [heights[0], heights[2]])));
+            let sides = round.chain(lanes).chain([(Vec3::Z, look(0.0, Vec3::Z))]).map(|(way, reach)| (way, reach - 0.6));
+            c.pilot.near = sides.chain([(-Vec3::Z, down - c.frame.stance())]).filter(|(_, reach)| *reach < SIGHT).collect();
         }
     }
 
@@ -706,8 +743,14 @@ impl Unit {
         }
     }
 
-    /// Radio quality to the operator's antenna, directly or through a relay aircraft.
-    pub fn listen_for(&mut self, world: &World, base: Vec3, relay: Option<(Vec3, f64)>, dt: f64) {
+    /// As a relay for the others: where it is and how well it hears the antenna itself.
+    pub fn hop(&self, world: &World, base: Vec3) -> Hop {
+        let at = self.frame(world).p;
+        Hop { at, up: Path::between(world, base, at).quality(&Band::VIDEO) }
+    }
+
+    /// Radio quality to the operator's antenna, directly or through whichever aircraft passes it on best.
+    pub fn listen_for<'a>(&mut self, world: &World, base: Vec3, hops: impl IntoIterator<Item = &'a Hop>, dt: f64) {
         if self.nozzle.is_some() {
             // A cable runs along the hose.
             self.link = Link { video: 1.0, control: 1.0, silent: 0.0, relayed: false };
@@ -716,7 +759,7 @@ impl Unit {
         let at = self.frame(world).p + Vec3::Z * 0.35;
         let path = Path::between(world, base, at);
         let direct = path.quality(&Band::VIDEO);
-        let hop = relay.map_or(0.0, |(p, up)| Path::between(world, p, at).quality(&Band::VIDEO).min(up));
+        let hop = hops.into_iter().map(|h| Path::between(world, h.at, at).quality(&Band::VIDEO).min(h.up)).fold(0.0, f64::max);
         self.link.relayed = hop > direct + 0.05;
         self.link.video += (direct.max(hop) - self.link.video) * (dt * 3.0).min(1.0);
         let control = match self.craft {
@@ -762,7 +805,10 @@ impl Unit {
                 }
             }
             Craft::Sea(c) if c.berth.is_none() => match self.helm.course {
-                Course::Hold if self.link.silent > 15.0 && self.helm.been_elsewhere() => self.helm.set(Course::Retrace),
+                // It ends the way it is on, unless it gets nowhere.
+                Course::Hold | Course::Route if self.link.silent > 15.0 && self.helm.been_elsewhere() && (self.helm.route.is_empty() || self.helm.stuck()) => {
+                    self.helm.set(Course::Retrace);
+                }
                 Course::Manual if lost => self.helm.set(Course::Hold),
                 Course::Retrace if self.link.control > 0.3 => self.helm.set(Course::Hold),
                 _ => {}

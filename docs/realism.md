@@ -39,14 +39,15 @@ The robot climbs 35° and stairs of 18 by 28 cm, and slides back at 50°. Loaded
 |---|---|---|
 | Aircraft | blade elements and momentum theory per rotor, ground effect, vortex ring, motor lag, battery sag, an autopilot that knows only what its sensors tell it | rotors disturbing one another, flexing blades, icing |
 | Robot | belts and flippers that pull where they touch, slip, mud, tipping over | digging in, tracks coming off |
-| Boat | buoyancy cell by cell, wave-making drag, two jets, the lines it is moored with, passengers' weight where they sit | spray, weed in the intakes |
+| Boat | buoyancy cell by cell, wave-making drag, two jets, a hull that slides over walls just under the surface, the lines it is moored with, passengers' weight where they sit | spray, weed in the intakes |
+| Steering | aircraft keep their height before their speed, fly no faster than they can stop within the 40 m their sensors see, and rise over what stands there; the boat weighs courses ahead by the map, by what rises out of the water and by the current it expects there | other traffic |
 | Flood | shallow-water equations on 2 m cells, solved while the mission runs; a dyke that wears away | eddies smaller than a cell, driftwood, scour |
 | Fire and smoke | burning goods that light each other, buoyant smoke on 0.5 m cells, water as steam; doses after Purser and ISO 13571 | flashover, backdraught, the house itself burning down |
 | Collapse | posts, beams, walls and roofs of a timber house, shaken until its joints fail | cracks within a part. Where a hollow stays open is the author's choice, the rest is physics |
 | Position | errors that wander, a sky covered by walls, corrections from a base station, finding oneself between walls by laser | jamming, single satellites |
 | Pictures | size in lines (Johnson's criterion), cover, fog, smoke, heat; mistakes now and then | a particular detector's weaknesses |
 | Search map | by the same rules as the pictures: how surely somebody lying or sitting there would have been noticed | people who move into what has been searched |
-| Radio | loss with distance, through walls, and over and round what stands in the way; two bands, relaying | reflections, interference, regulations |
+| Radio | loss with distance, through walls, and over and round what stands in the way; two bands, one vehicle relaying for another | reflections, interference, regulations |
 | Sound | knocks through rubble against rotors, engines and rain | echoes |
 | People | START triage, exhaustion, cold water, smoke | individual injuries |
 

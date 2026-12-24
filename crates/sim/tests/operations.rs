@@ -1,25 +1,21 @@
 //! What the control station keeps for an operator who has only two eyes and two hands.
 
-use hd_sim::Sim;
+mod shared;
+
+use std::sync::Arc;
+
 use hd_sim::log::{Fact, Mark};
 use hd_sim::order::{Order, Stop};
 use hd_sim::people::Stage;
-use hd_sim::physics::{Vec2, Vec3};
-use hd_sim::scenario::{Event, Scenario};
-use hd_sim::twin::{PERCH, beside};
-use hd_sim::view::Board;
-use std::path::{Path, PathBuf};
-
-fn sites() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sites")
-}
+use hd_sim::physics::{Fixed, Hull, Pose, Vec2, Vec3};
+use hd_sim::scenario::{Event, Posture, Scenario};
+use hd_sim::twin::{PERCH, bearings, beside};
+use hd_sim::view::{Board, ClueView};
+use hd_sim::{Sim, Surface, layer};
+use shared::{open, sites, who};
 
 fn quake() -> Sim {
     Sim::open(&sites(), "minase/quake").expect("scenario loads")
-}
-
-fn who(s: &Sim, id: &str) -> usize {
-    s.people.iter().position(|p| p.spec.id == id).expect("known")
 }
 
 /// The aircraft over somebody and on, while nobody looks at its picture.
@@ -28,7 +24,7 @@ fn passes(s: &mut Sim, at: Vec3) {
     let over = |dx: f64| Stop { x: at.x + dx, y: at.y, z: Some(38.0), speed: Some(8.0), heading: None, pause: 0.0 };
     s.order(Order::Check { unit: unit() }).expect("ready");
     s.order(Order::Look { unit: unit(), yaw: 0.0, pitch: -1.15, fov: Some(0.96), pan: 0.0 }).expect("a camera");
-    s.order(Order::Go { unit: unit(), route: vec![over(-60.0), over(90.0)] }).expect("cleared");
+    s.order(Order::Go { unit: unit(), route: vec![over(-60.0), over(90.0)], over: false }).expect("cleared");
 }
 
 #[test]
@@ -57,7 +53,8 @@ fn whoever_has_been_found_vouches_for_nobody_else() {
     let unit = || "tobi".to_string();
     s.order(Order::Pin { mark: Mark::Person, at: yuna }).expect("a place");
     s.order(Order::Check { unit: unit() }).expect("ready");
-    s.order(Order::Go { unit: unit(), route: vec![Stop { x: yuna.x - 8.0, y: yuna.y, z: Some(26.0), speed: Some(9.0), heading: Some(90.0), pause: 0.0 }] }).expect("cleared");
+    s.order(Order::Go { unit: unit(), route: vec![Stop { x: yuna.x - 8.0, y: yuna.y, z: Some(26.0), speed: Some(9.0), heading: Some(90.0), pause: 0.0 }], over: false })
+        .expect("cleared");
     s.order(Order::Look { unit: unit(), yaw: 0.0, pitch: -1.2, fov: Some(0.3), pan: 0.0 }).expect("a camera");
     s.order(Order::Track { unit: unit(), at: Some(yuna) }).expect("a camera");
     s.run(40.0);
@@ -79,38 +76,100 @@ fn whoever_has_been_found_vouches_for_nobody_else() {
     assert!((s.reports[0].at - yuna).length() < 0.1);
 }
 
-/// On the roof of his truck behind a block of flats: from over the flats nobody shows, and that says nothing about him.
+/// Struck off by mistake, somebody in the stream is put back where the map had them, and they are nobody else although they have
+/// drifted on.
 #[test]
-fn a_house_in_the_way_rules_nobody_out() {
-    let mut s = Sim::open(&sites(), "minase/flood").expect("scenario loads");
-    let (kota, goro) = (s.people[who(&s, "kota")].at, s.people[who(&s, "goro")].at);
-    let blind = s.twin.hidden(kota);
-    println!("blind sides {blind:?}");
-    assert!(blind.contains(&180.0) && !blind.contains(&0.0) && s.twin.hidden(goro).is_empty());
-    let free = beside(Vec2::NEG_Y, &blind);
-    assert!(s.twin.overlooks(kota + (free * PERCH[0]).extend(PERCH[1]), kota));
+fn somebody_who_has_drifted_on_is_known_again() {
+    let mut s = open("minase/flood", |_| {});
+    let ryo = who(&s, "ryo");
+    s.people[ryo].posture = Posture::Floating;
+    let pin = |at: Vec3| Order::Pin { mark: Mark::Person, at };
+    let was = s.people[ryo].at;
+    s.order(pin(was)).expect("a place");
+    s.order(Order::Unmark { report: 0 }).expect("a mark");
+    while (s.people[ryo].at - was).length() < 8.0 && s.time < 60.0 {
+        s.run(1.0);
+    }
+    s.order(pin(was)).expect("a place");
+    println!("{:.1} m farther on after {:.0} s: {:?}", (s.people[ryo].at - was).length(), s.time, s.reports.iter().map(|r| (r.person, r.gone)).collect::<Vec<_>>());
+    assert!((s.people[ryo].at - was).length() >= 8.0);
+    assert_eq!(s.reports.last().map(|r| (r.person, r.gone)), Some((Some(ryo), false)));
+}
 
-    let unit = || "tobi".to_string();
-    let home = s.units[0].home.z;
-    let to = |p: Vec3| Order::Go { unit: unit(), route: vec![Stop { x: p.x, y: p.y, z: Some(p.z - home), speed: Some(9.0), heading: None, pause: 0.0 }] };
-    let clue = |s: &Sim| Board::of(s).clues.into_iter().find(|c| (c.at - kota).length() < 3.0);
-    s.order(Order::Check { unit: unit() }).expect("ready");
-    s.order(to(kota + Vec3::new(-11.0, 16.0, 26.0))).expect("cleared");
-    s.order(Order::Track { unit: unit(), at: Some(kota) }).expect("a camera");
-    while clue(&s).is_none() {
+/// Over the flood, where Kota on the roof of his truck behind a block of flats has just shown for a moment; the camera has turned
+/// away again.
+fn glimpse() -> (Sim, Vec3) {
+    let mut s = Sim::open(&sites(), "minase/flood").expect("scenario loads");
+    let kota = s.people[who(&s, "kota")].at;
+    s.order(Order::Check { unit: "tobi".into() }).expect("ready");
+    s.order(over(&s, kota + Vec3::new(-11.0, 16.0, 26.0))).expect("cleared");
+    s.order(Order::Track { unit: "tobi".into(), at: Some(kota) }).expect("a camera");
+    while clue(&s, kota).is_none() {
         assert!(s.time < 90.0, "never showed");
         s.run(0.2);
     }
-    // On without another look at him, and then for half a minute from the wrong side.
-    s.order(Order::Track { unit: unit(), at: None }).expect("a camera");
-    s.order(Order::Look { unit: unit(), yaw: 3.0, pitch: -0.3, fov: Some(0.3), pan: 0.0 }).expect("a camera");
-    s.order(to(kota + Vec3::new(0.0, -PERCH[0], PERCH[1]))).expect("cleared");
+    s.order(Order::Track { unit: "tobi".into(), at: None }).expect("a camera");
+    s.order(Order::Look { unit: "tobi".into(), yaw: 3.0, pitch: -0.3, fov: Some(0.3), pan: 0.0 }).expect("a camera");
+    (s, kota)
+}
+
+fn over(s: &Sim, p: Vec3) -> Order {
+    let stop = Stop { x: p.x, y: p.y, z: Some(p.z - s.units[0].home.z), speed: Some(9.0), heading: None, pause: 0.0 };
+    Order::Go { unit: "tobi".into(), route: vec![stop], over: false }
+}
+
+/// Where an aircraft looks at a place from a given side.
+fn perch(at: Vec3, way: Vec2) -> Vec3 {
+    at + (way * PERCH[0]).extend(PERCH[1])
+}
+
+fn clue(s: &Sim, at: Vec3) -> Option<ClueView> {
+    Board::of(s).clues.into_iter().find(|c| (c.at - at).length() < 3.0)
+}
+
+/// From over the flats nobody shows, and that says nothing about who is behind them.
+#[test]
+fn a_house_in_the_way_rules_nobody_out() {
+    let (mut s, kota) = glimpse();
+    let blind: Vec<f64> = bearings(s.twin.hidden(kota)).collect();
+    println!("blind sides {blind:?}");
+    assert!(blind.contains(&180.0) && !blind.contains(&0.0) && s.twin.hidden(s.people[who(&s, "goro")].at) == 0);
+    assert!(s.twin.overlooks(perch(kota, beside(Vec2::NEG_Y, &blind)), kota));
+
+    s.order(over(&s, perch(kota, Vec2::NEG_Y))).expect("cleared");
     s.run(25.0);
-    s.order(Order::Track { unit: unit(), at: Some(kota) }).expect("a camera");
+    s.order(Order::Track { unit: "tobi".into(), at: Some(kota) }).expect("a camera");
     s.run(30.0);
-    let c = clue(&s).expect("still to be looked into");
+    let c = clue(&s, kota).expect("still to be looked into");
     println!("{:.0} % sure, last shown {:.0} s ago", c.confidence * 100.0, s.time - c.time);
     assert!(s.time - c.time > 45.0 && c.hidden.contains(&180.0));
+}
+
+/// Nor does what no map shows, here an awning: whoever has looked from one side in vain tries the next.
+#[test]
+fn something_in_the_way_sends_the_aircraft_round() {
+    let (mut s, kota) = glimpse();
+    let hull = Arc::new(Hull::cuboid(Vec3::new(3.0, 5.0, 0.05)));
+    s.world.fix(Fixed { hull, pose: Pose::at(kota + Vec3::new(4.6, 0.0, 6.0)), material: Surface::Wood.material(), layer: layer::SCENERY, tag: 0 });
+    let (mut side, mut tried) = (Vec2::X, 0);
+    loop {
+        s.order(over(&s, perch(kota, side))).expect("cleared");
+        s.run(15.0);
+        let hidden = clue(&s, kota).expect("a clue").hidden;
+        assert!(tried > 0 || !hidden.contains(&90.0), "on the map");
+        s.order(Order::Track { unit: "tobi".into(), at: Some(kota) }).expect("a camera");
+        s.run(5.0);
+        let c = clue(&s, kota).expect("still to be looked into");
+        println!("{:.0} % sure, hidden from {:?}", c.confidence * 100.0, c.hidden);
+        if c.confidence > 0.6 {
+            break;
+        }
+        tried += 1;
+        assert!(tried < 4 && c.hidden.contains(&90.0));
+        side = beside(side, &c.hidden);
+        s.order(Order::Track { unit: "tobi".into(), at: None }).expect("a camera");
+    }
+    assert!(tried > 0, "nothing in the way");
 }
 
 /// Whoever is found too late for the helicopter is fetched all the same.
@@ -203,4 +262,55 @@ fn every_spot_that_was_missed_is_named() {
     let found = gaps(&mut s);
     println!("{found:?}");
     assert!(found.len() == 2 && found.iter().zip(missed).all(|(p, (at, r))| (*p - at).length() < 1.5 * r));
+}
+
+/// Whoever is on the map is given room by whatever passes on its way to somewhere else: by a boat in the water; on a roof by
+/// an aircraft, whose downwash reaches 3 m to the side and 7 m down, and a gust may take some height.
+#[test]
+fn ways_keep_clear_of_people() {
+    for (unit, id, from, to, room) in
+        [("kawauso", "ryo", Vec2::new(-57.0, -74.0), Vec2::new(-51.0, -53.0), 3.0), ("tobi", "sayuri", Vec2::new(70.0, -28.0), Vec2::new(88.0, -76.0), 9.0)]
+    {
+        let passes = |known: bool| {
+            let mut s = open("minase/flood", |scenario| {
+                let spec = scenario.units.iter_mut().find(|u| u.id == unit).expect("there");
+                if unit == "kawauso" {
+                    (spec.at, spec.yaw) = (from, 90.0);
+                }
+            });
+            let (k, i) = (s.unit(unit).expect("there"), who(&s, id));
+            let at = s.people[i].at;
+            if known {
+                s.order(Order::Pin { mark: Mark::Person, at }).expect("a place");
+            }
+            s.order(Order::Check { unit: unit.into() }).expect("ready");
+            if unit == "tobi" {
+                let z = Some(26.0 - s.units[k].nav.pos.z);
+                s.order(Order::Go { unit: unit.into(), route: vec![Stop { x: from.x, y: from.y, z, speed: None, heading: None, pause: 0.0 }], over: false }).expect("cleared");
+                s.run(40.0);
+            }
+            s.order(Order::Reach { unit: unit.into(), x: to.x, y: to.y, z: Some(4.0), speed: Some(3.2), near: None }).expect("a way");
+            let mut nearest = f64::INFINITY;
+            for _ in 0..400 {
+                s.run(0.1);
+                let off = s.units[k].frame(&s.world).p - at;
+                let beside = off.truncate().length();
+                nearest = nearest.min(if unit == "kawauso" {
+                    beside
+                } else if beside < 3.0 {
+                    off.z
+                } else {
+                    f64::INFINITY
+                });
+            }
+            let left = (s.units[k].nav.pos.truncate() - to).length();
+            let harmed = s.log.count(|f| matches!(f, Fact::Bumped { .. } | Fact::Downwash { .. }));
+            println!("{unit} past {id}, {}: {nearest:.1} m off, harmed {harmed} times, {left:.1} m to go", if known { "on the map" } else { "unknown" });
+            assert!(left < 3.0);
+            (nearest, harmed)
+        };
+        assert!(passes(false).0 < room, "or this shows nothing");
+        let (nearest, harmed) = passes(true);
+        assert!(nearest > room && harmed == 0);
+    }
 }

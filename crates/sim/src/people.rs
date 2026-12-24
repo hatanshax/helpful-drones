@@ -259,6 +259,13 @@ pub struct Crew {
     trail: Vec<Vec2>,
 }
 
+impl Work {
+    /// Whether anybody can be called out: whoever carries somebody is on the way already.
+    pub fn recallable(self) -> bool {
+        matches!(self, Self::Going { .. } | Self::Freeing { .. } | Self::Closing { .. })
+    }
+}
+
 impl Crew {
     pub fn new(spec: &CrewSpec, at: Vec3) -> Self {
         Self {

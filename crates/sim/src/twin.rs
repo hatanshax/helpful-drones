@@ -6,7 +6,7 @@ use crate::env::{Here, Water};
 use crate::layer;
 use crate::sense::Eye;
 use crate::sense::camera::{FAINT, Target, notice, recognise};
-use hd_physics::{Aabb, Hull, Pose, Terrain, Vec2, Vec3, World};
+use hd_physics::{Aabb, Hull, Pose, Terrain, Vec2, Vec3, World, aside};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
@@ -71,6 +71,16 @@ fn side(k: usize) -> Vec2 {
     Vec2::from_angle((90.0 - k as f64 * SECTOR).to_radians())
 }
 
+/// The side a way out from a place leads to.
+pub fn toward(way: Vec2) -> usize {
+    (way.x.atan2(way.y).to_degrees() / SECTOR).round().rem_euclid(SIDES as f64) as usize
+}
+
+/// The compass bearings of sides given as a bit each.
+pub fn bearings(sides: u32) -> impl Iterator<Item = f64> {
+    (0..SIDES).filter(move |k| sides & (1 << k) != 0).map(|k| k as f64 * SECTOR)
+}
+
 /// The way out from a place that nothing blocks and that is nearest to a given one. `hidden` holds the bearings of its blind
 /// sides.
 pub fn beside(way: Vec2, hidden: &[f64]) -> Vec2 {
@@ -133,12 +143,14 @@ pub struct Twin {
     pub ny: usize,
     truth: Vec<Truth>,
     before: Vec<f32>,
-    /// The old map: how high the building over a cell reached, if there was one, and trees; neighbours a fence cuts off (a
-    /// bit each), and metres to the nearest fence.
+    /// The old map: how high the building over a cell reached, if there was one, and trees, masts and frames; walls and
+    /// fences, the neighbours they cut a cell off from (a bit each), and metres to the nearest of them and to the nearest house.
     roof: Vec<Option<f32>>,
     canopy: Vec<f32>,
+    fences: Vec<[Vec2; 2]>,
     fenced: Vec<u8>,
     berth: Vec<f32>,
+    eaves: Vec<f32>,
     /// What can be driven into, the cells under its roof, and those with a road under a roof.
     halls: Vec<Hall>,
     indoors: Vec<bool>,
@@ -158,8 +170,17 @@ pub struct Twin {
 
 impl Twin {
     /// `roof` tells where buildings stood before the disaster and up to what height, `halls` which of them can be entered,
-    /// `fences` lists stretches of wall and fence.
-    pub fn new(world: &World, before: &Terrain, roof: impl Fn(Vec2) -> Option<f64>, halls: Vec<Hall>, fences: impl Iterator<Item = [Vec2; 2]>) -> Self {
+    /// `fences` lists stretches of wall and fence, `houses` the outer walls of buildings, `works` the room that whatever else
+    /// was built there takes up.
+    pub fn new(
+        world: &World,
+        before: &Terrain,
+        roof: impl Fn(Vec2) -> Option<f64>,
+        halls: Vec<Hall>,
+        fences: impl Iterator<Item = [Vec2; 2]>,
+        houses: impl Iterator<Item = [Vec2; 2]>,
+        works: impl Iterator<Item = Aabb>,
+    ) -> Self {
         let size = (before.nx - 1) as f64 * before.cell;
         let nx = (size / CELL) as usize;
         let ny = ((before.ny - 1) as f64 * before.cell / CELL) as usize;
@@ -171,8 +192,10 @@ impl Twin {
             before: Vec::new(),
             roof: Vec::new(),
             canopy: vec![f32::NEG_INFINITY; nx * ny],
+            fences: Vec::new(),
             fenced: vec![0; nx * ny],
             berth: vec![9.0; nx * ny],
+            eaves: vec![9.0; nx * ny],
             halls,
             indoors: Vec::new(),
             through: Vec::new(),
@@ -192,7 +215,11 @@ impl Twin {
         twin.indoors = (0..nx * ny).map(|i| twin.enclosed(twin.centre(i))).collect();
         twin.through = (0..nx * ny).map(|i| twin.halls.iter().any(|h| h.road && inside(&h.outline, twin.centre(i)))).collect();
         fences.for_each(|f| twin.fence(f));
-        world.fixed().iter().filter(|f| f.layer & layer::FOLIAGE != 0).for_each(|f| twin.grow(&f.hull.aabb(&f.pose)));
+        for (i, away) in houses.flat_map(|w| twin.along(w)).collect::<Vec<_>>() {
+            twin.eaves[i] = twin.eaves[i].min(away as f32);
+        }
+        let trees = world.fixed().iter().filter(|f| f.layer & layer::FOLIAGE != 0).map(|f| f.hull.aabb(&f.pose));
+        trees.chain(works).for_each(|a| twin.grow(&a));
         twin.refresh(world, None);
         twin
     }
@@ -211,19 +238,18 @@ impl Twin {
         self.halls.iter().any(|h| inside(&h.outline, p))
     }
 
-    /// Notes how high a tree reaches.
-    fn grow(&mut self, tree: &Aabb) {
-        let cells = |k: usize| ((tree.min[k] - self.origin[k]) / CELL).floor() as i64..=((tree.max[k] - self.origin[k]) / CELL).floor() as i64;
+    /// Notes how high something reaches that an aircraft has to stay above.
+    fn grow(&mut self, by: &Aabb) {
+        let cells = |k: usize| ((by.min[k] - self.origin[k]) / CELL).floor() as i64..=((by.max[k] - self.origin[k]) / CELL).floor() as i64;
         for p in cells(1).flat_map(|y| cells(0).map(move |x| Vec2::new(x as f64 + 0.5, y as f64 + 0.5) * CELL)) {
             if let Some(i) = self.index(self.origin + p) {
-                self.canopy[i] = self.canopy[i].max(tree.max.z as f32);
+                self.canopy[i] = self.canopy[i].max(by.max.z as f32);
             }
         }
     }
 
-    /// Cuts the links between cells on either side of a fence.
-    fn fence(&mut self, [p, q]: [Vec2; 2]) {
-        let side = |a: Vec2, b: Vec2, c: Vec2| (b - a).perp_dot(c - a);
+    /// The cells along a stretch of wall, and how far their middles are from it.
+    fn along(&self, [p, q]: [Vec2; 2]) -> Vec<(usize, f64)> {
         let steps = ((q - p).length() / CELL).ceil().max(1.0) as usize;
         let mut near: Vec<usize> = (0..=steps)
             .flat_map(|s| {
@@ -234,18 +260,21 @@ impl Twin {
             .collect();
         near.sort_unstable();
         near.dedup();
-        for i in near {
-            let c = self.centre(i);
-            let along = ((c - p).dot(q - p) / (q - p).length_squared().max(1e-6)).clamp(0.0, 1.0);
-            self.berth[i] = self.berth[i].min((p.lerp(q, along) - c).length() as f32);
+        near.into_iter().map(|i| (i, aside(self.centre(i), p, q))).collect()
+    }
+
+    /// Cuts the links between cells on either side of a fence.
+    fn fence(&mut self, fence: [Vec2; 2]) {
+        for (i, away) in self.along(fence) {
+            self.berth[i] = self.berth[i].min(away as f32);
             for k in 0..8 {
                 let Some(j) = self.beside(i, k) else { continue };
-                let (a, b) = (self.centre(i), self.centre(j));
-                if side(a, b, p) * side(a, b, q) < 0.0 && side(p, q, a) * side(p, q, b) < 0.0 {
+                if cross([self.centre(i), self.centre(j)], fence) {
                     self.fenced[i] |= 1 << k;
                 }
             }
         }
+        self.fences.push(fence);
     }
 
     fn beside(&self, i: usize, k: usize) -> Option<usize> {
@@ -691,7 +720,7 @@ impl Twin {
         if self.seen[i] >= 0.0 { self.truth[i].top } else { self.roof[i].unwrap_or(self.before[i]) }
     }
 
-    /// The same with the trees.
+    /// The same with trees, masts and frames.
     fn filled(&self, i: usize) -> f64 {
         self.built(i).max(self.canopy[i]) as f64
     }
@@ -704,9 +733,9 @@ impl Twin {
         (0..steps).map(|k| from + way * (k as f64 * CELL * 0.4 / flat)).all(|p| self.index(p.truncate()).is_none_or(|i| p.z > self.built(i) as f64))
     }
 
-    /// Compass bearings from which something that is known to stand there hides a place from an aircraft close by.
-    pub fn hidden(&self, at: Vec3) -> Vec<f64> {
-        (0..SIDES).filter(|k| !self.overlooks(at + (side(*k) * PERCH[0]).extend(PERCH[1]), at)).map(|k| k as f64 * SECTOR).collect()
+    /// The sides, a bit each, from which something that is known to stand there hides a place from an aircraft close by.
+    pub fn hidden(&self, at: Vec3) -> u32 {
+        (0..SIDES).filter(|k| !self.overlooks(at + (side(*k) * PERCH[0]).extend(PERCH[1]), at)).fold(0, |bits, k| bits | 1 << k)
     }
 
     /// The highest of what is known to stand at a place and close by.
@@ -715,20 +744,36 @@ impl Twin {
         near.filter_map(|d| self.index(p + d)).map(|i| self.filled(i)).fold(f64::NEG_INFINITY, f64::max)
     }
 
-    /// Height below which something may stand along a straight line, with room to either side: what is known, and wires
-    /// anywhere.
-    pub fn skyline(&self, from: Vec2, to: Vec2) -> f64 {
-        const WIRES: f64 = 12.0;
+    /// Height below which something may stand along a straight line, with room to either side: what is known, and `wires` as
+    /// high as that above the ground anywhere.
+    pub fn skyline(&self, from: Vec2, to: Vec2, wires: f64) -> f64 {
         let steps = ((to - from).length() / CELL).ceil().max(1.0) as usize;
         let beside = (to - from).normalize_or(Vec2::X).perp() * 2.0 * CELL;
         let line = (0..=steps).flat_map(|k| [-1.0, 0.0, 1.0].map(|s| from.lerp(to, k as f64 / steps as f64) + beside * s));
-        line.filter_map(|p| self.index(p)).map(|i| self.filled(i).max(self.before[i] as f64 + WIRES)).fold(f64::NEG_INFINITY, f64::max)
+        line.filter_map(|p| self.index(p)).map(|i| self.filled(i).max(self.before[i] as f64 + wires)).fold(f64::NEG_INFINITY, f64::max)
     }
 
     /// A way for a small boat that makes `pace` through the water: deep water between the walls, and out of the strongest
     /// current. Through what has been reported as `blocked` only when there is no other way at all.
     pub fn sail(&self, from: Vec2, to: Vec2, near: Option<f64>, water: &Water, pace: f64, blocked: impl Fn(Vec2) -> bool) -> Option<Vec<Vec2>> {
-        let mut way = self.lead(self.launch(from, water)?, to, near, self.sailing(water, pace, blocked))?;
+        let step = self.sailing(water, pace, blocked);
+        let mut tried = Vec::new();
+        let (start, mut way) = self.launch(from, water).into_iter().find_map(|(start, walled)| {
+            if tried.contains(&start) {
+                return None;
+            }
+            // Only when it is shut in, as on top of a wall, it has to get over that to where there is more water.
+            let more = || self.reached(start, f64::INFINITY, &step).len() > tried.len();
+            let way = (!walled || more()).then(|| self.lead(start, to, near, &step)).flatten();
+            if way.is_none() {
+                tried.extend(self.reached(start, f64::INFINITY, &step).into_iter().map(|(i, _)| i));
+            }
+            way.map(|w| (start, w))
+        })?;
+        // What lies straight ahead of there need not do so from here.
+        if way.first().and_then(|p| self.straight(self.index(from)?, self.index(*p)?, &step)).is_none() {
+            way.insert(0, self.centre(start));
+        }
         if near.is_none() && way.last().is_none_or(|p| (*p - to).length() > 0.5) {
             // The last metres, to a roof edge or a car, are the coxswain's to judge.
             way.push(to);
@@ -738,7 +783,7 @@ impl Twin {
 
     /// Places such a boat can get to, and what it costs.
     pub fn afloat(&self, from: Vec2, limit: f64, water: &Water, pace: f64) -> Vec<(Vec2, f64)> {
-        let Some(start) = self.launch(from, water) else { return Vec::new() };
+        let Some((start, _)) = self.launch(from, water).into_iter().next() else { return Vec::new() };
         self.reached(start, limit, self.sailing(water, pace, |_| false)).into_iter().map(|(i, cost)| (self.centre(i), cost)).collect()
     }
 
@@ -749,13 +794,14 @@ impl Twin {
         (self.seen[j] < 0.0 || t.top - t.floor < 0.3 || (t.top as f64) < h.level - 0.4).then_some(h)
     }
 
-    /// The nearest open water, on this side of a wall if there is any.
-    fn launch(&self, from: Vec2, water: &Water) -> Option<usize> {
-        let off = |i: usize| (self.walled(from, self.centre(i)), (self.centre(i) - from).length());
-        (0..self.truth.len()).filter(|i| (self.centre(*i) - from).length() < 7.0 && self.open(*i, water).is_some()).min_by(|a, b| {
-            let (a, b) = (off(*a), off(*b));
-            a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
-        })
+    /// Open water close by to start from, and whether a wall stands before it: what lies on this side first, and the nearest
+    /// first of all.
+    fn launch(&self, from: Vec2, water: &Water) -> Vec<(usize, bool)> {
+        let off = |i: usize| (self.centre(i) - from).length();
+        let mut close: Vec<(usize, bool)> =
+            (0..self.truth.len()).filter(|i| off(*i) < 7.0 && self.open(*i, water).is_some()).map(|i| (i, self.walled(from, self.centre(i)))).collect();
+        close.sort_by(|a, b| a.1.cmp(&b.1).then(off(a.0).total_cmp(&off(b.0))));
+        close
     }
 
     /// What it costs a boat that makes `pace` to go from one cell to its neighbour.
@@ -782,15 +828,16 @@ impl Twin {
             let left = cruise * cruise - h.flow.perp_dot(way).powi(2);
             let headway = h.flow.dot(way) + left.max(0.0).sqrt();
             let toll = if blocked(j) { 40.0 } else { 1.0 };
-            (left > 0.0 && headway > 0.5).then(|| toll * ((cruise / headway).max(1.0) + 0.12 * tight as f64 + 0.25 * (h.flow.length() / 1.3).powi(2) + 0.6 * lee * h.flow.length()))
+            // It does not go scraping along houses where there is room to do without.
+            let scrape = ((1.2 - self.eaves[j] as f64) / 0.8).clamp(0.0, 1.0);
+            (left > 0.0 && headway > 0.5)
+                .then(|| toll * ((cruise / headway).max(1.0) + 1.5 * scrape + 0.12 * tight as f64 + 0.25 * (h.flow.length() / 1.3).powi(2) + 0.6 * lee * h.flow.length()))
         }
     }
 
     /// Whether a wall or fence stands between two places, above water or below.
     pub fn walled(&self, from: Vec2, to: Vec2) -> bool {
-        let n = ((to - from).length() / (CELL * 0.45)).ceil().max(1.0) as usize;
-        let cells: Vec<usize> = (0..=n).filter_map(|i| self.index(from.lerp(to, i as f64 / n as f64))).collect();
-        cells.windows(2).any(|w| w[0] != w[1] && self.toward(w[0], w[1]).is_some_and(|k| self.fenced[w[0]] & (1 << k) != 0))
+        self.fences.iter().any(|f| cross([from, to], *f))
     }
 
     fn cuts_corner(&self, i: usize, k: usize) -> bool {
@@ -802,8 +849,19 @@ impl Twin {
     fn lead(&self, start: usize, to: Vec2, near: Option<f64>, step: impl Fn(usize, usize, usize) -> Option<f64>) -> Option<Vec<Vec2>> {
         let tries = near.map_or(vec![CELL * 0.75, 4.0, 7.0], |r| (0..=4).map(|k| r.max(CELL * 0.75) + k as f64).collect());
         let hidden = self.index(to).filter(|i| near.is_some() && self.indoors[*i]);
-        let find = |r: f64| self.search(start, to, r, |i| (self.centre(i) - to).length() <= r && hidden.is_none_or(|goal| self.shows(i, goal, false)), &step);
-        let (path, exact) = tries.iter().find_map(|r| find(*r).map(|p| (p, near.is_none() && *r < CELL)))?;
+        let find = |r: f64| {
+            let there = |i: usize| (self.centre(i) - to).length() <= r && hidden.is_none_or(|goal| self.shows(i, goal, false));
+            // Where nothing close to it can be entered at all, there is no need to go through everything else first.
+            let enters = |j: usize| j == start || (0..8).any(|k| self.beside(j, opposite(k)).is_some_and(|i| step(i, j, k).is_some()));
+            let around = (r / CELL).ceil() as i64;
+            let near = (-around..=around).flat_map(|y| (-around..=around).map(move |x| Vec2::new(x as f64, y as f64) * CELL)).filter_map(|d| self.index(to + d));
+            near.into_iter().any(|j| there(j) && enters(j)).then(|| self.search(start, to, r, there, &step)).flatten()
+        };
+        let (path, exact) = find(tries[0]).map(|p| (p, near.is_none())).or_else(|| {
+            // No way even with the widest: none with those in between.
+            let widest = find(tries[tries.len() - 1])?;
+            Some((tries[1..tries.len() - 1].iter().find_map(|r| find(*r)).unwrap_or(widest), false))
+        })?;
         if near.is_some() && path.len() == 1 {
             return Some(vec![self.centre(path[0])]);
         }
@@ -927,6 +985,14 @@ impl Twin {
             })
             .collect()
     }
+}
+
+/// Whether two stretches cross or touch: between two walls that meet at a corner nothing slips through.
+fn cross([a, b]: [Vec2; 2], [p, q]: [Vec2; 2]) -> bool {
+    const TOUCH: f64 = 0.01;
+    let side = |a: Vec2, b: Vec2, c: Vec2| (b - a).perp_dot(c - a);
+    let ends = || [aside(a, p, q), aside(b, p, q), aside(p, a, b), aside(q, a, b)];
+    side(a, b, p) * side(a, b, q) < 0.0 && side(p, q, a) * side(p, q, b) < 0.0 || ends().iter().any(|d| *d < TOUCH)
 }
 
 fn opposite(k: usize) -> usize {

@@ -1,0 +1,272 @@
+//! Orders no mission depends on. Programs give them all the same.
+
+mod shared;
+
+use hd_sim::Sim;
+use hd_sim::log::{Fact, Mark};
+use hd_sim::order::{Order, Refusal, Stop};
+use hd_sim::physics::{Fixed, Hull, Pose, Quat, Vec2, Vec3};
+use hd_sim::unit::Hands;
+use hd_sim::vehicle::Mode;
+use hd_sim::view::Board;
+use hd_sim::{Surface, layer};
+use shared::*;
+use std::sync::Arc;
+
+/// Neither through the trees nor out of sight, whatever it is told. What stands in the way it rises over: on the way out there
+/// are three roofs just as high as it flies.
+#[test]
+fn an_aircraft_returns_at_the_height_it_is_told() {
+    let transit = |unit: &str, height: f64| Order::Transit { unit: unit.into(), height };
+    for (told, kept) in [(28.0, 28.0), (5.0, 15.0)] {
+        let mut s = open("field/start", |_| {});
+        let home = s.units[0].nav.pos;
+        s.order(transit("tsubame", told)).expect("an aircraft");
+        aloft(&mut s, "tsubame", 8.0);
+        s.order(go("tsubame", stop(home.truncate() + Vec2::new(0.0, 90.0), 8.0, 10.0))).expect("a way");
+        s.run(24.0);
+        assert!((s.units[0].nav.pos - home - Vec3::new(0.0, 90.0, 8.0)).length() < 1.0, "past the roofs");
+        s.order(Order::Mode { unit: "tsubame".into(), mode: Mode::Home }).expect("a way home");
+        let mut top = 0.0f64;
+        while s.units[0].airborne() && s.time < 150.0 {
+            s.run(0.5);
+            top = top.max(s.units[0].nav.pos.z - home.z);
+        }
+        println!("told {told}: at most {top:.1} m up, down after {:.0} s, {:.2} m from where it had started", s.time, (s.units[0].nav.pos - home).length());
+        assert!((top - kept).abs() < 2.0);
+        assert!((s.units[0].nav.pos - home).length() < 1.0);
+    }
+    let mut s = open("field/start", |_| {});
+    s.order(transit("tsubame", 900.0)).expect("an aircraft");
+    assert_eq!(Board::of(&s).units[0].transit, Some(150.0));
+    assert_eq!(s.order(transit("mogura", 30.0)), Err(Refusal::NotFitted));
+}
+
+/// Neither an order nor the sticks take it beyond the height that the autopilot is limited to, and nothing off the map.
+#[test]
+fn an_aircraft_keeps_below_its_ceiling_and_on_the_map() {
+    for (what, order) in [
+        ("sent", go("tsubame", Stop { z: Some(1000.0), ..stop(Vec2::new(-63.0, 16.0), 0.0, 10.0) })),
+        ("steered", Order::Hands { unit: "tsubame".into(), hands: Hands { z: 1.0, ..Hands::default() } }),
+    ] {
+        let mut s = open("field/start", |_| {});
+        let home = s.units[0].nav.pos.z;
+        aloft(&mut s, "tsubame", 30.0);
+        let mut top = 0.0f64;
+        for k in 0..100 {
+            // Sticks nobody holds any more are let go.
+            if k == 0 || what == "steered" {
+                s.order(order.clone()).expect("in the air");
+            }
+            s.run(0.5);
+            top = top.max(s.units[0].nav.pos.z - home);
+        }
+        println!("{what} up: at most {top:.1} m");
+        assert!((148.0..151.0).contains(&top));
+        // Nor does something in its way that is higher still.
+        let at = s.units[0].nav.pos;
+        let hull = Arc::new(Hull::cuboid(Vec3::new(60.0, 0.5, 30.0)));
+        s.world.fix(Fixed { hull, pose: Pose::at(at + Vec3::new(0.0, 40.0, 5.0)), material: Surface::Concrete.material(), layer: layer::SCENERY, tag: 0 });
+        s.order(go("tsubame", stop(at.truncate() + Vec2::new(0.0, 80.0), 150.0, 10.0))).expect("in the air");
+        for _ in 0..40 {
+            s.run(0.5);
+            top = top.max(s.units[0].nav.pos.z - home);
+        }
+        println!("... and before a wall at {top:.1} m, {:.1} m from it", 40.0 - (s.units[0].nav.pos - at).y);
+        assert!(top < 151.0 && s.units[0].harm.is_none());
+        assert_eq!(s.order(go("tsubame", stop(Vec2::new(5000.0, 0.0), 30.0, 10.0))), Err(Refusal::Outside));
+    }
+}
+
+/// Between two places it climbs over what the map shows there if it is told to, a steel frame as well as a house, only as high
+/// as it takes and never above its ceiling.
+#[test]
+fn an_aircraft_climbs_over_what_the_map_shows() {
+    let mut s = open("rtf/joint", |_| {});
+    let home = s.units[0].nav.pos.z;
+    let plant = s.site.spec.places.iter().find(|p| p.name.en == "Plant").expect("a steel frame").at.truncate();
+    let top = s.twin.top(plant) - home;
+    aloft(&mut s, "tobi", 20.0);
+    let sides = [-1.0, 1.0].map(|side| stop(plant + Vec2::new(30.0, 24.0) * side, 20.0, 9.0));
+    s.order(Order::Go { unit: "tobi".into(), route: vec![sides[1], sides[0]], over: true }).expect("a way");
+    let (mut above, mut most) = (f64::INFINITY, 0.0f64);
+    while !Board::of(&s).units[0].route.is_empty() && s.time < 120.0 {
+        s.run(0.5);
+        let at = s.units[0].nav.pos;
+        most = most.max(at.z - home);
+        if (at.truncate() - plant).length() < 12.0 {
+            above = above.min(at.z - home - top);
+        }
+    }
+    let end = s.units[0].nav.pos - Vec3::new(sides[0].x, sides[0].y, home + 20.0);
+    println!("{top:.1} m high: {above:.1} m above it at least, {most:.1} m at most, {:.1} m off at {:.0} s", end.length(), s.time);
+    assert!(top > 30.0 && above > 3.0 && most < top + 9.0 && end.length() < 1.0);
+    // Had it started at the bottom of a deep valley, the way back would lead too high.
+    s.units[0].home.z -= 130.0;
+    assert_eq!(s.order(Order::Go { unit: "tobi".into(), route: vec![sides[1]], over: true }), Err(Refusal::NoRoute { look: None }));
+}
+
+/// Sent somewhere without a height, it keeps the one it has, and rises only over what stands on the way. From the ground it sets
+/// out above low houses.
+#[test]
+fn an_aircraft_sent_without_a_height_keeps_the_one_it_has() {
+    let mut s = open("rtf/joint", |_| {});
+    let home = s.units[0].nav.pos;
+    let plant = s.site.spec.places.iter().find(|p| p.name.en == "Plant").expect("a steel frame").at.truncate();
+    let top = s.twin.top(plant) - home.z;
+    let fly = |s: &mut Sim, order: Order| {
+        s.order(order).expect("a way");
+        let mut above = f64::INFINITY;
+        while !Board::of(s).units[0].route.is_empty() && s.time < 300.0 {
+            s.run(0.5);
+            let at = s.units[0].nav.pos;
+            if (at.truncate() - plant).length() < 12.0 {
+                above = above.min(at.z - home.z - top);
+            }
+        }
+        (s.units[0].nav.pos.z - home.z, above)
+    };
+    let reach = |to: Vec2| Order::Reach { unit: "tobi".into(), x: to.x, y: to.y, z: None, speed: Some(9.0), near: None };
+    let [near, far] = [1.0, -1.0].map(|side| plant + Vec2::new(30.0, 24.0) * side);
+    s.order(Order::Check { unit: "tobi".into() }).expect("ready");
+    let (first, _) = fly(&mut s, reach(home.truncate() + Vec2::new(14.0, 0.0)));
+    fly(&mut s, Order::Go { unit: "tobi".into(), route: vec![stop(near, 6.0, 9.0)], over: true });
+    let (last, above) = fly(&mut s, reach(far));
+    println!("from the ground at {first:.1} m; from 6 m over {top:.1} m with {above:.1} m to spare, and there at {last:.1} m");
+    assert!((first - 20.0).abs() < 1.0 && above > 3.0 && (last - 6.0).abs() < 1.0);
+}
+
+/// Of two aircraft in the air, the one that can see it does.
+#[test]
+fn an_aircraft_passes_on_a_robot_behind_the_houses() {
+    let mut s = open("minase/quake", |scenario| {
+        let mut other = scenario.units[0].clone();
+        (other.id, other.at) = ("above".into(), other.at + Vec2::new(-8.0, 0.0));
+        scenario.units.push(other);
+    });
+    let relay = |unit: &str, on: bool| Order::Relay { unit: unit.into(), on };
+    let at = Vec2::new(18.0, -58.0);
+    let ground = s.footing(at);
+    place(&mut s, 1, at.extend(ground + 0.12), Quat::IDENTITY);
+    let link = |s: &mut Sim, what: &str| {
+        s.run(3.0);
+        let l = s.units[1].link;
+        println!("{what}: {:.2}{}", l.video, if l.relayed { " through an aircraft" } else { "" });
+        (l.video, l.relayed)
+    };
+    let alone = link(&mut s, "alone");
+    assert!(alone.0 < 0.3 && !alone.1);
+    // The first one stays low beside the command post, where it sees no more than the antenna does.
+    aloft(&mut s, "tobi", 3.0);
+    let low = link(&mut s, "one low");
+    assert!(low.0 < 0.3);
+    aloft(&mut s, "above", 40.0);
+    s.order(go("above", stop(Vec2::new(40.0, -30.0), 40.0, 10.0))).expect("a way");
+    s.run(12.0);
+    let high = link(&mut s, "one above");
+    assert!(high.0 > 0.8 && high.1);
+    s.order(relay("above", false)).expect("an aircraft");
+    let off = link(&mut s, "switched off");
+    assert!(off.0 < 0.3 && !off.1);
+    s.order(relay("above", true)).expect("an aircraft");
+    assert!(link(&mut s, "switched on").1);
+    assert_eq!(s.order(relay("mogura", true)), Err(Refusal::NotFitted));
+}
+
+/// By hand to any angle, one end or both, and back to finding its own way with them.
+#[test]
+fn flippers_go_where_they_are_told() {
+    let mut s = open("field/start", |_| {});
+    let mut flip = |front: Option<f64>, rear: Option<f64>| {
+        s.order(Order::Flippers { unit: "mogura".into(), front, rear }).expect("a robot");
+        s.run(4.0);
+        let u = &Board::of(&s).units[1];
+        println!("{front:?} {rear:?}: {:.2?}, hull {:.2} m up", u.flippers.expect("a robot"), u.height);
+        (u.flippers.expect("a robot"), u.height)
+    };
+    let near = |is: [f64; 4], front: f64, rear: f64| is.into_iter().zip([front, front, rear, rear]).all(|(a, b)| (a - b).abs() < 0.05);
+    let (folded, low) = flip(None, None);
+    assert!(near(flip(Some(0.6), Some(0.1)).0, 0.6, 0.1));
+    assert!(near(flip(None, Some(0.9)).0, 0.6, 0.9), "the other end stays as it is");
+    let (down, high) = flip(Some(-0.7), Some(-0.7));
+    assert!(near(down, -0.7, -0.7) && high > low + 0.1, "it stands on its tips");
+    assert!(near(flip(Some(9.0), Some(9.0)).0, 1.5, 1.5), "no further than they go");
+    assert_eq!(flip(None, None).0.map(|a| (a * 20.0).round()), folded.map(|a| (a * 20.0).round()));
+    assert_eq!(s.order(Order::Flippers { unit: "tsubame".into(), front: None, rear: None }), Err(Refusal::NotFitted));
+}
+
+/// Raised, a robot's camera sees over what hides somebody from it.
+#[test]
+fn a_mast_shows_what_lies_behind_a_wall() {
+    let mast = |unit: &str, up: f64| Order::Mast { unit: unit.into(), up };
+    let mut s = open("field/start", |_| {});
+    let who = s.people[0].at;
+    let from = who.truncate() + Vec2::new(-5.0, 0.0);
+    let ground = s.footing(from);
+    s.world.fix(Fixed {
+        hull: Arc::new(Hull::cuboid(Vec3::new(0.1, 3.0, 0.31))),
+        pose: Pose::at((from + Vec2::new(2.0, 0.0)).extend(ground + 0.31)),
+        material: Surface::Concrete.material(),
+        layer: layer::SCENERY,
+        tag: 0,
+    });
+    s.order(Order::Check { unit: "mogura".into() }).expect("ready");
+    s.run(8.0);
+    place(&mut s, 1, from.extend(ground + 0.12), Quat::IDENTITY);
+    s.run(1.0);
+    s.order(Order::Track { unit: "mogura".into(), at: Some(who) }).expect("a camera");
+    let mut raise = |up: f64| {
+        s.order(mast("mogura", up)).expect("a mast");
+        s.run(6.0);
+        let u = &s.units[1];
+        let (pose, seen) = (u.frame(&s.world), u.watch.sightings.iter().any(|v| (v.at - who).length() < 1.5));
+        let height = u.eye.pose(&pose).p.z - ground;
+        println!("mast at {:.2}: camera {height:.2} m above the ground, {}", u.mast, if seen { "sees them" } else { "sees nobody" });
+        (height, seen)
+    };
+    let (low, hidden) = raise(-1.0);
+    let (high, shown) = raise(9.0);
+    assert!((high - low - 0.75).abs() < 0.05, "no further than it goes");
+    assert!(!hidden && shown);
+    assert_eq!(s.order(mast("tsubame", 1.0)), Err(Refusal::NotFitted));
+}
+
+/// A crew that finds nobody comes back and says so, and is not sent there again once the mark is gone. A danger that is none
+/// it strikes off itself.
+#[test]
+fn wrong_reports_are_taken_back() {
+    let mut s = open("minase/quake", |_| {});
+    let base = s.scenario.base;
+    let pin = |s: &mut Sim, mark: Mark, at: Vec2| {
+        let at = at.extend(s.footing(at));
+        s.order(Order::Pin { mark, at }).expect("a map");
+        s.reports.len() - 1
+    };
+    let send = |crew: &str, report: usize| Order::Send { crew: crew.into(), report };
+    let nobody = pin(&mut s, Mark::Person, base + Vec2::new(-14.0, 8.0));
+    let nothing = pin(&mut s, Mark::Hazard, base + Vec2::new(12.0, 14.0));
+    s.order(send("alpha", nobody)).expect("a way");
+    s.order(send("bravo", nothing)).expect("a way");
+    assert_eq!(s.order(send("alpha", nothing)), Err(Refusal::CrewBusy));
+    s.run(60.0);
+    let vain = |report: usize| count(&s, |f| matches!(f, Fact::NothingThere { report: r, .. } if *r == report));
+    assert_eq!((vain(nobody), vain(nothing)), (1, 1));
+    assert!(s.crews.iter().all(|c| c.free()), "back and ready");
+    let open: Vec<usize> = Board::of(&s).reports.iter().map(|r| r.id).collect();
+    assert_eq!(open, [nobody], "who may still lie there is for the command post to say");
+    s.order(Order::Unmark { report: nobody }).expect("a mark");
+    assert!(Board::of(&s).reports.is_empty());
+    assert_eq!(s.order(send("alpha", nobody)), Err(Refusal::NoSuch { name: nobody.to_string() }));
+}
+
+/// Whether a way is clear or blocked counts by what is really there.
+#[test]
+fn marks_for_ways_are_right_or_wrong() {
+    let mut s = open("minase/quake", |_| {});
+    let (free, ruin) = (s.scenario.base, s.people[who(&s, "haruko")].at.truncate());
+    for (mark, at, right) in [(Mark::Clear, free, true), (Mark::Blocked, free, false), (Mark::Clear, ruin, false), (Mark::Blocked, ruin, true)] {
+        s.order(Order::Pin { mark, at: at.extend(s.footing(at)) }).expect("a map");
+        let hit = s.log.entries.iter().rev().find_map(|e| if let Fact::Marked { hit, .. } = e.fact { Some(hit) } else { None });
+        assert_eq!(hit, Some(right), "{mark:?} at {at:.0}");
+    }
+}

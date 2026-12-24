@@ -4,20 +4,40 @@ use crate::env::Water;
 use crate::layer;
 use crate::log::{Fact, Mark};
 use crate::ops::clues::FOUND;
-use crate::ops::crews;
+use crate::ops::{crews, help};
 use crate::order::{Order, Refusal, Stop};
 use crate::people::Stage;
+use crate::scenario::Posture;
 use crate::sim::{Report, Sim};
 use crate::unit::{Craft, Item, Model};
 use crate::vehicle::coxswain::{berths, lane};
+use crate::vehicle::pilot::CEILING;
 use crate::vehicle::{Course, Fix, Mode, Nav, Waypoint};
-use hd_physics::{Vec2, Vec3};
+use hd_physics::{Vec2, Vec3, aside};
 use std::f64::consts::FRAC_PI_2;
 
 /// Seconds a battery change takes.
 const SERVICE: f64 = 30.0;
-/// Room an aircraft leaves above whatever may stand on its way, m.
+/// Room an aircraft leaves above whatever may stand on its way, and room it leaves people beyond what its downwash
+/// reaches, m.
 const CLEARANCE: f64 = 5.0;
+const SPARE: f64 = 3.0;
+/// Height at which an aircraft sets out if none is given, m.
+const FIRST: f64 = 20.0;
+/// A step so short needs no climb, and on one a little longer wires would have been seen, m; elsewhere they are strung up to
+/// this height above the ground.
+const NEXT: [f64; 2] = [5.0, 12.0];
+const WIRES: f64 = 12.0;
+/// Room a boat leaves people in the water unless it is them it goes to, m.
+const WAKE: f64 = 5.0;
+/// Half the width of the widest picture, where half its height is one.
+const WIDEST: f64 = 4.0;
+/// Marks closer together than this are about the same thing, m.
+const SAME: f64 = 3.0;
+/// From farther away than this nobody has got anywhere near a place, m.
+const LOOSE: f64 = 100.0;
+/// Farther off than anything there is to see or to hit, m.
+const HORIZON: f64 = 1e4;
 /// Charge below which no flight starts.
 const RESERVE: f64 = 0.20;
 /// Radiant heat, kW/m2, and air, C, that a robot is kept out of.
@@ -25,6 +45,16 @@ const SEAR: f64 = 5.0;
 const SCALD: f64 = 130.0;
 
 type Outcome = Result<(), Refusal>;
+
+/// A height above or below the place of take-off that may be asked for.
+fn limited(z: f64) -> f64 {
+    z.clamp(-CEILING, CEILING)
+}
+
+/// A place to turn a camera or a nozzle to.
+fn sight(at: Vec3) -> Vec3 {
+    at.clamp(Vec3::splat(-HORIZON), Vec3::splat(HORIZON))
+}
 
 impl Sim {
     pub fn order(&mut self, order: Order) -> Outcome {
@@ -54,7 +84,7 @@ impl Sim {
             Order::TakeOff { unit, height } => {
                 let k = self.ready(&unit)?;
                 self.cleared(k)?;
-                self.launch(k, |c, nav| c.take_off(height.clamp(1.5, 150.0), nav))
+                self.launch(k, |c, nav| c.take_off(height.clamp(1.5, CEILING), nav))
             }
             Order::Mode { unit, mode } => {
                 let k = self.ready(&unit)?;
@@ -64,26 +94,37 @@ impl Sim {
                 let k = self.ready(&unit)?;
                 self.mode(k, Mode::Hold)
             }
-            Order::Go { unit, route } => {
+            Order::Go { unit, mut route, over } => {
                 let k = self.ready(&unit)?;
+                for s in &mut route {
+                    self.within(Vec2::new(s.x, s.y))?;
+                    s.z = s.z.map(limited);
+                }
+                if over && matches!(self.units[k].craft, Craft::Air(_)) {
+                    route = self.over(k, &route)?;
+                }
                 self.go(k, &route)
             }
             Order::Reach { unit, x, y, z, speed, near } => {
                 let k = self.ready(&unit)?;
-                let to = Vec2::new(x, y);
-                let route: Vec<Stop> = match &self.units[k].craft {
-                    Craft::Air(_) => self.hop(k, to, z, near),
-                    _ => self.way(k, to, near)?.into_iter().map(|p| (p, None)).collect(),
-                }
-                .into_iter()
-                .map(|(p, z)| Stop { x: p.x, y: p.y, z, speed, heading: None, pause: 0.0 })
-                .collect();
+                let (to, z, near) = (Vec2::new(x, y), z.map(limited), near.map(|r| r.clamp(0.0, LOOSE)));
+                self.within(to)?;
+                let stop = |p: Vec2, z: Option<f64>| Stop { x: p.x, y: p.y, z, speed, heading: None, pause: 0.0 };
+                let route = if let Craft::Air(_) = &self.units[k].craft {
+                    let at = self.units[k].nav.pos.truncate();
+                    let to = to - (to - at).clamp_length_max(near.unwrap_or(0.0));
+                    let (base, now) = self.level(k);
+                    let low = (self.twin.top(to) + CLEARANCE).max(self.spared(to, to)) - base;
+                    self.over(k, &[stop(to, Some(z.unwrap_or(now).max(low)))])?
+                } else {
+                    self.way(k, to, near)?.into_iter().map(|p| stop(p, None)).collect()
+                };
                 self.go(k, &route)
             }
             Order::Transit { unit, height } => {
                 let k = self.ready(&unit)?;
                 let Craft::Air(c) = &mut self.units[k].craft else { return Err(Refusal::NotFitted) };
-                c.pilot.transit = height.clamp(15.0, 150.0);
+                c.pilot.transit = height.clamp(15.0, CEILING);
                 Ok(())
             }
             Order::Look { unit, yaw, pitch, fov, pan } => {
@@ -97,7 +138,7 @@ impl Sim {
             }
             Order::Track { unit, at } => {
                 let k = self.ready(&unit)?;
-                self.units[k].gaze = at;
+                self.units[k].gaze = at.map(sight);
                 self.units[k].eye.pan = 0.0;
                 Ok(())
             }
@@ -149,7 +190,7 @@ impl Sim {
             Order::Hose { unit, on, at, auto } => {
                 let k = self.ready(&unit)?;
                 let n = self.units[k].nozzle.as_mut().ok_or(Refusal::NotFitted)?;
-                (n.open, n.on, n.auto) = (on && !auto, at.filter(|_| !auto), on && auto);
+                (n.open, n.on, n.auto) = (on && !auto, at.filter(|_| !auto).map(sight), on && auto);
                 Ok(())
             }
             Order::Release { unit, item } => {
@@ -166,6 +207,8 @@ impl Sim {
                 self.mark(k, mark, at)
             }
             Order::Pin { mark, at } => {
+                self.within(at.truncate())?;
+                let at = sight(at);
                 self.report(mark, at, None);
                 Ok(())
             }
@@ -258,6 +301,11 @@ impl Sim {
         }
     }
 
+    /// Nobody is sent beyond the edge of the map, and nothing is marked there.
+    fn within(&self, p: Vec2) -> Outcome {
+        self.twin.index(p).map(|_| ()).ok_or(Refusal::Outside)
+    }
+
     fn find(&self, report: usize) -> Outcome {
         match self.reports.get(report) {
             Some(r) if !r.gone => Ok(()),
@@ -348,14 +396,13 @@ impl Sim {
 
     fn go(&mut self, k: usize, route: &[Stop]) -> Outcome {
         let Some(first) = route.first() else { return self.mode(k, Mode::Hold) };
+        let (base, now) = self.level(k);
         let u = &mut self.units[k];
         let nav = u.nav;
         match &mut u.craft {
             Craft::Air(c) => {
                 let grounded = !c.flying();
-                let base = if grounded { nav.pos.z } else { c.pilot.home.z };
-                let now = if grounded { 20.0 } else { nav.pos.z - base };
-                let speed = (c.frame.speed * 0.55).min(10.0);
+                let most = c.frame.speed;
                 let mut points: Vec<Waypoint> = Vec::new();
                 if grounded {
                     self.cleared(k)?;
@@ -363,7 +410,7 @@ impl Sim {
                 }
                 points.extend(route.iter().map(|s| Waypoint {
                     at: Vec3::new(s.x, s.y, base + s.z.unwrap_or(now)),
-                    speed: s.speed.unwrap_or(speed),
+                    speed: s.speed.unwrap_or((most * 0.55).min(10.0)).clamp(0.3, most),
                     yaw: s.heading.map(|h| FRAC_PI_2 - h.to_radians()),
                     pause: s.pause,
                 }));
@@ -380,27 +427,50 @@ impl Sim {
         }
     }
 
-    /// Through the air: up first until nothing that may stand in between is in the way, then across, then to the height
-    /// asked for. Heights are above the point it took off from.
-    fn hop(&self, k: usize, to: Vec2, z: Option<f64>, near: Option<f64>) -> Vec<(Vec2, Option<f64>)> {
+    /// What the heights of an aircraft's route count from, and the one it flies at where none is given: its present one, or
+    /// well above the ground if that is where it still stands.
+    fn level(&self, k: usize) -> (f64, f64) {
         let u = &self.units[k];
-        let at = u.nav.pos;
-        let base = if u.airborne() { u.home.z } else { at.z };
-        let here = at.truncate();
-        let to = to - (to - here).clamp_length_max(near.unwrap_or(0.0));
-        let z = z.map(|z| z.max(self.twin.top(to) + CLEARANCE - base));
-        let high = (at.z - base).max(self.twin.skyline(here, to) + CLEARANCE - base).max(z.unwrap_or(f64::NEG_INFINITY));
+        match &u.craft {
+            Craft::Air(c) if c.flying() => (u.home.z, u.nav.pos.z - u.home.z),
+            _ => (u.nav.pos.z, FIRST),
+        }
+    }
+
+    /// The same route, but above whatever may stand on the way: up first, then across, and only there down to the height
+    /// asked for. There is none over what is higher than it may fly.
+    fn over(&self, k: usize, route: &[Stop]) -> Result<Vec<Stop>, Refusal> {
+        let (base, now) = self.level(k);
+        let mut from = self.units[k].nav.pos;
         let mut out = Vec::new();
-        if (to - here).length() > 5.0 {
-            if high > at.z - base + 1.0 {
-                out.push((here, Some(high)));
+        for s in route {
+            let to = Vec3::new(s.x, s.y, base + s.z.unwrap_or(now));
+            let (here, there) = (from.truncate(), to.truncate());
+            let far = (there - here).length();
+            if far > NEXT[0] {
+                let wires = if far > NEXT[1] { WIRES } else { 0.0 };
+                let safe = to.z.max(self.twin.skyline(here, there, wires) + CLEARANCE).max(self.spared(here, there));
+                if safe > base + CEILING {
+                    return Err(Refusal::NoRoute { look: None });
+                }
+                let via = |p: Vec2| Stop { x: p.x, y: p.y, z: Some(safe - base), heading: None, pause: 0.0, ..*s };
+                out.extend((safe > from.z + 1.0).then(|| via(here)));
+                out.extend((safe > to.z + 1.0).then(|| via(there)));
             }
-            out.push((to, Some(high)));
+            out.push(Stop { z: Some(to.z - base), ..*s });
+            from = to;
         }
-        if out.is_empty() || z.is_some_and(|z| z < high) {
-            out.push((to, Some(z.unwrap_or(at.z - base))));
-        }
-        out
+        Ok(out)
+    }
+
+    /// The height from which the downwash spares everybody known to be on or beside a straight line.
+    fn spared(&self, from: Vec2, to: Vec2) -> f64 {
+        self.found().filter(|(p, _)| aside(p.truncate(), from, to) < help::WASH[0] + SPARE).map(|(p, _)| p.z + help::WASH[1] + SPARE).fold(f64::NEG_INFINITY, f64::max)
+    }
+
+    /// Everybody who has been found and is still there, as the map has them.
+    fn found(&self) -> impl Iterator<Item = (Vec3, Posture)> {
+        self.people.iter().enumerate().filter(|(_, p)| (Stage::Located..Stage::Safe).contains(&p.stage) && p.aboard.is_none()).map(|(i, p)| (self.placed(i), p.posture))
     }
 
     /// Whether a robot had better not go there: reported as blocked, or so near a fire that it would not last.
@@ -416,7 +486,7 @@ impl Sim {
             Craft::Air(_) => None,
             Craft::Ground(_) => self.twin.drive(from, to, near, self.water.as_ref(), |p| self.blocked(p)),
             Craft::Sea(b) => self.water.as_ref().and_then(|w| {
-                let sail = |to: Vec2, near: Option<f64>| self.twin.sail(from, to, near, w, b.pace(), |p| self.blocked(p));
+                let sail = |to: Vec2, near: Option<f64>| self.sail(from, to, near, w, b.pace());
                 match near {
                     Some(r) if r < 4.0 && (to - from).length() < 12.0 => self.moor(from, to, r, w, b.pace()).or_else(|| sail(to, None)),
                     _ => sail(to, near),
@@ -424,6 +494,13 @@ impl Sim {
             }),
         };
         way.filter(|w| !w.is_empty()).ok_or(Refusal::NoRoute { look: None })
+    }
+
+    /// By boat, well clear of whoever is in the water and not where it is going.
+    fn sail(&self, from: Vec2, to: Vec2, near: Option<f64>, w: &Water, pace: f64) -> Option<Vec<Vec2>> {
+        let afloat = |(p, posture): (Vec3, Posture)| matches!(posture, Posture::Floating | Posture::Clinging).then(|| p.truncate());
+        let others: Vec<Vec2> = self.found().filter_map(afloat).filter(|p| (*p - to).length() > WAKE).collect();
+        self.twin.sail(from, to, near, w, pace, |p| self.blocked(p) || others.iter().any(|q| (*q - p).length() < WAKE))
     }
 
     /// How a boat that is close enough to see it all comes to lie beside somebody: straight, or round what lies between.
@@ -436,7 +513,7 @@ impl Sim {
             }
             let gates = around.iter().filter(|(p, _)| (*p - spot).length() < 3.0 && clear(*p, spot));
             let gate = gates.min_by(|a, b| a.1.total_cmp(&b.1))?.0;
-            let mut way = self.twin.sail(from, gate, None, w, pace, |p| self.blocked(p))?;
+            let mut way = self.sail(from, gate, None, w, pace)?;
             way.push(spot);
             Some(way)
         })
@@ -484,7 +561,8 @@ impl Sim {
         let place = match boxed.filter(|_| mark == Mark::Person) {
             Some(s) => (s.at, s.person),
             None => {
-                let hit = self.world.ray(pose.p, u.eye.ray(&pose, at), 600.0, layer::SOLID, Some(u.body())).ok_or(Refusal::NothingInView)?;
+                let shown = at.x.abs() < WIDEST && at.y.abs() <= 1.0 + margin;
+                let hit = shown.then(|| self.world.ray(pose.p, u.eye.ray(&pose, at), 600.0, layer::SOLID, Some(u.body()))).flatten().ok_or(Refusal::NothingInView)?;
                 (hit.point, self.meant(|at| (at - hit.point).length(), 3.0).filter(|_| mark == Mark::Person))
             }
         };
@@ -501,15 +579,23 @@ impl Sim {
         (0..self.people.len()).filter(near).min_by(|a, b| order(a).0.cmp(&order(b).0).then(order(a).1.total_cmp(&order(b).1)))
     }
 
+    /// Who was on the map right there until their report was struck off, wherever they may have drifted since.
+    fn struck(&self, at: Vec3) -> Option<usize> {
+        let listed = |i: usize| self.reports.iter().any(|r| !r.gone && r.person == Some(i));
+        let lost = |i: &usize| (Stage::Located..Stage::Extracting).contains(&self.people[*i].stage) && !listed(*i);
+        let far = |i: usize| (self.placed(i) - at).length();
+        (0..self.people.len()).filter(lost).filter(|i| far(*i) < SAME).min_by(|a, b| far(*a).total_cmp(&far(*b)))
+    }
+
     /// Adds an entry to the shared map, merging it with one already there.
     pub fn report(&mut self, mark: Mark, at: Vec3, person: Option<usize>) -> usize {
         let flat = at.truncate();
         let seen = person.is_some();
-        let person = person.or_else(|| self.meant(|at| (at.truncate() - flat).length(), 6.0).filter(|_| mark == Mark::Person));
+        let person = person.or_else(|| (mark == Mark::Person).then(|| self.struck(at).or_else(|| self.meant(|at| (at.truncate() - flat).length(), 6.0))).flatten());
         if mark == Mark::Person {
             self.ops.clues.answer(at);
         }
-        if let Some(r) = self.reports.iter_mut().find(|r| !r.gone && r.mark == mark && r.person == person && (person.is_some() || (r.at - at).length() < 3.0)) {
+        if let Some(r) = self.reports.iter_mut().find(|r| !r.gone && r.mark == mark && r.person == person && (person.is_some() || (r.at - at).length() < SAME)) {
             // Somebody pinned again beside where they are on the map has not moved.
             if seen || person.is_none() || (r.at - at).length() > FOUND[0] {
                 r.at = at;

@@ -108,6 +108,11 @@ impl Credit {
 const SWEPT: f64 = 0.6;
 
 impl Site {
+    /// Whether a collapsed building stands so close.
+    pub fn ruined(&self, p: Vec2, within: f64) -> bool {
+        self.buildings.iter().any(|b| b.ruin.is_some() && b.covers(p, within))
+    }
+
     /// Reads a bundle. `after` names the terrain left by the disaster; `falls` lists collapsed buildings.
     pub fn load(root: &Path, after: Option<&str>, falls: &HashMap<String, Fall>, ruins: Option<&Path>) -> Result<Self, Fault> {
         let mut spec: Spec = read_json(&root.join("site.json"))?;

@@ -130,9 +130,20 @@ fn novices_manage() {
     });
 }
 
+/// The steps suggested are enough even when nobody at the command post sorts people and sends crews for them.
+#[test]
+fn novices_manage_alone() {
+    std::thread::scope(|s| {
+        // In the flood the boat once lay in a corner between two walls and found no way out.
+        for (name, seed) in [("minase/quake", 7), ("minase/flood", 64), ("minase/fire", 3), ("field/start", 5), ("rtf/joint", 3)] {
+            s.spawn(move || succeeds(Novice::alone(seed), name, Some(seed), 88.0));
+        }
+    });
+}
+
 /// Sends an aircraft from a low hover to a place, and makes sure it stays clear of everything on the way and there.
-fn crosses(to: Vec2, z: Option<f64>) {
-    let mut sim = Sim::open(&sites(), "minase/quake").expect("scenario loads");
+fn crosses(name: &str, to: Vec2, z: Option<f64>) {
+    let mut sim = Sim::open(&sites(), name).expect("scenario loads");
     let id = sim.units.iter().find(|u| matches!(u.craft, Craft::Air(_))).expect("an aircraft").id.clone();
     let k = sim.unit(&id).expect("known");
     sim.order(Order::Check { unit: id.clone() }).expect("ready");
@@ -151,13 +162,19 @@ fn crosses(to: Vec2, z: Option<f64>) {
 
 #[test]
 fn an_aircraft_climbs_before_it_crosses_the_town() {
-    crosses(Vec2::new(84.0, -90.0), None);
+    crosses("minase/quake", Vec2::new(84.0, -90.0), None);
 }
 
 /// The ground there lies higher than the height asked for, and cedars stand on it.
 #[test]
 fn an_aircraft_stays_above_a_wooded_slope() {
-    crosses(Vec2::new(276.0, -61.0), Some(28.0));
+    crosses("minase/quake", Vec2::new(276.0, -61.0), Some(28.0));
+}
+
+/// The plant there is a steel frame that one could look through, and higher than what was asked for.
+#[test]
+fn an_aircraft_stays_above_a_steel_frame() {
+    crosses("rtf/joint", Vec2::new(5.0, -113.0), Some(22.0));
 }
 
 #[test]
@@ -256,6 +273,25 @@ fn a_blocked_way_does_not_hide_anybody() {
     (board.units[k].checked, board.units[k].at) = (true, who + Vec3::new(4.9, -0.6, 0.0));
     board.units[k].sightings = vec![Sighting { person: None, at: who, frame: [-0.4, -0.1, 0.4, 0.1], confidence: 0.9, known: false }];
     assert_eq!(Guide::default().next(&board, k, true).expect("something to do").step, Step::Report);
+}
+
+/// Struck off the map by mistake, somebody is put back on it: no crew could be sent to them.
+#[test]
+fn somebody_struck_off_is_put_back() {
+    let mut sim = Sim::open(&sites(), "minase/fire").expect("scenario loads");
+    let who = sim.people.iter().find(|p| p.spec.id == "daiki").expect("known").at;
+    let marked = |sim: &Sim| Board::of(sim).people.iter().map(|p| p.report.is_some()).collect::<Vec<_>>();
+    sim.order(Order::Pin { mark: Mark::Person, at: who }).expect("marked");
+    assert_eq!(marked(&sim), [true]);
+    sim.order(Order::Unmark { report: 0 }).expect("a mark");
+    assert_eq!(marked(&sim), [false]);
+    let mut board = Board::of(&sim);
+    let k = board.units.iter().position(|u| u.id == "mogura").expect("a robot");
+    board.units[k].checked = true;
+    let advice = Guide::default().next(&board, k, true).expect("something to do");
+    assert_eq!(advice.step, Step::Report);
+    advice.orders.into_iter().for_each(|o| sim.order(o).expect("a map"));
+    assert_eq!(marked(&sim), [true]);
 }
 
 /// Called home while there is still enough in it to land with some to spare, it gets a fresh battery and goes on.

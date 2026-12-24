@@ -321,7 +321,17 @@ impl Sim {
                 site.buildings.iter().find(|b| b.covers(p, 0.4)).map(|b| b.top()).or_else(tunnel)
             },
             halls.collect(),
-            site.spec.fences.iter().flat_map(|f| f.points.windows(2).map(|w| [w[0], w[1]])).chain(site.spec.tunnels.iter().flat_map(|t| t.walls())),
+            site.spec
+                .fences
+                .iter()
+                .flat_map(|f| f.points.windows(2).map(|w| [w[0], w[1]]))
+                .chain(site.spec.tunnels.iter().flat_map(|t| t.walls()))
+                .chain(site.spec.poles.iter().map(|p| [p.at; 2])),
+            site.buildings.iter().flat_map(|b| {
+                let [p, q, r, s] = b.outline();
+                [[p, q], [q, r], [r, s], [s, p]]
+            }),
+            site.spec.slabs.iter().map(|s| Hull::cuboid(s.size * 0.5).aabb(&s.pose())),
         );
         for p in &mut people {
             p.solid = shape(p.posture, p.at, p.yaw).map(|f| world.fix(f));

@@ -19,6 +19,16 @@ pub struct Shake {
     struck: bool,
 }
 
+/// What comes down hurts whoever is so close, m.
+const FALL: f64 = 2.5;
+
+impl Shake {
+    /// Whether something is going to come down so close: everybody sees a cracked wall and a leaning pole.
+    pub fn threatens(&self, p: Vec2, within: f64) -> bool {
+        self.debris.iter().any(|d| (d.at - p).length() < FALL + within)
+    }
+}
+
 /// How a crewed helicopter came here to fetch somebody: seconds for the visit, and from where to where.
 #[derive(Clone, Copy)]
 pub struct Sortie {
@@ -134,7 +144,7 @@ fn shake(s: &mut Sim) {
 
 /// Weakened structures move again; whoever is still inside or beside them is caught.
 fn strike(s: &mut Sim, debris: &[Prop]) {
-    let shaky = |p: Vec2, grow: f64| s.site.buildings.iter().any(|b| b.ruin.is_some() && b.covers(p, grow)) || debris.iter().any(|d| (d.at - p).length() < 2.5);
+    let shaky = |p: Vec2, grow: f64| s.site.ruined(p, grow) || debris.iter().any(|d| (d.at - p).length() < FALL);
     let caught: Vec<usize> = (0..s.crews.len()).filter(|k| !matches!(s.crews[*k].work, Work::Hurt) && shaky(s.crews[*k].at.truncate(), 2.0)).collect();
     let buried: Vec<usize> =
         (0..s.people.len()).filter(|i| s.people[*i].stage < Stage::Safe && s.people[*i].spec.building.is_some() && shaky(s.people[*i].at.truncate(), 0.0)).collect();

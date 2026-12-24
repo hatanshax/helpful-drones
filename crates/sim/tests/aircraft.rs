@@ -87,7 +87,7 @@ fn top_speeds() {
         let mut r = Rig::up(frame, 0.0, 20.0);
         let nav = r.nav();
         r.craft.pilot.set_mode(Mode::Hold, &nav);
-        r.craft.pilot.sticks.pitch = 1.0;
+        (r.craft.pilot.guard, r.craft.pilot.sticks.pitch) = (false, 1.0);
         r.run(25.0);
         near(r.nav().vel.truncate().length(), want, 0.06, "top speed, m/s");
         assert!((r.nav().pos.z - 20.0).abs() < 1.5, "height kept: {}", r.nav().pos.z);
@@ -114,6 +114,30 @@ fn holds_position_in_wind_and_lands_on_the_spot() {
     r.run(60.0);
     assert!(!r.craft.pilot.live(), "motors stop after landing, at {:?}", r.nav().pos);
     assert!(r.nav().pos.truncate().length() < 0.6, "{:?}", r.nav().pos);
+}
+
+/// Sent somewhere else in full flight, it comes round without dipping below the height it is to have there.
+#[test]
+fn a_new_order_on_the_way_is_flown_cleanly() {
+    for (name, frame, speed) in [("quad", Airframe::quad(), 5.0), ("quad", Airframe::quad(), 10.0), ("hexa", Airframe::hexa(), 5.0), ("hexa", Airframe::hexa(), 10.0)] {
+        let mut r = Rig::up(frame, 0.0, 40.0);
+        let send = |r: &mut Rig, to: Vec3, speed: f64| {
+            let nav = r.nav();
+            r.craft.pilot.follow(vec![Waypoint::new(to, speed)], &nav);
+        };
+        send(&mut r, Vec3::new(0.0, -80.0, 40.0), speed);
+        r.run(5.0);
+        let goal = r.nav().pos + Vec3::new(-2.0, 2.0, -7.0);
+        send(&mut r, goal, 9.0);
+        let (mut low, mut wide) = (f64::INFINITY, 0.0f64);
+        for _ in 0..150 {
+            r.run(0.1);
+            let off = r.nav().pos - goal;
+            (low, wide) = (low.min(off.z), wide.max(off.truncate().length()));
+        }
+        println!("{name} from {speed} m/s: at most {wide:.1} m aside, {:.2} m too low, {:.2} m off in the end", -low, (r.nav().pos - goal).length());
+        assert!(low > -0.4 && (r.nav().pos - goal).length() < 0.2);
+    }
 }
 
 #[test]

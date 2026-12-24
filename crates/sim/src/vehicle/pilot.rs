@@ -7,6 +7,14 @@ use hd_physics::{G, Mat3, Quat, Vec2, Vec3, wrap};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
+/// As far above its place of take-off as an aircraft climbs, whoever asks for it, m.
+pub const CEILING: f64 = 150.0;
+/// How far ahead its proximity sensors see, m: as those of the DJI Matrice 350 RTK.
+pub const SIGHT: f64 = 40.0;
+/// Room it leaves to what they show, m, and how hard it brakes for that, m/s².
+const MARGIN: f64 = 2.2;
+const BRAKE: f64 = 2.5;
+
 /// What sticks pushed all the way ask for: m/s ahead, up and down, rad/s round, and m/s2 to the side where nothing holds
 /// an aircraft in place.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
@@ -110,9 +118,13 @@ pub struct Pilot {
     pub guard: bool,
     /// Distances measured by the proximity sensors, by direction.
     pub near: Vec<(Vec3, f64)>,
+    /// Which way and how fast it would go if nothing were near, m/s.
+    pub wish: Vec3,
     pub mass: f64,
     /// Collective thrust wanted, N.
     pub thrust: f64,
+    /// Thrust there is at the present charge, N.
+    pub most: f64,
     /// Holding attitude only, because the position fix was lost.
     pub blind: bool,
     /// Heading given up, because a motor is out and roll needs what is left.
@@ -163,8 +175,10 @@ impl Pilot {
             transit: 40.0,
             guard: true,
             near: Vec::new(),
+            wish: Vec3::ZERO,
             mass: frame.mass,
             thrust: 0.0,
+            most: f64::INFINITY,
             blind: false,
             loose: false,
             limits: Limits { tilt: frame.tilt, lean: G * frame.tilt.tan() * 0.8, speed: frame.speed, climb: frame.climb, sink: frame.sink, turn: 1.1 },
@@ -191,7 +205,12 @@ impl Pilot {
 
     pub fn rates(&self) -> Rates {
         let l = &self.limits;
-        Rates { speed: l.speed, climb: l.climb, sink: l.sink, turn: l.turn, lean: l.lean }
+        Rates { speed: self.swift(), climb: l.climb, sink: l.sink, turn: l.turn, lean: l.lean }
+    }
+
+    /// The most speed it takes up: with its guard on, what it can still stop from within what its sensors show.
+    fn swift(&self) -> f64 {
+        if self.guard { self.limits.speed.min(braking(SIGHT - MARGIN, BRAKE)) } else { self.limits.speed }
     }
 
     pub fn live(&self) -> bool {
@@ -206,7 +225,10 @@ impl Pilot {
             self.home = nav.pos;
         }
         self.mode = mode;
-        (self.anchor, self.level, self.leg, self.still, self.waited) = (None, None, Some(nav.pos), 0.0, 0.0);
+        // A route begins where it can come to a stop.
+        let flat = nav.vel.truncate();
+        let rest = nav.pos + (flat * flat.length() / (2.0 * BRAKE)).extend(0.0);
+        (self.anchor, self.level, self.leg, self.still, self.waited) = (None, None, Some(rest), 0.0, 0.0);
         self.pace = nav.vel;
         if mode != Mode::Go {
             self.route.clear();
@@ -244,7 +266,7 @@ impl Pilot {
                 if mode == Mode::Attitude {
                     lean = Some(push * self.limits.lean);
                 } else {
-                    goal += self.hold_or_move(nav, push * self.limits.speed).extend(0.0);
+                    goal += self.hold_or_move(nav, push * self.swift()).extend(0.0);
                 }
                 if grounded && s.climb < 0.1 {
                     self.still = if s.climb < -0.5 { self.still + dt } else { 0.0 };
@@ -263,7 +285,7 @@ impl Pilot {
                     let up = height - nav.pos.z;
                     goal.z = (up * 1.0).clamp(-self.limits.sink, self.limits.climb);
                     if up < 2.0 {
-                        goal += (to.normalize() * braking(to.length(), 2.0).min(self.limits.speed * 0.7)).extend(0.0);
+                        goal += (to.normalize() * braking(to.length(), 2.0).min(self.swift() * 0.7)).extend(0.0);
                         self.face(to.y.atan2(to.x), dt);
                     }
                 } else {
@@ -284,6 +306,7 @@ impl Pilot {
                 self.mode = Mode::Off;
             }
         }
+        self.wish = goal;
         if self.guard && lean.is_none() {
             goal = self.keep_clear(goal, nav);
         }
@@ -293,9 +316,11 @@ impl Pilot {
         let hurry = if flat.length() < self.pace.truncate().length() { 5.0 } else { 4.0 };
         self.pace = toward(self.pace.truncate().extend(0.0), flat.extend(0.0), hurry * dt) + Vec3::Z * toward(Vec3::Z * self.pace.z, Vec3::Z * goal.z, 4.0 * dt).z;
         let miss = self.pace - nav.vel;
-        let gain = Vec3::new(2.4, 2.4, 4.0);
+        let gain = Vec3::new(2.4, 2.4, 5.0);
         if !grounded {
-            self.sum = (self.sum + miss * Vec3::new(0.7, 0.7, 1.6) * dt).clamp(Vec3::splat(-5.0), Vec3::splat(5.0));
+            let limit = Vec3::new(5.0, 5.0, 12.0);
+            self.sum = (self.sum + miss * Vec3::new(0.7, 0.7, 4.0) * dt).clamp(-limit, limit);
+            self.sum.z = self.sum.z.min((self.most / self.mass - G).max(0.0));
         }
         let mut accel = miss * gain + self.sum;
         if let Some(lean) = lean {
@@ -303,11 +328,13 @@ impl Pilot {
             (self.sum.x, self.sum.y) = (0.0, 0.0);
             accel = lean.extend(accel.z);
         }
-        accel.z = accel.z.clamp(-0.6 * G, 0.8 * G);
+        accel.z = accel.z.clamp(-0.6 * G, 1.5 * G);
         let mut up = accel + Vec3::Z * G;
-        let most = up.z * self.limits.tilt.tan();
-        let flat = up.truncate().clamp_length_max(most);
-        up = flat.extend(up.z);
+        // Height comes before speed: sinking with no more to be had from the motors, it leans less.
+        let sinks = ((miss.z - 0.2) / 0.6).clamp(0.0, 1.0);
+        let steep = up.z * self.limits.tilt.tan();
+        let room = ((self.most / self.mass).powi(2) - up.z * up.z).max(0.0).sqrt();
+        up = up.truncate().clamp_length_max(steep.min(room.max(steep * (1.0 - sinks)))).extend(up.z);
         self.thrust = (self.mass * up.dot(nav.q * Vec3::Z)).max(0.1 * self.mass * G);
         self.aim = attitude(up.normalize(), self.yaw);
     }
@@ -335,11 +362,16 @@ impl Pilot {
         }
     }
 
+    /// What is left up to the ceiling, m; above it, how far it has to come down again.
+    fn headroom(&self, nav: &Nav) -> f64 {
+        self.home.z + CEILING - nav.pos.z
+    }
+
     fn climb_rate(&mut self, nav: &Nav, stick: f64) -> f64 {
         if stick.abs() > 0.05 {
             self.level = None;
-            // Slow down close to the ground.
-            return if stick > 0.0 { stick * self.limits.climb } else { (stick * self.limits.sink).max(-0.5 - 0.6 * nav.height) };
+            // Slow down close to the ground, and below the ceiling.
+            return if stick > 0.0 { (stick * self.limits.climb).min(self.headroom(nav)) } else { (stick * self.limits.sink).max(-0.5 - 0.6 * nav.height) };
         }
         if self.level.is_none() && nav.vel.z.abs() < 0.4 {
             self.level = Some(nav.pos.z);
@@ -348,7 +380,7 @@ impl Pilot {
     }
 
     fn hold_or_move(&mut self, nav: &Nav, wish: Vec2) -> Vec2 {
-        if wish.length() > 0.05 * self.limits.speed {
+        if wish.length() > 0.05 * self.swift() {
             self.anchor = None;
             return wish;
         }
@@ -393,32 +425,46 @@ impl Pilot {
                 return (to * 0.9).clamp_length_max(2.0);
             }
         }
-        // Along the leg, with a pull back onto it.
+        // Along the leg, with a pull back onto it, and back to its end from anywhere beyond.
         let leg = point.at - from;
         let along = if leg.length() > 1.0 { leg.normalize() } else { to.normalize_or_zero() };
-        let ahead = to.dot(along);
+        let ahead = to.dot(along).max(0.0);
         let off = to - along * ahead;
-        let limit = if last { braking(to.length(), 2.2) } else { braking(to.length(), 2.2).max(0.45 * point.speed) };
-        let speed = point.speed.min(self.limits.speed).min(limit);
-        let mut v = along * (speed * ahead.signum()) + off * 0.8;
+        let limit = if last || ahead == 0.0 { braking(ahead, 2.2) } else { braking(ahead, 2.2).max(0.45 * point.speed) };
+        let speed = point.speed.min(self.swift()).min(limit);
+        let mut v = along * speed + off.normalize_or_zero() * braking(off.length(), 2.2);
         if to.truncate().length() > 3.0 || point.yaw.is_some() {
             self.face(point.yaw.unwrap_or(to.y.atan2(to.x)), dt);
         }
         v.z = v.z.clamp(-self.limits.sink, self.limits.climb);
-        v.truncate().clamp_length_max(self.limits.speed).extend(v.z)
+        v.truncate().clamp_length_max(self.swift()).extend(v.z)
     }
 
+    /// Slows down in time for what the proximity sensors show, and sinks no further towards what is below. On a route of its
+    /// own it rises over what stands between it and the next point; whoever steers by hand is only stopped.
     fn keep_clear(&self, mut goal: Vec3, nav: &Nav) -> Vec3 {
-        for (way, distance) in &self.near {
-            // Landing needs the ground, and a stick pulled all the way down means landing.
-            if way.z < -0.7 && (matches!(self.mode, Mode::Land | Mode::Home) || self.sticks.climb < -0.6) {
-                continue;
-            }
-            let margin = if way.z < -0.7 { 0.4 } else { 2.2 };
-            let limit = braking(distance - margin, 2.5);
-            let excess = goal.dot(*way) - limit;
+        let next = match self.mode {
+            Mode::Go => self.route.front().map(|p| p.at),
+            Mode::Home => Some(self.home),
+            _ => None,
+        };
+        let left = next.map_or(Vec2::ZERO, |p| (p - nav.pos).truncate());
+        // Landing needs the ground, and a stick pulled all the way down means landing.
+        let landing = matches!(self.mode, Mode::Land | Mode::Home) || self.sticks.climb < -0.6;
+        for (way, distance) in self.near.iter().filter(|(way, _)| !landing || way.z >= 0.0) {
+            let margin = if way.z < -0.7 { 0.4 } else { MARGIN };
+            let limit = braking(distance - margin, BRAKE);
+            let mut excess = goal.dot(*way) - limit;
             if excess > 0.0 && (nav.vel.dot(*way) > -0.5) {
+                if way.z < 0.0 {
+                    let level = (excess / -way.z).min(-goal.z).max(0.0);
+                    goal.z += level;
+                    excess += level * way.z;
+                }
                 goal -= *way * excess;
+                if left.dot(way.truncate()) > left.length() * 0.9 && left.length() > *distance {
+                    goal.z = goal.z.max((self.limits.climb * 0.6).min(self.headroom(nav)));
+                }
             }
         }
         goal

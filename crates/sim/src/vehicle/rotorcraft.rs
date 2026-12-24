@@ -124,6 +124,11 @@ impl Airframe {
         def
     }
 
+    /// How far the tips of the rotors reach out from the middle.
+    pub fn reach(&self) -> f64 {
+        self.rotors.iter().map(|r| r.at.truncate().length()).fold(0.0, f64::max) + self.blade.radius
+    }
+
     /// Height of the body origin above the skids' soles.
     pub fn stance(&self) -> f64 {
         self.half.z + 0.32 + 0.018
@@ -220,6 +225,9 @@ impl Rotorcraft {
                 let unit = self.frame.speed_for(10.0, around.density);
                 10.0 * (ceiling / unit).powi(2) * 0.98
             };
+            // A motor that is out takes the one opposite with it.
+            let turning = n.saturating_sub(2 * self.failed.iter().filter(|f| **f).count());
+            self.pilot.most = most * turning as f64;
             let forces = self.mix(body, [self.pilot.thrust, twist.x, twist.y, twist.z], most);
             forces.iter().map(|f| self.frame.speed_for(*f, around.density).clamp(40.0, ceiling.max(40.0))).collect()
         } else {

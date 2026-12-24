@@ -180,11 +180,12 @@ class Unit:
     def take_off(self, height: float = 10.0) -> None:
         self.order("take_off", height=height)
 
-    def go(self, route: Iterable[Point | dict], speed: float | None = None) -> None:
-        """Along points `(x, y)` or `(x, y, z)`, `z` above the place of take-off, as they are given: nobody looks out for
-        obstacles. A dictionary may add `speed`, `heading` as a compass bearing, and a `pause`."""
+    def go(self, route: Iterable[Point | dict], speed: float | None = None, over: bool = False) -> None:
+        """Along points `(x, y)` or `(x, y, z)`, `z` above the place of take-off, exactly as they are given. With `over`,
+        an aircraft climbs over whatever the map shows between them. A dictionary may add `speed`, `heading` as a compass
+        bearing, and a `pause`."""
         stops = [dict(p) if isinstance(p, dict) else dict(zip("xyz", p)) for p in route]
-        self.order("go", route=[{"speed": speed, **s} if speed else s for s in stops])
+        self.order("go", route=[{"speed": speed, **s} if speed else s for s in stops], over=over)
 
     def reach(self, x: float, y: float, z: float | None = None, speed: float | None = None, near: float | None = None) -> None:
         """Finds its own way to within `near` metres of a place, by what the shared map knows. An aircraft ends up `z`
@@ -198,6 +199,10 @@ class Unit:
         """An aircraft climbs, returns and lands."""
         self.order("mode", mode="home")
 
+    def transit(self, height: float) -> None:
+        """How high above home an aircraft returns: 15 to 150 metres, 40 if nobody says."""
+        self.order("transit", height=height)
+
     def land(self) -> None:
         self.order("mode", mode="land")
 
@@ -209,8 +214,14 @@ class Unit:
         """The sticks, each from -1 to 1: forward, right, up, clockwise. They stay where they are put."""
         self.order("hands", x=x, y=y, z=z, r=r)
 
+    def guard(self, on: bool = True) -> None:
+        """Whether an aircraft stops short of whatever its sensors see in its way. They see 40 m, so with the guard on it
+        flies no faster than 14 metres per second."""
+        self.order("guard", on=on)
+
     def flippers(self, front: float | None = None, rear: float | None = None) -> None:
-        """Angles of a robot's flippers; without any it chooses them itself."""
+        """Angles of a robot's flippers in radians: 0 is level and outstretched, more raises the tips. Without any, it
+        chooses them itself."""
         self.order("flippers", front=front, rear=rear)
 
     # Looking and speaking
@@ -260,7 +271,7 @@ class Unit:
         self.order("hose", on=on, at=list(at) if at is not None else None, auto=auto)
 
     def relay(self, on: bool = True) -> None:
-        """Passes on the radio of the others."""
+        """Whether an aircraft passes on the radio of the others while it flies."""
         self.order("relay", on=on)
 
     # Real hardware and firmware

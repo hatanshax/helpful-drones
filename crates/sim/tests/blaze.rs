@@ -1,15 +1,13 @@
 //! A warehouse on fire as the vehicles find it.
 
+mod shared;
+
 use hd_physics::{Vec2, Vec3};
 use hd_sim::Sim;
 use hd_sim::order::{Order, Stop};
 use hd_sim::scenario::Scenario;
 use hd_sim::view::Board;
-use std::path::PathBuf;
-
-fn sites() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../sites")
-}
+use shared::sites;
 
 fn open() -> Sim {
     Sim::open(&sites(), "minase/fire").expect("scenario loads")
@@ -41,7 +39,7 @@ fn a_side_counts_once_it_has_been_looked_at() {
     s.order(Order::Track { unit: id.clone(), at: Some(middle.extend(4.0)) }).expect("it can turn its camera");
     let stop = |x: f64| Stop { x, y: wall[0].y - 14.0, z: Some(10.0), speed: Some(4.0), heading: None, pause: 0.0 };
     s.run(6.0);
-    s.order(Order::Go { unit: id, route: vec![stop(wall[0].x + 5.0), stop(wall[1].x - 5.0)] }).expect("a way");
+    s.order(Order::Go { unit: id, route: vec![stop(wall[0].x + 5.0), stop(wall[1].x - 5.0)], over: false }).expect("a way");
     s.run(14.0);
     // The first side runs along the quay; what lies behind the house nobody has seen yet.
     let sides = blaze(&s).sides;

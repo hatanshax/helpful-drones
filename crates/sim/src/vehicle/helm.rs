@@ -1,10 +1,11 @@
 //! Steering for the ground robot and the boat: by stick, along a route, or back the way they came.
 
 use super::boat::Boat;
-use super::coxswain::{Aim, Coxswain, Motion, OUTLOOK};
+use super::coxswain::{Aim, Coxswain, Motion, OUTLOOK, turn};
 use super::crawler::Crawler;
 use super::pilot::{Nav, Rates};
-use hd_physics::{BodyId, Pose, Vec2, Vec3, World, wrap};
+use crate::env::Water;
+use hd_physics::{BodyId, Pose, Vec2, Vec3, World, aside, wrap};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
@@ -52,13 +53,15 @@ pub struct Helm {
     /// Where the present leg began.
     from: Option<Vec2>,
     push: f64,
-    /// Turning a boat keeps up against waves and wind that push its bow aside all the time, rad/s.
+    /// What a boat keeps up against waves and wind that push its bow aside all the time, rad/s².
     trim: f64,
     /// Seconds for which a tipping boat still comes off what it rode up on, and the jets for that.
     ease: f64,
     retreat: f64,
     /// Seconds since a boat last bumped into something.
     clear: f64,
+    /// Seconds for which it still goes on although it may touch something.
+    bold: f64,
     /// Seconds a robot has been lying on its back or side.
     over: f64,
 }
@@ -80,11 +83,14 @@ struct Hitch {
     tries: usize,
 }
 
+/// How much a boat still minds touching something once it has got nowhere for a while.
+const BOLD: f64 = 0.25;
+
 /// Lean at which a boat is riding up on something that it will not get over, rad.
 const TIPPING: f64 = 0.30;
 
 /// Jets with which a boat works itself free: astern, ahead, and twisting to either side.
-const FREEING: [[f64; 2]; 4] = [[-0.8, -0.8], [0.9, 0.9], [-0.7, 0.9], [0.9, -0.7]];
+const FREEING: [[f64; 2]; 4] = [[-1.0, -1.0], [1.0, 1.0], [-1.0, 0.8], [0.8, -1.0]];
 
 impl Hitch {
     /// For a boat: gets no nearer to where it is going, however it turns.
@@ -154,6 +160,7 @@ impl Default for Helm {
             ease: 0.0,
             retreat: 0.0,
             clear: f64::INFINITY,
+            bold: 0.0,
             over: 0.0,
         }
     }
@@ -219,8 +226,8 @@ impl Helm {
             let there = (p - at).length();
             // Swept past a corner, the leg after it is the one to follow once it is the nearer of the two.
             let past = |q: Vec2| {
-                let far = off(at, p, q);
-                far < 8.0 && far <= off(at, self.from.unwrap_or(from), p)
+                let far = aside(at, p, q);
+                far < 8.0 && far <= aside(at, self.from.unwrap_or(from), p)
             };
             if !(there < end || self.route.get(1).is_some_and(|q| there < reach || past(*q))) {
                 break;
@@ -240,7 +247,7 @@ impl Helm {
             if left < 0.0 {
                 break;
             }
-            if off(at, *leg.0, *leg.1) < NEAR {
+            if aside(at, *leg.0, *leg.1) < NEAR {
                 back = Some((k, *leg.0));
             }
             here = *leg.0;
@@ -430,10 +437,11 @@ impl Helm {
         }
     }
 
-    /// `flow` is the current under the hull.
-    pub fn boat(&mut self, b: &mut Boat, world: &World, nav: &Nav, spin: f64, flow: Vec2, dt: f64) {
-        let at = nav.pos.truncate();
+    /// `flow` is the current under the hull, `chart` the flood model on the shared map.
+    pub fn boat(&mut self, b: &mut Boat, world: &World, nav: &Nav, spin: f64, flow: Vec2, chart: Option<&Water>, dt: f64) {
+        let (at, vel) = (nav.pos.truncate(), nav.vel.truncate());
         self.clear = if world.touches().any(|t| t.body == b.body) { 0.0 } else { self.clear + dt };
+        b.aground = self.clear < 0.5 && vel.length() < 0.5;
         // Whoever pushes on now goes over: the way it came, until it lies flat again.
         self.ease = (self.ease - dt).max(0.0);
         if self.ease == 0.0 && b.aboard() > 0.0 && (nav.q * Vec3::Z).angle_between(Vec3::Z) > TIPPING {
@@ -445,11 +453,11 @@ impl Helm {
             return;
         }
         if self.course != Course::Retrace {
-            self.remember(at, nav.vel.truncate(), dt);
+            self.remember(at, vel, dt);
         }
         if self.course == Course::Manual {
             self.idle = if (self.x, self.r) == (0.0, 0.0) { self.idle.map(|t| t + dt) } else { Some(0.0) };
-            let glides = (nav.vel.truncate() - flow).length() > 0.7;
+            let glides = (vel - flow).length() > 0.7;
             if self.idle.is_some_and(|t| t > Self::LEFT) && !glides {
                 self.set(Course::Hold);
             }
@@ -459,7 +467,7 @@ impl Helm {
                 b.throttle = [(self.x + self.r * 0.7).clamp(-1.0, 1.0), (self.x - self.r * 0.7).clamp(-1.0, 1.0)];
                 return;
             }
-            Course::Hold => Aim { at: *self.anchor.get_or_insert(at), lane: None, limit: 0.8 },
+            Course::Hold => Aim { at: *self.anchor.get_or_insert(at), lane: None, limit: 0.8, care: 1.0 },
             Course::Route | Course::Retrace => {
                 // Getting nowhere, it feels its way from one point to the next.
                 let ahead = if self.hitch.tries > 0 { 3.0 } else { (self.speed * OUTLOOK).max(1.0) };
@@ -478,34 +486,33 @@ impl Helm {
                         *q
                     });
                     self.hitch.stall(left, dt);
+                    // Waiting for more room than there is, it never gets through a gate: rather brush against it.
+                    self.bold = if self.hitch.since > 4.0 { 5.0 } else { (self.bold - dt).max(0.0) };
                     // Wedged, it jolts itself free. In open water that would only throw it about.
-                    if self.hitch.back > 0.0 && self.clear < 1.0 {
+                    if self.hitch.back > 0.0 && self.clear < 1.0 && vel.length() < 0.6 {
                         b.throttle = FREEING[self.hitch.tries.saturating_sub(1) % FREEING.len()];
                         return;
                     }
                 }
+                // Aiming at what lies round a corner, it would cut that corner.
+                let seen = |r: &f64| self.carrot(at, *r).is_none_or(|(goal, _)| self.cox.open(at, goal));
+                let ahead = [1.0, 0.7, 0.5].map(|s| s * ahead).into_iter().find(seen).unwrap_or(0.35 * ahead);
                 let (goal, lane) = self.carrot(at, ahead).unwrap_or((self.anchor.unwrap_or(at), None));
-                Aim { at: goal, lane, limit: self.speed }
+                Aim { at: goal, lane, limit: self.speed, care: if self.bold > 0.0 { BOLD } else { 1.0 } }
             }
         };
-        let vel = nav.vel.truncate();
-        let (goal, want) = self.cox.steer(world, b.body, Motion { at, yaw: nav.yaw(), vel, flow, pace: b.pace() }, aim, dt);
+        let surge = (vel - flow).dot(heading(nav));
+        let swing = b.swing(world, surge);
+        let (goal, want) = self.cox.steer(world, b.body, Motion { at, yaw: nav.yaw(), vel, flow, pace: b.pace(), spin, swing, skid: b.skid() }, chart, aim, dt);
         let off = wrap(goal - nav.yaw());
         let ahead = if want < 0.0 { want } else { want * off.cos().max(0.0) };
-        let surge = (vel - flow).dot(heading(nav));
+        // What is still missing once it has got up speed, or into the turn, is what wind and waves take.
+        let (slow, late) = (ahead - surge, turn(off, swing) - spin);
+        self.push = if slow.abs() < 0.5 { (self.push + slow * 25.0 * dt).clamp(-60.0, 160.0) } else { self.push * (1.0 - dt) };
+        self.trim = if late.abs() < 0.3 { (self.trim + late * 8.0 * dt).clamp(-1.5, 1.5) } else { self.trim * (1.0 - dt) };
         let mass = Boat::MASS + b.aboard();
-        self.push = (self.push + (ahead - surge) * 25.0 * dt).clamp(-60.0, 160.0);
-        self.trim = if off.abs() < 0.5 { (self.trim + off * 0.9 * dt).clamp(-0.5, 0.5) } else { self.trim * (1.0 - dt) };
-        let turn = ((off * 1.4 + self.trim).clamp(-1.2, 1.2) - spin) * mass * 1.6;
-        b.thrust((ahead - surge) * mass * 1.2 + b.drag(ahead) + self.push, turn, surge);
+        b.thrust(slow * mass * 1.2 + b.drag(ahead) + self.push, (late * 6.0 + self.trim) * b.heft(world), surge);
     }
-}
-
-/// Distance of a point from the stretch between two others.
-fn off(p: Vec2, a: Vec2, b: Vec2) -> f64 {
-    let leg = b - a;
-    let along = ((p - a).dot(leg) / leg.length_squared().max(1e-6)).clamp(0.0, 1.0);
-    (a + leg * along - p).length()
 }
 
 fn heading(nav: &Nav) -> Vec2 {

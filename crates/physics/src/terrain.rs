@@ -58,8 +58,10 @@ impl Terrain {
         self.surface[(iy + (fy > 0.5) as usize) * self.nx + ix + (fx > 0.5) as usize]
     }
 
-    /// First crossing of a ray with the surface, marching cell by cell.
+    /// First crossing of a ray with the surface, marching cell by cell. Several times as far as the ground is wide, there is
+    /// nothing left to hit.
     pub fn ray(&self, from: Vec3, dir: Vec3, max: f64) -> Option<(f64, Vec3)> {
+        let max = max.min(4.0 * self.cell * (self.nx + self.ny) as f64);
         let mut t0 = 0.0;
         if from.z > self.peak {
             if dir.z >= -1e-9 {

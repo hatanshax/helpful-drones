@@ -82,7 +82,8 @@ Any language with sockets will do.
     > {"do":"jump"}
     < {"error":"…"}
 
-Metres with x east, y north, z up; radians, but compass bearings in degrees; seconds of the simulation.
+Metres with x east, y north, z up; radians, but compass bearings in degrees; seconds of the simulation. Places off the map are refused, and no order
+takes an aircraft higher than 150 m above where it took off.
 
 | `do` | With | Answers |
 |---|---|---|

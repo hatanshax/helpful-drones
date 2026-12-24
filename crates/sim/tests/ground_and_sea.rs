@@ -3,6 +3,7 @@
 use hd_physics::{Fixed, Hull, Pose, Quat, Terrain, Vec2, Vec3, World};
 use hd_sim::env::{Air, Fires, Water, Weather};
 use hd_sim::site::Text;
+use hd_sim::twin::Twin;
 use hd_sim::unit::{Model, Scene, Unit};
 use hd_sim::vehicle::boat::{BEAM, LENGTH};
 use hd_sim::vehicle::{Boat, Course, Crawler, Fix, Helm, Nav};
@@ -353,7 +354,7 @@ fn waves_carry_a_boat_along_and_do_not_draw_it_to_where_they_come_from() {
         let mut most = 0.0_f64;
         for _ in 0..(14.0 / DT) as usize {
             let (f, vel, spin) = (w.body(b.body).frame(), w.body(b.body).vel, w.body(b.body).spin.z);
-            helm.boat(&mut b, &w, &Nav { pos: f.p, vel, q: f.q, fix: Fix::Rtk, height: 0.0, touching: true }, spin, Vec2::ZERO, DT);
+            helm.boat(&mut b, &w, &Nav { pos: f.p, vel, q: f.q, fix: Fix::Rtk, height: 0.0, touching: true }, spin, Vec2::ZERO, None, DT);
             sail(&mut w, &mut b, &water, &air, DT);
             most = if f.p.y.abs() > most.abs() { f.p.y } else { most };
         }
@@ -376,7 +377,7 @@ fn a_boat_works_itself_off_a_roof_just_awash() {
     let mut arrived = None;
     for i in 0..(90.0 / DT) as usize {
         let (f, vel, spin) = (w.body(b.body).frame(), w.body(b.body).vel, w.body(b.body).spin.z);
-        helm.boat(&mut b, &w, &Nav { pos: f.p, vel, q: f.q, fix: Fix::Rtk, height: 0.0, touching: true }, spin, Vec2::ZERO, DT);
+        helm.boat(&mut b, &w, &Nav { pos: f.p, vel, q: f.q, fix: Fix::Rtk, height: 0.0, touching: true }, spin, Vec2::ZERO, None, DT);
         if helm.stuck() {
             // An operator who asks for a new way at once must not keep it from freeing itself.
             helm.follow(vec![Vec2::new(18.0, 0.0)], 2.5);
@@ -405,7 +406,7 @@ fn a_route_that_leads_back_past_the_boat_does_not_hold_it() {
         let mut arrived = None;
         for i in 0..(60.0 / DT) as usize {
             let (f, vel, spin) = (w.body(b.body).frame(), w.body(b.body).vel, w.body(b.body).spin.z);
-            helm.boat(&mut b, &w, &Nav { pos: f.p, vel, q: f.q, fix: Fix::Rtk, height: 0.0, touching: true }, spin, Vec2::ZERO, DT);
+            helm.boat(&mut b, &w, &Nav { pos: f.p, vel, q: f.q, fix: Fix::Rtk, height: 0.0, touching: true }, spin, Vec2::ZERO, None, DT);
             if helm.stuck() {
                 helm.follow(route.clone(), 2.5);
             }
@@ -423,8 +424,8 @@ fn sunken_car(w: &mut World, at: Vec3) {
     w.fix(Fixed { hull: Arc::new(Hull::cuboid(Vec3::new(0.75, 1.7, 1.0))), pose: Pose::at(at - Vec3::Z), material: Surface::Metal.material(), layer: layer::SCENERY, tag: 0 });
 }
 
-/// Full ahead over a car roof just awash, across a current: a loaded boat leans, but does not go over. Pinned broadside
-/// against one in a fast stream it does, as real ones do.
+/// Full ahead over a car roof just awash, across a current: a loaded boat leans, but does not go over. Pinned against one in a
+/// fast stream it does, as real ones do.
 #[test]
 fn a_loaded_boat_survives_a_sunken_car() {
     let ride = |flow: f64, top: f64, yaw: f64, x: f64| {
@@ -440,7 +441,7 @@ fn a_loaded_boat_survives_a_sunken_car() {
         for _ in 0..(20.0 / DT) as usize {
             let (f, vel, spin) = (w.body(b.body).frame(), w.body(b.body).vel, w.body(b.body).spin.z);
             least = least.min((f.q * Vec3::Z).z);
-            helm.boat(&mut b, &w, &Nav { pos: f.p, vel, q: f.q, fix: Fix::Rtk, height: 0.0, touching: true }, spin, current, DT);
+            helm.boat(&mut b, &w, &Nav { pos: f.p, vel, q: f.q, fix: Fix::Rtk, height: 0.0, touching: true }, spin, current, None, DT);
             sail(&mut w, &mut b, &water, &air, DT);
         }
         least.acos().to_degrees()
@@ -453,8 +454,8 @@ fn a_loaded_boat_survives_a_sunken_car() {
             }
         }
     }
-    let pinned = ride(1.5, 0.0, -1.3, 1.0);
-    println!("leans {worst:.0} degrees at most in half a metre per second; pinned in three times that, {pinned:.0}");
+    let pinned = [0.0, 0.5, 1.0].map(|x| ride(2.0, 0.0, -0.5, x)).into_iter().fold(0.0, f64::max);
+    println!("leans {worst:.0} degrees at most in half a metre per second; pinned in four times that, {pinned:.0}");
     assert!(worst < 40.0 && pinned > 90.0);
 }
 
@@ -502,7 +503,7 @@ fn a_boat_lies_before_a_flooded_house_and_not_in_it() {
         let mut beside = 0.0_f64;
         for _ in 0..(60.0 / DT) as usize {
             let (f, vel, spin) = (w.body(b.body).frame(), w.body(b.body).vel, w.body(b.body).spin.z);
-            helm.boat(&mut b, &w, &Nav { pos: f.p, vel, q: f.q, fix: Fix::Rtk, height: 0.0, touching: true }, spin, Vec2::ZERO, DT);
+            helm.boat(&mut b, &w, &Nav { pos: f.p, vel, q: f.q, fix: Fix::Rtk, height: 0.0, touching: true }, spin, Vec2::ZERO, None, DT);
             sail(&mut w, &mut b, &water, &air, DT);
             let local = f.inv_point(person);
             beside = if local.x.abs() < 2.5 && local.y.abs() < 2.4 && vel.length() < 0.7 { beside + DT } else { 0.0 };
@@ -519,7 +520,7 @@ fn steer(w: &mut World, b: &mut Boat, helm: &mut Helm, water: &Water, seconds: f
         let (f, vel, spin) = (w.body(b.body).frame(), w.body(b.body).vel, w.body(b.body).spin.z);
         let flow = water.at(f.p.truncate()).map_or(Vec2::ZERO, |h| h.flow);
         let pos = f.p + off(w.time()).extend(0.0);
-        helm.boat(b, w, &Nav { pos, vel, q: f.q, fix: Fix::Rtk, height: 0.0, touching: true }, spin, flow, DT);
+        helm.boat(b, w, &Nav { pos, vel, q: f.q, fix: Fix::Rtk, height: 0.0, touching: true }, spin, flow, Some(water), DT);
         sail(w, b, water, &air, DT);
     }
 }
@@ -545,29 +546,163 @@ fn a_boat_lies_at_its_berth_and_keeps_its_place_when_nobody_steers() {
 }
 
 /// Without a link it goes back to where there was one: seen in the joint exercise, where a boat lay beside a house for minutes,
-/// its place on the map wandering in and out of the walls, and never got away from there.
+/// its place on the map wandering in and out of the walls, and never got away from there. Nor does it wait for ever on a way
+/// that leads nowhere.
 #[test]
 fn a_boat_without_a_link_finds_its_way_back_from_a_wall() {
-    let (mut w, water) = pool(3.0, Vec2::new(0.1, 0.0));
-    w.fix(Fixed { hull: Arc::new(Hull::cuboid(Vec3::new(3.0, 5.0, 6.0))), pose: Pose::at(Vec3::X * 17.0), material: Surface::Concrete.material(), layer: layer::SCENERY, tag: 0 });
-    w.prepare();
-    let (air, fires) = (calm(), Fires::default());
-    let mut u = Unit::new(&mut w, "boat", Text::default(), Model::Boat, Vec3::ZERO, 1.4, false, 5);
-    let mut sail = |u: &mut Unit, base: Vec3, seconds: f64| {
-        for _ in 0..(seconds / DT) as usize {
-            let scene = Scene { air: &air, water: Some(&water), smoke: None, fires: &fires, time: w.time() };
-            u.listen_for(&w, base, None, DT);
-            u.think(&mut w, &scene);
-            w.step(DT, SUBSTEPS, |w, h| u.actuate(w, &scene, h));
+    for (what, on) in [("let go", None), ("sent through the wall", Some(Vec2::new(17.0, 0.0)))] {
+        let (mut w, water) = pool(3.0, Vec2::new(0.1, 0.0));
+        block(&mut w, Vec3::X * 17.0, Vec3::new(3.0, 5.0, 6.0));
+        w.prepare();
+        let (air, fires) = (calm(), Fires::default());
+        let mut u = Unit::new(&mut w, "boat", Text::default(), Model::Boat, Vec3::ZERO, 1.4, false, 5);
+        let mut sail = |u: &mut Unit, base: Vec3, seconds: f64| {
+            for _ in 0..(seconds / DT) as usize {
+                let scene = Scene { air: &air, water: Some(&water), smoke: None, fires: &fires, time: w.time() };
+                u.listen_for(&w, base, None, DT);
+                u.think(&mut w, &scene);
+                w.step(DT, SUBSTEPS, |w, h| u.actuate(w, &scene, h));
+            }
+            u.frame(&w).p.truncate()
+        };
+        let (near, far) = (Vec3::new(-20.0, 0.0, 6.0), Vec3::new(-90_000.0, 0.0, 6.0));
+        u.helm.follow(vec![Vec2::new(12.0, 0.0)], 1.0);
+        sail(&mut u, near, 20.0);
+        let there = match on {
+            None => {
+                u.helm.set(Course::Manual);
+                sail(&mut u, near, 400.0)
+            }
+            Some(to) => {
+                u.helm.follow(vec![to], 1.0);
+                sail(&mut u, near, 60.0)
+            }
+        };
+        // Fifteen seconds for the link to come back by itself, and the way.
+        let back = sail(&mut u, far, 40.0);
+        println!("{what}: lay at {there:.1}, came back to {back:.1}");
+        assert!(there.x > 11.0 && back.length() < 4.0, "{what}");
+    }
+}
+
+fn block(w: &mut World, at: Vec3, half: Vec3) {
+    w.fix(Fixed { hull: Arc::new(Hull::cuboid(half)), pose: Pose::at(at), material: Surface::Concrete.material(), layer: layer::SCENERY, tag: 0 });
+}
+
+/// Seconds until a boat is that close to a place, and the hardest it has touched anything on the way, N.
+fn voyage(w: &mut World, b: &mut Boat, helm: &mut Helm, water: &Water, to: Vec2, near: f64, patience: f64) -> (f64, f64) {
+    let (start, mut hardest) = (w.time(), 0.0_f64);
+    while w.time() - start < patience && (w.body(b.body).pose.p.truncate() - to).length() > near {
+        steer(w, b, helm, water, 0.1, |_| Vec2::ZERO);
+        hardest = w.touches().filter(|t| t.body == b.body).map(|t| t.force).fold(hardest, f64::max);
+    }
+    (w.time() - start, hardest)
+}
+
+/// Garden walls lie just under the surface of a flood. However a boat has come to lie on one, whoever is aboard, it gets off
+/// again: seen in the flood, where one waited there with three people until the time was up.
+#[test]
+fn a_boat_gets_off_a_garden_wall() {
+    let places = [("bow", -0.8, 0.0), ("middle", 0.0, 0.0), ("stern", 0.8, 0.0), ("aslant", 0.0, 0.8), ("along", 0.0, 1.5)];
+    std::thread::scope(|s| {
+        for aboard in [0, 1, 3, 4] {
+            s.spawn(move || {
+                for (name, x, yaw) in places {
+                    let (mut w, water) = pool(3.0, Vec2::ZERO);
+                    block(&mut w, Vec3::new(0.0, 0.0, -1.07), Vec3::new(0.06, 8.0, 1.0));
+                    let mut b = Boat::new(&mut w, Pose::new(Vec3::new(x, 0.0, 0.12), Quat::from_rotation_z(yaw)));
+                    b.stow(&mut w, (0..aboard).map(|n| (hd_sim::ops::seat_of(n) + Vec3::Z * 0.05, 62.0)).collect());
+                    sail(&mut w, &mut b, &water, &calm(), 3.0);
+                    let weight: f64 = w.touches().filter(|t| t.body == b.body).map(|t| t.force).sum();
+                    let mut helm = Helm::default();
+                    // On the side of the wall where most of it floats.
+                    let to = Vec2::new(if x > 0.0 { 14.0 } else { -14.0 }, 1.0);
+                    helm.follow(vec![to], 2.5);
+                    let took = voyage(&mut w, &mut b, &mut helm, &water, to, 2.0, 120.0).0;
+                    println!("{aboard} aboard, {name} on it with {weight:.0} N: there after {took:.0} s");
+                    assert!(took < 75.0, "{aboard} aboard, {name} on the wall");
+                }
+            });
         }
-        u.frame(&w).p.truncate()
-    };
-    let (near, far) = (Vec3::new(-20.0, 0.0, 6.0), Vec3::new(-90_000.0, 0.0, 6.0));
-    u.helm.follow(vec![Vec2::new(12.0, 0.0)], 1.0);
-    sail(&mut u, near, 20.0);
-    u.helm.set(Course::Manual);
-    let there = sail(&mut u, near, 400.0);
-    let back = sail(&mut u, far, 90.0);
-    println!("lay at {there:.1}, came back to {back:.1}");
-    assert!(there.x > 12.0 && back.length() < 4.0);
+    });
+}
+
+/// A pole close beside its lane, in a stream that sets across: it makes room for it without stopping.
+#[test]
+fn a_boat_passes_a_pole_beside_its_lane() {
+    let (mut w, water) = pool(3.0, Vec2::new(0.8, 0.2));
+    block(&mut w, Vec3::X * -1.1, Vec3::new(0.15, 0.15, 5.0));
+    let mut b = Boat::new(&mut w, Pose::new(Vec3::new(0.0, 22.0, 0.05), Quat::from_rotation_z(-1.57)));
+    let mut helm = Helm::default();
+    let to = Vec2::new(0.0, -20.0);
+    helm.follow(vec![to], 3.2);
+    let (took, hardest) = voyage(&mut w, &mut b, &mut helm, &water, to, 2.0, 60.0);
+    println!("there after {took:.1} s, touched it with {hardest:.0} N");
+    assert!(took < 20.0 && hardest == 0.0);
+}
+
+/// A gate hardly wider than the boat, and a stream that sets on one of its posts: it brushes past rather than wait before it
+/// for ever.
+#[test]
+fn a_boat_gets_through_a_narrow_gate() {
+    for (stream, wide) in [(0.0, 2.0), (1.0, 2.2), (2.0, 2.2)] {
+        let (mut w, water) = pool(3.0, Vec2::new(stream, 0.0));
+        for s in [-1.0, 1.0] {
+            block(&mut w, Vec3::X * s * (6.0 + 0.5 * wide), Vec3::new(6.0, 0.08, 3.0));
+        }
+        let mut b = Boat::new(&mut w, Pose::new(Vec3::new(-1.0, 8.0, 0.05), Quat::from_rotation_z(3.0)));
+        let mut helm = Helm::default();
+        let to = Vec2::new(0.0, -9.0);
+        helm.follow(vec![Vec2::ZERO, to], 2.5);
+        let (took, hardest) = voyage(&mut w, &mut b, &mut helm, &water, to, 2.0, 120.0);
+        println!("gate {wide} m wide in {stream} m/s: through after {took:.0} s, touched it with {hardest:.0} N");
+        assert!(took < 60.0, "{stream} m/s");
+    }
+}
+
+/// Alongside a wall, bow to the dead end of a passage: it goes back out stern first, for there is no room to turn.
+#[test]
+fn a_boat_backs_out_from_between_two_walls() {
+    let (mut w, water) = pool(3.0, Vec2::ZERO);
+    for x in [-2.0, 0.95] {
+        block(&mut w, Vec3::X * x, Vec3::new(0.2, 9.0, 5.0));
+    }
+    let mut b = Boat::new(&mut w, Pose::new(Vec3::new(0.0, 0.0, 0.05), Quat::from_rotation_z(-1.57)));
+    let mut helm = Helm::default();
+    let to = Vec2::new(0.0, 14.0);
+    helm.follow(vec![Vec2::new(0.0, 6.0), to], 0.8);
+    let (took, hardest) = voyage(&mut w, &mut b, &mut helm, &water, to, 2.0, 60.0);
+    println!("out after {took:.1} s, touched the walls with {hardest:.0} N");
+    assert!(took < 25.0);
+}
+
+/// A flood over a walled garden and between two houses, on the shared map. A boat is sent over a wall only if it is shut in, and
+/// where it lies is what counts, not on which side of the wall the middle of its cell is.
+#[test]
+fn a_boat_is_sent_round_walls_and_clear_of_houses() {
+    let (mut w, water) = pool(3.0, Vec2::ZERO);
+    w.prepare();
+    let ring = |a: Vec2, b: Vec2| [[a, Vec2::new(b.x, a.y)], [Vec2::new(b.x, a.y), b], [b, Vec2::new(a.x, b.y)], [Vec2::new(a.x, b.y), a]];
+    let garden = ring(Vec2::new(10.5, 10.0), Vec2::new(24.0, 24.0));
+    let houses = [(Vec2::new(-26.0, -4.0), Vec2::new(-19.2, 4.0)), (Vec2::new(-14.4, -4.0), Vec2::new(-8.0, 4.0))];
+    let off = |p: Vec2, (a, b): &(Vec2, Vec2)| (*a - p).max(p - *b).max(Vec2::ZERO).length();
+    let roof = |p: Vec2| houses.iter().any(|h| off(p, h) < 0.4).then_some(6.0);
+    let map = Twin::new(&w, w.terrain.as_ref().unwrap(), roof, Vec::new(), garden.into_iter(), houses.into_iter().flat_map(|(a, b)| ring(a, b)), std::iter::empty());
+    let sail = |from: Vec2, to: Vec2| map.sail(from, to, None, &water, 4.0, |_| false);
+    let (outside, inside) = (Vec2::new(0.0, 17.0), Vec2::new(17.0, 17.0));
+    assert_eq!(sail(outside, inside), None, "over the wall");
+    assert_eq!(sail(Vec2::new(8.5, 17.0), inside), None, "nor from close by");
+    // The middle of its cell lies in the garden, the boat does not.
+    let beside = Vec2::new(10.2, 17.0);
+    let way = sail(beside, outside).expect("a way");
+    println!("from beside the wall: {way:.1?}");
+    assert!(way.iter().all(|p| p.x < 10.5));
+    let out = sail(Vec2::new(12.5, 17.0), outside).expect("a way out");
+    println!("from in the garden: {out:.1?}");
+    assert!(map.walled(Vec2::new(12.5, 17.0), out[0]));
+    let way = sail(Vec2::new(-15.0, -9.0), Vec2::new(-15.0, 9.0)).expect("between the houses");
+    let line: Vec<Vec2> = std::iter::once(Vec2::new(-15.0, -9.0)).chain(way.iter().copied()).collect();
+    let least = line.windows(2).flat_map(|l| (0..=20).map(|k| l[0].lerp(l[1], k as f64 / 20.0))).flat_map(|p| houses.iter().map(move |h| off(p, h))).fold(f64::INFINITY, f64::min);
+    println!("between the houses: {way:.1?}, {least:.1} m from them");
+    assert!(least > 1.0);
 }

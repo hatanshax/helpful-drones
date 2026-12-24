@@ -3,12 +3,14 @@
 use super::battery::{Battery, Rating};
 use crate::env::{Air, Water};
 use crate::surface::Surface;
-use hd_physics::{BodyDef, BodyId, G, Hull, Pose, Vec2, Vec3, World};
+use hd_physics::{BodyDef, BodyId, G, Hull, Material, Pose, Vec2, Vec3, World};
 use std::sync::Arc;
 
 pub const LENGTH: f64 = 2.6;
 pub const BEAM: f64 = 1.3;
 const DEPTH: f64 = 0.38;
+/// Friction of smooth polyethylene, such that it slides on concrete at 0.3.
+const SLICK: f64 = 0.11;
 /// The arch amidships that carries camera and lights: how far forward it stands, half its width, and its top above the water, m.
 const ARCH: Vec3 = Vec3::new(0.1, 0.3, 1.08);
 /// Static thrust of one jet, N.
@@ -17,12 +19,17 @@ const THRUST: f64 = 380.0;
 const JET: f64 = 7.5;
 /// Reverse buckets turn back less than half of the flow.
 const ASTERN: f64 = 0.45;
+/// Seconds in which an impeller comes up to speed, and how much more than the difference it is asked for meanwhile.
+const LAG: f64 = 0.35;
+const LEAD: f64 = 1.5;
 /// How far each jet sits from the centreline, m.
 const SPREAD: f64 = 0.32;
 const COLUMNS: (usize, usize) = (12, 5);
 /// Speed at which its bow wave is as long as the hull, m/s, and what making waves costs beyond it, as a share of its weight.
 const HUMP: f64 = 2.525;
 const WAVES: f64 = 0.13;
+/// What somebody on board adds with a boat hook when it is aground, N.
+const HOOK: f64 = 150.0;
 /// A mooring line: how it stretches, N/m, and how it dampens, N s/m.
 const LINE: (f64, f64) = (300.0, 130.0);
 
@@ -36,6 +43,8 @@ pub struct Boat {
     pub watts: f64,
     pub load: Vec<(Vec3, f64)>,
     pub afloat: bool,
+    /// Lying on something: whoever is aboard pushes the way the jets do.
+    pub aground: bool,
     pub powered: bool,
     /// Where lines hold it by bow and stern until its jets first start.
     pub berth: Option<[Vec2; 2]>,
@@ -57,7 +66,7 @@ impl Boat {
     pub const SPEED: f64 = 3.6;
 
     fn definition(load: &[(Vec3, f64)]) -> BodyDef {
-        let shell = Surface::Plastic.material();
+        let shell = Material { friction: SLICK, ..Surface::Plastic.material() };
         let l = LENGTH * 0.5;
         let profile = [
             Vec2::new(-l, keel(-l, 0.0)),
@@ -90,6 +99,7 @@ impl Boat {
             watts: 0.0,
             load: Vec::new(),
             afloat: false,
+            aground: false,
             powered: true,
             berth: None,
         }
@@ -107,22 +117,47 @@ impl Boat {
         self.load = load;
     }
 
-    /// Sets the jets for a push along the keel (N) and a turning moment (N m, counter-clockwise). When both are
-    /// not to be had, turning gets the larger share. `speed` is through the water.
+    /// The most one jet pushes at a speed through the water, ahead and astern, N.
+    fn range(speed: f64) -> (f64, f64) {
+        (THRUST * (1.0 - speed / JET).clamp(0.3, 1.0), -THRUST * ASTERN)
+    }
+
+    /// What it takes to turn it, with the water that turns along, kg m².
+    pub fn heft(&self, world: &World) -> f64 {
+        1.3 * world.body(self.body).inertia().z_axis.z
+    }
+
+    /// How quickly it takes up or stops a turn while it makes some speed through the water, rad/s².
+    pub fn swing(&self, world: &World, speed: f64) -> f64 {
+        let (most, least) = Self::range(speed);
+        0.7 * (most - least) * SPREAD / self.heft(world)
+    }
+
+    /// Sets the jets for a push along the keel (N) and a turning moment (N m, counter-clockwise). When both are not to be
+    /// had, turning gets the larger share, but never by going on where it is to stop. `speed` is through the water.
     pub fn thrust(&mut self, ahead: f64, moment: f64, speed: f64) {
-        let grip = (1.0 - speed / JET).clamp(0.3, 1.0);
-        let (most, least) = (THRUST * grip, -THRUST * ASTERN);
+        let (most, least) = Self::range(speed);
         let ahead = ahead * 0.5;
-        let share = 1.0 - 0.45 * (ahead / most).clamp(0.0, 1.0);
-        let twist = (moment / (2.0 * SPREAD)).clamp((least - most) * 0.5 * share, (most - least) * 0.5 * share);
+        let twist = if ahead > 0.0 { (ahead - least).min((most - least) * (0.5 - 0.225 * (ahead / most).min(1.0))) } else { 0.5 * (ahead.max(least) - 2.0 * least) };
+        let twist = (moment / (2.0 * SPREAD)).clamp(-twist, twist);
         let ahead = ahead.max(least + twist.abs()).min(most - twist.abs());
-        self.throttle = [ahead - twist, ahead + twist].map(|f| if f >= 0.0 { (f / most).sqrt().min(1.0) } else { -(f / least).sqrt().min(1.0) });
+        let goal = [ahead - twist, ahead + twist].map(|f| if f >= 0.0 { (f / most).sqrt().min(1.0) } else { -(f / least).sqrt().min(1.0) });
+        // Impellers get there sooner when they are asked for a little more than is wanted.
+        self.throttle = [0, 1].map(|i| (goal[i] + (LEAD * (goal[i] - self.jets[i])).clamp(-0.25, 0.25)).clamp(-1.0, 1.0));
     }
 
     /// Roughly what the hull resists at a speed through the water, N: friction, and the waves it makes with its weight.
     pub fn drag(&self, speed: f64) -> f64 {
         let hump = (speed / HUMP).powi(4);
         speed * (13.5 + 9.5 * speed.abs()) + WAVES * G * (Self::MASS + self.aboard()) * hump / (1.0 + hump) * speed.signum()
+    }
+
+    /// Seconds in which it loses most of its way sideways: its flank is a bluff plate, and the deeper it lies the more of it
+    /// is in the water, but the heavier it is.
+    pub fn skid(&self) -> f64 {
+        let mass = Self::MASS + self.aboard();
+        let deep = 0.05 + mass / (1000.0 * LENGTH * BEAM);
+        mass / (30.0 * LENGTH * BEAM + 0.5 * 600.0 * LENGTH * deep)
     }
 
     /// What it makes good through the water with whoever is aboard, m/s, and still has something left to steer with.
@@ -144,7 +179,7 @@ impl Boat {
         let live = self.powered && !self.battery.empty();
         for i in 0..2 {
             let goal = if live { self.throttle[i].clamp(-1.0, 1.0) } else { 0.0 };
-            self.jets[i] += (goal - self.jets[i]) * (h / 0.35).min(1.0);
+            self.jets[i] += (goal - self.jets[i]) * (h / LAG).min(1.0);
         }
         let body = world.body_mut(self.body);
         let frame = body.frame();
@@ -210,6 +245,10 @@ impl Boat {
                     spent += jet.abs().powi(3) * THRUST * JET * 0.5 / 0.55;
                 }
             }
+        }
+        if self.aground {
+            let way = (self.jets[0] + self.jets[1]).clamp(-1.0, 1.0);
+            body.push(q * Vec3::X * way * HOOK * self.load.len() as f64, Vec3::ZERO);
         }
         if self.throttle != [0.0; 2] {
             self.berth = None;
