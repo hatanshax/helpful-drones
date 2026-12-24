@@ -77,10 +77,10 @@ func _run() -> void:
 			for order: Dictionary in shot.get("orders", []):
 				_desk.session.order(order)
 			if shot.get("time", now) > now:
-				if "speed" in shot:
-					await _travel(shot.time, shot.speed)
-				else:
-					_desk.session.skip(shot.time - now)
+				# The last second is drawn in any case: whoever moves is still between two poses before.
+				if not "speed" in shot:
+					_desk.session.skip(maxf(shot.time - now - 1.0, 0.0))
+				await _travel(shot.time, shot.get("speed", 1.0), "speed" in shot)
 				now = shot.time
 			_aim(shot)
 		for i in int(shot.get("frames", 12)):
@@ -126,7 +126,7 @@ func _follow(shot: Dictionary) -> void:
 	session.speed = 0.0 if session.board.over else 1.0
 
 
-func _travel(time: float, speed: float) -> void:
+func _travel(time: float, speed: float, tell: bool) -> void:
 	_desk.session.speed = speed
 	var spent := { gpu = PackedFloat32Array(), draw = PackedFloat32Array(), frame = PackedFloat32Array() }
 	var last := Time.get_ticks_usec()
@@ -138,7 +138,7 @@ func _travel(time: float, speed: float) -> void:
 		spent.frame.append((Time.get_ticks_usec() - last) / 1000.0)
 		last = Time.get_ticks_usec()
 	_desk.session.speed = 0.0
-	if spent.frame.is_empty():
+	if not tell or spent.frame.is_empty():
 		return
 	var line := "%d frames on the way, half and all but one in twenty below" % spent.frame.size()
 	for part: String in spent:
