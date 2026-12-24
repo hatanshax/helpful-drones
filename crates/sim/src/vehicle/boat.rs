@@ -23,6 +23,8 @@ const COLUMNS: (usize, usize) = (12, 5);
 /// Speed at which its bow wave is as long as the hull, m/s, and what making waves costs beyond it, as a share of its weight.
 const HUMP: f64 = 2.525;
 const WAVES: f64 = 0.13;
+/// A mooring line: how it stretches, N/m, and how it dampens, N s/m.
+const LINE: (f64, f64) = (300.0, 130.0);
 
 pub struct Boat {
     pub body: BodyId,
@@ -35,7 +37,12 @@ pub struct Boat {
     pub load: Vec<(Vec3, f64)>,
     pub afloat: bool,
     pub powered: bool,
+    /// Where lines hold it by bow and stern until its jets first start.
+    pub berth: Option<[Vec2; 2]>,
 }
+
+/// Bow and stern along the keel, m.
+const ENDS: [f64; 2] = [LENGTH * 0.5, -LENGTH * 0.5];
 
 /// Underside of the hull: a shallow vee, swept up at the bow.
 fn keel(x: f64, y: f64) -> f64 {
@@ -84,7 +91,15 @@ impl Boat {
             load: Vec::new(),
             afloat: false,
             powered: true,
+            berth: None,
         }
+    }
+
+    /// Ties it up where it lies.
+    pub fn moor(mut self, world: &World) -> Self {
+        let frame = world.body(self.body).frame();
+        self.berth = Some(ENDS.map(|x| frame.point(Vec3::X * x).truncate()));
+        self
     }
 
     pub fn stow(&mut self, world: &mut World, load: Vec<(Vec3, f64)>) {
@@ -195,6 +210,14 @@ impl Boat {
                     spent += jet.abs().powi(3) * THRUST * JET * 0.5 / 0.55;
                 }
             }
+        }
+        if self.throttle != [0.0; 2] {
+            self.berth = None;
+        }
+        for (x, held) in ENDS.into_iter().zip(self.berth.into_iter().flatten()) {
+            let arm = body.arm(Vec3::X * x);
+            let pull = (held - (body.pose.p + arm).truncate()) * LINE.0 - body.velocity_at(arm).truncate() * LINE.1;
+            body.push(pull.extend(0.0), arm);
         }
         let p = body.pose.p;
         let wind = air.at(p, 1.0, 0.0) - body.vel;

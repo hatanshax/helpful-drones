@@ -4,7 +4,7 @@
 use hd_sim::env::smoke::Vent;
 use hd_sim::ops::{CLIMB, seat_of};
 use hd_sim::people::Work;
-use hd_sim::physics::{G, Pose, Vec3};
+use hd_sim::physics::{G, Pose, Vec2, Vec3};
 use hd_sim::scenario::Posture;
 use hd_sim::{Craft, Item, Sim};
 use std::f64::consts::{PI, TAU};
@@ -85,6 +85,8 @@ pub struct Walker {
     pub act: Act,
     /// What they work on.
     pub on: Option<Vec3>,
+    /// While they walk: how tall they can be there, and the room to their left and right, m.
+    pub room: Option<[f64; 3]>,
 }
 
 #[derive(Clone, Debug)]
@@ -140,6 +142,7 @@ impl Frame {
                 .map(|c| Walker {
                     at: c.at,
                     yaw: c.yaw,
+                    room: c.walking.then(|| s.room(c.at, Vec2::from_angle(c.yaw))),
                     on: match c.work {
                         Work::Freeing { person, .. } => Some(s.people[person].at),
                         Work::Closing { leak, .. } => s.leaks.get(leak).map(|l| l.at.extend(c.at.z)),

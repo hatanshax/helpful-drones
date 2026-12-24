@@ -3,6 +3,7 @@
 use crate::env::Water;
 use crate::layer;
 use crate::log::{Fact, Mark};
+use crate::ops::clues::FOUND;
 use crate::ops::crews;
 use crate::order::{Order, Refusal, Stop};
 use crate::people::Stage;
@@ -145,11 +146,10 @@ impl Sim {
                 self.units[k].mast_goal = up.clamp(0.0, 1.0);
                 Ok(())
             }
-            Order::Hose { unit, on, at } => {
+            Order::Hose { unit, on, at, auto } => {
                 let k = self.ready(&unit)?;
                 let n = self.units[k].nozzle.as_mut().ok_or(Refusal::NotFitted)?;
-                (n.open, n.on) = (on, at);
-                self.units[k].helm.face = None;
+                (n.open, n.on, n.auto) = (on && !auto, at.filter(|_| !auto), on && auto);
                 Ok(())
             }
             Order::Release { unit, item } => {
@@ -307,6 +307,11 @@ impl Sim {
 
     fn mode(&mut self, k: usize, mode: Mode) -> Outcome {
         let home = self.units[k].home.truncate();
+        if mode == Mode::Home && matches!(self.units[k].craft, Craft::Sea(_)) {
+            let way = self.way(k, home, None).unwrap_or_else(|_| vec![home]);
+            self.units[k].helm.follow(way, 2.5);
+            return Ok(());
+        }
         match &mut self.units[k].craft {
             Craft::Air(c) => {
                 if !c.flying() {
@@ -334,7 +339,6 @@ impl Sim {
                 match mode {
                     Mode::Hold => helm.set(Course::Hold),
                     Mode::Off => helm.set(Course::Manual),
-                    Mode::Home => helm.follow(vec![home], 2.5),
                     _ => return Err(Refusal::NotFitted),
                 }
                 Ok(())
@@ -481,8 +485,7 @@ impl Sim {
             Some(s) => (s.at, s.person),
             None => {
                 let hit = self.world.ray(pose.p, u.eye.ray(&pose, at), 600.0, layer::SOLID, Some(u.body())).ok_or(Refusal::NothingInView)?;
-                let near = |i: &usize| (self.people[*i].at - hit.point).length() < 3.0 && self.people[*i].stage < Stage::Safe;
-                (hit.point, (0..self.people.len()).find(near).filter(|_| mark == Mark::Person))
+                (hit.point, self.meant(|at| (at - hit.point).length(), 3.0).filter(|_| mark == Mark::Person))
             }
         };
         // The vehicle knows its own position only as well as its receiver does.
@@ -491,32 +494,38 @@ impl Sim {
         Ok(())
     }
 
+    /// Whom a mark near them means: somebody nobody has found yet if there is one, and the nearest.
+    fn meant(&self, far: impl Fn(Vec3) -> f64, within: f64) -> Option<usize> {
+        let near = |i: &usize| self.people[*i].stage < Stage::Safe && far(self.people[*i].at) < within;
+        let order = |i: &usize| (self.people[*i].stage >= Stage::Located, far(self.people[*i].at));
+        (0..self.people.len()).filter(near).min_by(|a, b| order(a).0.cmp(&order(b).0).then(order(a).1.total_cmp(&order(b).1)))
+    }
+
     /// Adds an entry to the shared map, merging it with one already there.
     pub fn report(&mut self, mark: Mark, at: Vec3, person: Option<usize>) -> usize {
-        let same = self.reports.iter().position(|r| {
-            !r.gone && r.mark == mark && if person.is_some() && mark == Mark::Person { r.person == person } else { r.person == person && (r.at - at).length() < 3.0 }
-        });
-        let id = same.unwrap_or_else(|| {
-            self.reports.push(Report { id: self.reports.len(), mark, at, time: self.time, person, gas: false, gone: false });
-            self.reports.len() - 1
-        });
-        self.reports[id].at = at;
-        if same.is_some() {
-            return id;
-        }
         let flat = at.truncate();
-        let (hit, error) = match mark {
-            Mark::Person => {
-                let near = person.or_else(|| (0..self.people.len()).find(|i| (self.people[*i].at.truncate() - flat).length() < 6.0 && self.people[*i].stage < Stage::Safe));
-                self.reports[id].person = near;
-                (near.is_some(), near.map(|i| (self.people[i].at - at).length()))
+        let seen = person.is_some();
+        let person = person.or_else(|| self.meant(|at| (at.truncate() - flat).length(), 6.0).filter(|_| mark == Mark::Person));
+        if mark == Mark::Person {
+            self.ops.clues.answer(at);
+        }
+        if let Some(r) = self.reports.iter_mut().find(|r| !r.gone && r.mark == mark && r.person == person && (person.is_some() || (r.at - at).length() < 3.0)) {
+            // Somebody pinned again beside where they are on the map has not moved.
+            if seen || person.is_none() || (r.at - at).length() > FOUND[0] {
+                r.at = at;
             }
+            return r.id;
+        }
+        let id = self.reports.len();
+        self.reports.push(Report { id, mark, at, time: self.time, person, gas: false, gone: false });
+        let (hit, error) = match mark {
+            Mark::Person => (person.is_some(), person.map(|i| (self.people[i].at - at).length())),
             Mark::Hazard => (self.leaks.iter().any(|l| (l.at - flat).length() < l.radius * 1.6) || self.twin.trouble(flat, self.water.as_ref()) || self.fires.flux(at) > 0.5, None),
             Mark::Blocked => (self.twin.trouble(flat, self.water.as_ref()), None),
             Mark::Clear => (!self.twin.trouble(flat, self.water.as_ref()), None),
         };
         self.log.add(self.time, Some(flat), Fact::Marked { report: id, mark, hit, error });
-        if let Some(i) = self.reports[id].person
+        if let Some(i) = person
             && self.people[i].advance(Stage::Located, self.time)
         {
             self.log.add(self.time, Some(flat), Fact::Progress { person: self.people[i].spec.id.clone(), stage: Stage::Located });

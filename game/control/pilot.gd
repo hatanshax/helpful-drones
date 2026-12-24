@@ -209,7 +209,7 @@ func _do(action: String, u: Dictionary) -> void:
 				_session.order({ do = "mast", unit = u.id, up = LOOKOUT if u.mast > 0.6 else 1.0 })
 		"hose":
 			if u.nozzle:
-				_session.order({ do = "hose", unit = u.id, on = not u.nozzle.open })
+				_session.order({ do = "hose", unit = u.id, on = not (u.nozzle.open or u.nozzle.auto) })
 		"ahead":
 			recentred.emit()
 			if _deck.view == Deck.View.EYE:

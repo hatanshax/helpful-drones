@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 
 from atlas import Card
-from geometry import Mesh, across, dot, join, tangents, unit
+from geometry import Mesh, across, dot, join, unit
 
 UP = np.array([0, 0, 1.0])
 

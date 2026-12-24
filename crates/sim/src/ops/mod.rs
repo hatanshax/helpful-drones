@@ -3,8 +3,8 @@
 pub mod blaze;
 pub mod clues;
 pub mod crews;
-mod events;
-mod help;
+pub(crate) mod events;
+pub(crate) mod help;
 mod watch;
 
 pub use crews::GAS;
@@ -16,7 +16,7 @@ use crate::log::{Fact, Mark};
 use crate::people::Stage;
 use crate::sim::Sim;
 use crate::unit::{Craft, Unit};
-use hd_physics::Vec2;
+use hd_physics::{Vec2, Vec3};
 use std::collections::HashMap;
 use std::f64::consts::FRAC_PI_4;
 
@@ -27,8 +27,8 @@ pub struct State {
     /// How much of each sector counts as searched, and the most that ever did.
     pub coverage: Vec<f64>,
     pub searched: Vec<f64>,
-    /// The best place to look next in each sector.
-    pub gaps: Vec<Option<Vec2>>,
+    /// Where to look next in each sector.
+    pub gaps: Vec<Vec<Vec2>>,
     /// Places people have called about.
     pub calls: Vec<(f64, Vec2)>,
     /// What may be a person and has not been looked into.
@@ -58,7 +58,7 @@ impl State {
             before: vec![watch::Before::default(); units],
             coverage: vec![0.0; n],
             searched: vec![0.0; n],
-            gaps: vec![None; n],
+            gaps: vec![Vec::new(); n],
             listened: vec![0.0; buildings],
             attacks: vec![None; units],
             blaze,
@@ -109,16 +109,20 @@ pub fn tick(s: &mut Sim, dt: f64) {
     help::fade(s);
     if n.is_multiple_of(10) {
         survey(s);
-        blaze::attack(s);
+        blaze::attack(s, dt * 10.0);
     }
     finish(s);
 }
 
 /// Clues that lead to people whose place is known by now are done with.
 fn settle(s: &mut Sim) {
-    let reported = s.reports.iter().filter(|r| !r.gone && r.mark == Mark::Person).map(|r| r.at);
-    let found = (0..s.people.len()).filter(|i| s.people[*i].stage >= Stage::Located).map(|i| s.placed(i)).chain(reported).collect();
-    s.ops.clues.settle(found);
+    let wrong = s.reports.iter().filter(|r| !r.gone && r.mark == Mark::Person && r.person.is_none()).map(|r| r.at);
+    let (mut found, mut about): (Vec<Vec3>, Vec<Vec3>) = (wrong.clone().collect(), wrong.collect());
+    for (i, p) in s.people.iter().enumerate().filter(|(_, p)| (Stage::Located..Stage::Safe).contains(&p.stage) && p.aboard.is_none()) {
+        found.extend((p.stage < Stage::Extracting).then(|| s.placed(i)));
+        about.extend(p.crew.is_none().then(|| s.placed(i)));
+    }
+    s.ops.clues.settle(found, about);
 }
 
 /// Share of a sector that has to be looked at before it counts as searched.
@@ -130,18 +134,21 @@ const AHEAD: f64 = 4.0;
 
 /// How much of each sector has been looked at, once a second.
 fn survey(s: &mut Sim) {
+    for u in s.units.iter().filter(|u| matches!(u.craft, Craft::Ground(_)) && u.watching() && u.nav.vel.length() < 0.2) {
+        s.twin.stand(u.nav.pos.truncate(), 1.0);
+    }
     for k in 0..s.scenario.sectors.len() {
         let now = s.twin.coverage(&s.ops.sectors[k]);
         s.ops.coverage[k] = now;
         s.ops.searched[k] = now.max(s.ops.searched[k]);
-        s.ops.gaps[k] = if s.scenario.sectors[k].inside { peek(s, k) } else { s.twin.gap(&s.ops.sectors[k]) };
+        s.ops.gaps[k] = if s.scenario.sectors[k].inside { peek(s, k).into_iter().collect() } else { s.twin.gaps(&s.ops.sectors[k]) };
         if now >= DONE && s.ops.fresh("sector", k, 0, s.time, f64::INFINITY) {
             s.note(None, Fact::Searched { sector: k });
         }
     }
-    // Rooms that no robot gets a look into are as good as searched.
+    // Under a roof every place counts that a robot gets a look into, and none that it does not.
     let robot = searcher(s).is_some();
-    let done = |k: usize| s.ops.coverage[k] >= DONE || s.scenario.sectors[k].inside && robot && s.ops.gaps[k].is_none();
+    let done = |k: usize| if s.scenario.sectors[k].inside && robot { s.ops.gaps[k].is_empty() } else { s.ops.coverage[k] >= DONE };
     let vain = s.people.iter().any(|p| p.stage == Stage::Unknown) && (0..s.scenario.sectors.len()).all(done);
     s.ops.vain = if vain { s.ops.vain + 1.0 } else { 0.0 };
     if s.ops.vain > AGAIN {

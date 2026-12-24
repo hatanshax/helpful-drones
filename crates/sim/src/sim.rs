@@ -48,15 +48,16 @@ pub struct Drop {
     pub taken: bool,
 }
 
-/// A crewed helicopter passing through.
+/// A crewed helicopter, passing through or fetching somebody.
 #[derive(Clone, Debug)]
 pub struct Visitor {
     pub line: [Vec3; 2],
     pub start: f64,
     pub seconds: f64,
-    /// Whom it stops above, and everyone it takes on board there.
+    pub fetches: bool,
+    /// Whom it takes on board, and the place it stops above for that. Settled when it arrives.
+    pub lift: Vec<usize>,
     pub over: Option<Vec3>,
-    pub lift: Vec<String>,
 }
 
 /// Share of the visit at which the helicopter arrives above people and leaves them again.
@@ -363,6 +364,24 @@ impl Sim {
     pub fn footing(&self, p: Vec2) -> f64 {
         let g = self.site.now.height(p.x, p.y);
         self.world.ray(p.extend(g + 1.4), -Vec3::Z, 1.6, layer::SOLID, None).map_or(g, |h| h.point.z)
+    }
+
+    /// The room for people who walk along `way` past a point on the ground, m: how tall they can be, and how far to the left
+    /// and to the right there is something. A half-open shutter makes them stoop; what already bars the way at their hips
+    /// does not.
+    pub fn room(&self, at: Vec3, way: Vec2) -> [f64; 3] {
+        const HIPS: f64 = 0.95;
+        const TALL: f64 = 1.95;
+        const WIDE: f64 = 1.2;
+        let along = (way * 1.5).extend(0.0);
+        let clear = |z: f64| self.world.clear(at - along + Vec3::Z * z, at + along + Vec3::Z * z, layer::SOLID, None);
+        let heights = (1..=10).map(|k| HIPS + 0.1 * k as f64);
+        let tall = if clear(HIPS) { heights.take_while(|z| clear(*z)).last().unwrap_or(HIPS) } else { TALL };
+        let aside = |side: Vec2| {
+            let from = [-1.0, -0.5, 0.0, 0.5].map(|x| at + (way * x).extend(HIPS));
+            from.into_iter().filter_map(|p| self.world.ray(p, side.extend(0.0), WIDE, layer::SOLID, None)).map(|h| h.distance).fold(WIDE, f64::min)
+        };
+        [tall, aside(way.perp()), aside(-way.perp())]
     }
 
     /// One step of [`DT`].

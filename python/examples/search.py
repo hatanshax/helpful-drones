@@ -30,11 +30,9 @@ def lanes(outline: list[list[float]]) -> list[tuple[float, float]]:
 
 def report(mission: Mission, unit) -> None:
     """Whoever is in the picture and not on the map yet is reported."""
-    known = [p.at for p in mission.board.people]
     for seen in unit.state.sightings:
-        if seen.confidence > SURE and all(math.dist(seen.at, at) > 6 for at in known):
+        if seen.confidence > SURE and not seen.known:
             mission.pin("person", seen.at)
-            known.append(seen.at)
             print(f"{mission.time:6.0f} s  somebody at {seen.at[0]:.0f}, {seen.at[1]:.0f}")
 
 

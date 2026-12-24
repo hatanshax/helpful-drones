@@ -438,7 +438,7 @@ fn frame(f: &Frame) -> VarDictionary {
         "time" => f.time,
         "units" => &f.units.iter().map(|u| machine(u).to_variant()).collect::<VarArray>(),
         "people" => &f.people.iter().map(|p| figure(p).to_variant()).collect::<VarArray>(),
-        "crews" => &f.crews.iter().map(|c| vdict! { "at" => point(c.at), "yaw" => c.yaw, "act" => match c.act {
+        "crews" => &f.crews.iter().map(|c| vdict! { "at" => point(c.at), "yaw" => c.yaw, "room" => &c.room.map_or(Variant::nil(), |r| Vector3::new(r[0] as f32, r[1] as f32, r[2] as f32).to_variant()), "act" => match c.act {
             Act::Stand => "stand", Act::Walk => "walk", Act::Run => "run", Act::Kneel => "kneel", Act::Carry => "carry", Act::Down => "down",
         }, "on" => &c.on.map_or(Variant::nil(), |p| point(p).to_variant()) }.to_variant()).collect::<VarArray>(),
         "parcels" => &f.parcels.iter().map(|p| vdict! { "item" => &to_variant(&serde_json::to_value(p.item).unwrap_or_default()), "pose" => solid(&p.pose), "taken" => p.taken }.to_variant()).collect::<VarArray>(),

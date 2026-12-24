@@ -4,8 +4,8 @@
 
 use crate::exam::{Fault, Task, Trial, Verdict};
 use crate::log::{Entry, Fate, Mark, Perils, Score, score};
-use crate::ops::LISTEN;
 use crate::ops::blaze::{Attack, Hot};
+use crate::ops::{LISTEN, events, help};
 use crate::people::{Stage, Tag, Work};
 use crate::scenario::Posture;
 use crate::sense::camera::Sighting;
@@ -33,6 +33,8 @@ pub struct Camera {
     /// The place it keeps to, if any, or the rate at which it goes on turning, rad/s.
     pub on: Option<Vec3>,
     pub pan: f64,
+    /// It has got where it was sent, so what it does not show is not to be seen from here.
+    pub settled: bool,
 }
 
 /// A water cannon.
@@ -41,6 +43,8 @@ pub struct NozzleView {
     pub open: bool,
     /// The place it keeps to; without one it follows the camera.
     pub on: Option<Vec3>,
+    /// Whether it finds its targets by itself.
+    pub auto: bool,
     /// How the vehicle gets at the fire, as far as that is known.
     pub attack: Option<Attack>,
 }
@@ -165,12 +169,15 @@ pub struct PersonView {
     pub kit: Vec<Item>,
     /// How well a voice gets through right now.
     pub hail: f64,
-    /// Who comes for them: a crew that can walk there, or a boat.
+    /// Who comes for them: a crew that can walk there, a boat, or only the helicopter.
     pub crew: Option<String>,
     pub open: bool,
     pub boat: bool,
+    pub air: bool,
     /// Ground to survey before a crew gets in, or they get out on foot.
     pub wants: Option<Vec2>,
+    /// Compass bearings from which a building hides them from an aircraft close by.
+    pub hidden: Vec<f64>,
 }
 
 /// A place somebody called about, until people have been found there.
@@ -191,6 +198,8 @@ pub struct ClueView {
     /// Knocking heard from below rather than a shape.
     pub heard: bool,
     pub confidence: f64,
+    /// Compass bearings from which a building hides it from an aircraft close by.
+    pub hidden: Vec<f64>,
 }
 
 /// A collapsed house, once somebody has seen it.
@@ -220,8 +229,8 @@ pub struct SectorView {
     /// Under a roof, where only a robot gets.
     pub inside: bool,
     pub seen: f64,
-    /// Where to look next: at this place, or from it when it is indoors.
-    pub gap: Option<Vec2>,
+    /// What has not been looked at yet, the largest part first. Under a roof, the place from which most of it will show.
+    pub gaps: Vec<Vec2>,
 }
 
 /// A building on fire.
@@ -363,7 +372,7 @@ impl Board {
                 .sectors
                 .iter()
                 .zip(s.ops.coverage.iter().zip(&s.ops.gaps))
-                .map(|(k, (seen, gap))| SectorView { name: k.name.clone(), outline: k.outline.clone(), inside: k.inside, seen: *seen, gap: *gap })
+                .map(|(k, (seen, gaps))| SectorView { name: k.name.clone(), outline: k.outline.clone(), inside: k.inside, seen: *seen, gaps: gaps.clone() })
                 .collect(),
             ruins: s
                 .site
@@ -385,7 +394,7 @@ impl Board {
                 .clues
                 .open()
                 .iter()
-                .map(|c| ClueView { id: c.id, unit: s.units[c.unit].id.clone(), time: c.time, at: c.at, heard: c.heard, confidence: c.confidence })
+                .map(|c| ClueView { id: c.id, unit: s.units[c.unit].id.clone(), time: c.time, at: c.at, heard: c.heard, confidence: c.confidence, hidden: s.twin.hidden(c.at) })
                 .collect(),
             shake: s.ops.shake.as_ref().map(|k| k.at - s.time),
             helicopter: s.visitor.as_ref().map(|v| v.start - s.time),
@@ -461,7 +470,7 @@ fn unit(s: &Sim, k: usize) -> UnitView {
         sky: u.gnss.sky,
         wind: wind.length(),
         from: compass((-wind).y.atan2((-wind).x)),
-        camera: Camera { yaw: u.eye.yaw, pitch: u.eye.pitch, fov: u.eye.fov, zoom: u.eye.zoom(), thermal: u.eye.thermal, on: u.gaze, pan: u.eye.pan },
+        camera: Camera { yaw: u.eye.yaw, pitch: u.eye.pitch, fov: u.eye.fov, zoom: u.eye.zoom(), thermal: u.eye.thermal, on: u.gaze, pan: u.eye.pan, settled: u.eye.settled() },
         sightings: u.watch.sightings.clone(),
         noise: u.noise,
         hearing: u.hearing,
@@ -483,7 +492,7 @@ fn unit(s: &Sim, k: usize) -> UnitView {
         transit,
         near,
         mast: u.mast,
-        nozzle: u.nozzle.as_ref().map(|n| NozzleView { open: n.open, on: n.on, attack: s.ops.attacks[k] }),
+        nozzle: u.nozzle.as_ref().map(|n| NozzleView { open: n.open, on: n.on, auto: n.auto, attack: s.ops.attacks[k] }),
         flippers: if let Craft::Ground(c) = &u.craft { Some(c.lifts(&s.world)) } else { None },
         slip,
         stuck: u.helm.stuck(),
@@ -517,23 +526,16 @@ fn person(s: &Sim, i: usize) -> PersonView {
         hail: p.hail,
         crew: p.crew.map(|c| s.crews[c].id.clone()).or_else(|| report.and_then(|r| handling(s, r.id))),
         open: p.open,
-        boat: afloat(s, p.at),
+        boat: help::afloat(s, p.at),
+        air: events::by_air(s, p),
         wants: p.wants,
+        hidden: s.twin.hidden(s.placed(i)),
     }
 }
 
 /// The crew on its way to a report.
 fn handling(s: &Sim, report: usize) -> Option<String> {
     s.crews.iter().find(|c| c.work == Work::Going { report }).map(|c| c.id.clone())
-}
-
-/// Whether a boat can come alongside: deep water within reach, and not too far down.
-fn afloat(s: &Sim, p: Vec3) -> bool {
-    let Some(w) = &s.water else { return false };
-    (0..8).any(|k| {
-        let turn = k as f64 * std::f64::consts::FRAC_PI_4;
-        w.at(p.truncate() + Vec2::new(turn.cos(), turn.sin()) * 1.8).is_some_and(|h| h.depth > 0.5 && (-0.9..2.2).contains(&(p.z - h.level)))
-    })
 }
 
 impl Sim {

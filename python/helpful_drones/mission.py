@@ -255,9 +255,9 @@ class Unit:
         """Fresh batteries and new cargo, at the command post."""
         self.order("service", cargo=list(cargo))
 
-    def hose(self, on: bool = True, at: Point | None = None) -> None:
-        """Water on a place, or where the camera looks."""
-        self.order("hose", on=on, at=list(at) if at is not None else None)
+    def hose(self, on: bool = True, at: Point | None = None, auto: bool = False) -> None:
+        """Water on a place, where the camera looks or, with `auto`, on whatever is known to burn within reach."""
+        self.order("hose", on=on, at=list(at) if at is not None else None, auto=auto)
 
     def relay(self, on: bool = True) -> None:
         """Passes on the radio of the others."""

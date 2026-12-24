@@ -83,7 +83,7 @@ func _draw_mine(area: Rect2, u: Dictionary) -> void:
 	for item: String in u.cargo:
 		Glyph.draw(self, item, Vector2(x, at.y + 63), 23, Ui.TEXT)
 		x -= 28.0
-	for device: Array in [["thermal", u.camera.thermal], ["lamp", u.lamp], ["speaker", u.speaker], ["hose", u.nozzle != null and u.nozzle.open]]:
+	for device: Array in [["thermal", u.camera.thermal], ["lamp", u.lamp], ["speaker", u.speaker], ["hose", u.nozzle != null and (u.nozzle.open or u.nozzle.auto)]]:
 		if device[1]:
 			Glyph.draw(self, device[0], Vector2(x, at.y + 63), 23, Ui.ACCENT)
 			x -= 28.0

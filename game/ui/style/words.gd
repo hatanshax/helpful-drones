@@ -81,6 +81,7 @@ const TABLE := {
 	fact_shaken = ["揺れがおさまった。道を確かめ直す", "Shaking over. Check the ways again"],
 	fact_crew_hurt = ["{crew}に負傷者", "{crew}: someone is hurt"],
 	fact_helicopter_due = ["有人ヘリが接近", "Crewed helicopter approaching"],
+	fact_helicopter_for = ["有人ヘリが{who}を迎えに来る", "Crewed helicopter coming for {who}"],
 	fact_helicopter_gone = ["有人ヘリが離脱。飛行できる", "Helicopter clear. You may fly"],
 	fact_conflict = ["{unit}：有人ヘリに異常接近", "{unit}: too close to the helicopter"],
 	fact_downwash = ["{unit}：{who}に強い吹き下ろし", "{unit}: downwash on {who}"],

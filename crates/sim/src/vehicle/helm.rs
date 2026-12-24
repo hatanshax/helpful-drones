@@ -42,7 +42,12 @@ pub struct Helm {
     step: Option<Vec2>,
     /// The boat's eye for current and obstacles.
     pub cox: Coxswain,
+    /// Its way so far: a robot's as its tracks have measured it, a boat's as the satellites have. Then how far it has moved
+    /// since the last of these places.
     crumbs: Vec<Vec2>,
+    run: Vec2,
+    /// Seconds since a boat's sticks were let go, once they have been used.
+    idle: Option<f64>,
     anchor: Option<Vec2>,
     /// Where the present leg began.
     from: Option<Vec2>,
@@ -67,6 +72,8 @@ struct Hitch {
     since: f64,
     /// Seconds left of backing off, and how often that was needed around here.
     back: f64,
+    /// Whether it frees itself forwards.
+    ahead: bool,
     count: u32,
     first: Vec2,
     /// A boat's attempts to work itself free since it last got on.
@@ -138,6 +145,8 @@ impl Default for Helm {
             step: None,
             cox: Coxswain::default(),
             crumbs: Vec::new(),
+            run: Vec2::ZERO,
+            idle: None,
             anchor: None,
             from: None,
             push: 0.0,
@@ -153,12 +162,16 @@ impl Default for Helm {
 impl Helm {
     /// Seconds on its back before a robot begins to right itself.
     const WAIT: f64 = 1.5;
+    /// Seconds without a hand on the sticks after which a boat that has come to rest keeps its place instead of drifting off.
+    const LEFT: f64 = 2.5;
+    /// Metres from one remembered place to the next.
+    const CRUMB: f64 = 0.6;
 
     pub fn set(&mut self, course: Course) {
         self.course = course;
-        (self.anchor, self.from, self.face, self.step) = (None, None, None, None);
+        (self.anchor, self.from, self.face, self.step, self.idle) = (None, None, None, None, None);
         // A new order does not cut short what frees it from the last.
-        self.hitch = Hitch { back: self.hitch.back, tries: self.hitch.tries, ..Hitch::default() };
+        self.hitch = Hitch { back: self.hitch.back, ahead: self.hitch.ahead, tries: self.hitch.tries, ..Hitch::default() };
         if course != Course::Route {
             self.route.clear();
         }
@@ -175,16 +188,28 @@ impl Helm {
         self.hitch.count > 2
     }
 
-    fn remember(&mut self, at: Vec2) {
-        if self.crumbs.last().is_none_or(|c| (*c - at).length() > 0.6) {
+    /// Whether there is any way to go back.
+    pub fn been_elsewhere(&self) -> bool {
+        self.crumbs.len() > 1
+    }
+
+    /// Only what it has really moved counts: while it lies still, the satellites' error wanders about.
+    fn remember(&mut self, at: Vec2, vel: Vec2, dt: f64) {
+        self.run += vel * dt;
+        if self.crumbs.is_empty() || self.run.length() > Self::CRUMB {
             self.crumbs.push(at);
+            self.run = Vec2::ZERO;
         }
     }
 
     /// Next point to make for, or `None` when there: within `reach` of a point on the way, `end` of the last.
     fn next(&mut self, at: Vec2, reach: f64, end: f64) -> Option<Vec2> {
         if self.course == Course::Retrace {
-            while self.crumbs.last().is_some_and(|c| (*c - at).length() < 0.5) {
+            // Where it has been before, it leaves out the round it has made since.
+            if let Some(k) = self.crumbs.iter().position(|c| (*c - at).length() < (0.5 * reach).max(0.5)) {
+                self.crumbs.truncate(k);
+            }
+            while self.crumbs.last().is_some_and(|c| (*c - at).length() < if self.crumbs.len() > 1 { reach } else { end }.max(0.5)) {
                 self.crumbs.pop();
             }
             return self.crumbs.last().copied();
@@ -227,11 +252,12 @@ impl Helm {
     }
 
     pub fn crawler(&mut self, c: &mut Crawler, world: &World, nav: &Nav, dt: f64) {
-        let at = nav.pos.truncate();
         // Its rangefinders sit on the robot itself, wherever it believes to be.
         let real = world.body(c.body).frame();
+        // The way back leads over the ground it has covered, and not to where the satellites saw it at the time.
+        let at = if self.course == Course::Retrace { real.p.truncate() } else { nav.pos.truncate() };
         if self.course != Course::Retrace {
-            self.remember(at);
+            self.remember(real.p.truncate(), nav.vel.truncate(), dt);
         }
         if self.course == Course::Route
             && let Some(goal) = self.route.front().copied()
@@ -265,12 +291,14 @@ impl Helm {
         let driven = matches!(self.course, Course::Route | Course::Retrace);
         self.hitch.watch(real.p.truncate(), nav.yaw(), driven && (x.abs() > 0.1 || r.abs() > 0.2), dt);
         if driven && self.hitch.back > 0.0 {
-            // Backwards, unless it stands on its nose with its tail up on something: then down is ahead.
-            (x, r) = (if (nav.q * Vec3::X).z < -0.5 { 0.5 } else { -0.5 }, 0.0);
             if self.hitch.back == Hitch::BACK {
                 // Just begun: next time it tries the other side.
                 self.side = -self.side;
+                let [front, rear] = [1.0, -1.0].map(|way| room(world, c.body, &real, way));
+                self.hitch.ahead = rear < CLEARANCE && front > rear;
             }
+            // Backwards, unless something is right behind it, or it stands on its nose with its tail up: then out is ahead.
+            (x, r) = (if self.hitch.ahead || (nav.q * Vec3::X).z < -0.5 { 0.5 } else { -0.5 }, 0.0);
         }
         if self.auto_flip {
             let pace = Self::flip(c, world, x);
@@ -417,7 +445,14 @@ impl Helm {
             return;
         }
         if self.course != Course::Retrace {
-            self.remember(at);
+            self.remember(at, nav.vel.truncate(), dt);
+        }
+        if self.course == Course::Manual {
+            self.idle = if (self.x, self.r) == (0.0, 0.0) { self.idle.map(|t| t + dt) } else { Some(0.0) };
+            let glides = (nav.vel.truncate() - flow).length() > 0.7;
+            if self.idle.is_some_and(|t| t > Self::LEFT) && !glides {
+                self.set(Course::Hold);
+            }
         }
         let aim = match self.course {
             Course::Manual => {
@@ -437,7 +472,7 @@ impl Helm {
                     self.set(Course::Hold);
                     self.anchor = mark;
                 } else {
-                    let mut left = 0.0;
+                    let mut left = self.crumbs.last().filter(|_| self.course == Course::Retrace).map_or(0.0, |c| (*c - at).length() + Self::CRUMB * self.crumbs.len() as f64);
                     self.route.iter().fold(at, |p, q| {
                         left += (*q - p).length();
                         *q
@@ -485,6 +520,17 @@ fn walled(world: &World, body: BodyId, real: &Pose) -> bool {
     let way = (real.q * Vec3::X).truncate().normalize_or(Vec2::X).extend(0.0);
     let hit = |z: f64| world.ray(real.p + Vec3::Z * z, way, 0.95, crate::layer::SOLID, Some(body)).map(|h| h.distance);
     matches!((hit(0.32), hit(0.55)), (Some(low), Some(high)) if (high - low).abs() < 0.15)
+}
+
+/// Nearer to its middle than this, a wall behind a robot leaves it no room to back off, m.
+const CLEARANCE: f64 = 0.9;
+
+/// How far a robot can see from its middle straight ahead, or straight back with a `way` of -1, m.
+fn room(world: &World, body: BodyId, real: &Pose, way: f64) -> f64 {
+    const SEES: f64 = 2.0;
+    let along = (real.q * Vec3::X).truncate().normalize_or(Vec2::X).extend(0.0) * way;
+    let ray = |s: f64| super::range(world, body, real.p + Vec3::Z.cross(along) * s + Vec3::Z * 0.22, along, SEES);
+    [-0.3, 0.0, 0.3].into_iter().filter_map(ray).filter(|h| h.normal.z < RAMP).map(|h| h.distance).fold(SEES, f64::min)
 }
 
 /// Flipper angles for what lies ahead, and the most speed for it: folded to travel, raised to mount a step, flat to bridge.

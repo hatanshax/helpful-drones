@@ -28,7 +28,7 @@ pub struct Fuel {
     pub growth: f64,
     /// Present heat release, kW.
     pub power: f64,
-    /// Seconds since ignition, or `None` while unburnt.
+    /// Seconds for which it has been growing, up to its peak, or `None` while it does not burn.
     pub burning: Option<f64>,
     dose: f64,
     /// Water clinging to the surface, kg.
@@ -78,8 +78,8 @@ pub struct Fires {
 impl Fires {
     pub fn ignite(&mut self, near: Vec3, power: f64) {
         if let Some(f) = self.fuels.iter_mut().min_by(|a, b| (a.at - near).length_squared().total_cmp(&(b.at - near).length_squared())) {
-            f.burning = Some((power / f.growth).sqrt());
-            f.power = power;
+            f.power = power.min(f.peak);
+            f.burning = Some((f.power / f.growth).sqrt());
         }
     }
 
@@ -136,12 +136,12 @@ impl Fires {
                         boil(f.power.max(40.0) * 1.6 * dt, &mut f.wet);
                         (before - f.wet) * LATENT / dt
                     };
-                    let grown = (f.growth * *t * *t).min(f.peak);
+                    let grown = f.growth * *t * *t;
                     if taken > 0.0 {
                         // Cooling the surface sets the fire back rather than pausing it.
                         *t = (*t - dt * 6.0 * (taken / f.power.max(40.0)).min(2.0)).max(0.0);
                     } else {
-                        *t += dt;
+                        *t = (*t + dt).min((f.peak / f.growth).sqrt());
                     }
                     f.power = (grown - taken * 0.5).max(0.0);
                     f.energy -= f.power * dt / 1000.0;

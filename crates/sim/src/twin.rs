@@ -5,6 +5,7 @@
 use crate::env::{Here, Water};
 use crate::layer;
 use crate::sense::Eye;
+use crate::sense::camera::{FAINT, Target, notice, recognise};
 use hd_physics::{Aabb, Hull, Pose, Terrain, Vec2, Vec3, World};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -31,19 +32,50 @@ const WADE: f64 = 0.45;
 const HEADROOM: f64 = 2.2;
 /// How far around itself a robot searches from one place indoors, m.
 const GLANCE: f64 = 8.0;
-/// Height of the middle of somebody lying on the floor, m.
-const LYING: f64 = 0.25;
-/// How surely what ought to show indoors counts as seen when smoke or something in the way hides it: after a minute of
-/// looking it is given up.
-const GIVEN_UP: f64 = 0.45;
+/// Length of somebody lying on the floor and height of their middle, m.
+const TALL: f64 = 1.7;
+const THICK: f64 = 0.12;
+/// How surely what ought to show indoors counts as seen at best when something in the way hides it that is not on the map.
+const HIDDEN: f64 = 0.45;
+/// Seconds after which a robot has seen from a place whatever it gets to see from there.
+const STAY: f64 = 14.0;
 /// Seconds for which a robot that looks all round has any one spot in its picture before it asks where to go next.
 const GLIMPSE: f64 = 1.8;
 /// Room a tracked robot needs to either side of its middle, m.
 const BESIDE: f64 = 0.36;
+/// Where in each quarter of a cell it is tried whether somebody can stand there, from the middle of the cell, m.
+const QUARTERS: [Vec2; 4] = [Vec2::new(0.55, 0.55), Vec2::new(-0.55, 0.55), Vec2::new(0.55, -0.55), Vec2::new(-0.55, -0.55)];
+/// How far beside and above a place an aircraft hovers to look at it or talk to somebody, m, and how many sides of it are
+/// told apart.
+pub const PERCH: [f64; 2] = [9.0, 22.0];
+pub const SIDES: usize = 16;
+/// Under a roof somebody may lie in each quarter one way or the other: so many people are looked for in every cell.
+const WAYS: usize = 8;
 
-/// Chance that seconds of looking miss somebody whom one look recognises that surely.
+/// Where such a person lies, from the middle of the cell, and which way.
+fn lies(who: usize) -> (Vec2, Vec3) {
+    (QUARTERS[who % 4], if who < 4 { Vec3::X } else { Vec3::Y })
+}
+
+/// Chance that seconds of looking miss somebody whom one look recognises that surely. Whoever is too faint for a detector
+/// stays so however long it looks.
 fn missed(found: f64, seconds: f64) -> f64 {
-    (-2.4 * found.powi(4) * seconds).exp()
+    if found < FAINT { 1.0 } else { (-2.4 * found.powi(4) * seconds).exp() }
+}
+
+/// Degrees that one side of a place takes up.
+const SECTOR: f64 = 360.0 / SIDES as f64;
+
+/// Which way one side lies, clockwise from the north.
+fn side(k: usize) -> Vec2 {
+    Vec2::from_angle((90.0 - k as f64 * SECTOR).to_radians())
+}
+
+/// The way out from a place that nothing blocks and that is nearest to a given one. `hidden` holds the bearings of its blind
+/// sides.
+pub fn beside(way: Vec2, hidden: &[f64]) -> Vec2 {
+    let free = (0..SIDES).filter(|k| !hidden.contains(&(*k as f64 * SECTOR))).map(side).max_by(|a, b| a.dot(way).total_cmp(&b.dot(way)));
+    free.filter(|d| d.dot(way) < (SECTOR * 0.5).to_radians().cos()).unwrap_or(way)
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -56,6 +88,8 @@ struct Truth {
     /// Bit per neighbour that can be stepped to, and that tracks can roll to.
     links: u8,
     rolls: u8,
+    /// Under a roof, bit per person who fits there lying.
+    lying: u8,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
@@ -113,6 +147,11 @@ pub struct Twin {
     seen: Vec<f32>,
     /// Chance that somebody sitting there would have been noticed by now.
     searched: Vec<f32>,
+    /// The same for each of those who might lie in a cell under a roof: between racks and goods one shows while the next
+    /// stays hidden however long one looks.
+    noticed: Vec<[f32; WAYS]>,
+    /// Seconds for which a robot has looked round from each cell since the search began.
+    stood: Vec<f32>,
     /// Counts changes, so a display knows when to refresh.
     pub version: u64,
 }
@@ -139,6 +178,8 @@ impl Twin {
             through: Vec::new(),
             seen: vec![-1.0; nx * ny],
             searched: vec![0.0; nx * ny],
+            noticed: vec![[0.0; WAYS]; nx * ny],
+            stood: vec![0.0; nx * ny],
             version: 1,
         };
         twin.before = (0..nx * ny)
@@ -232,14 +273,25 @@ impl Twin {
                 }
                 let c = me.centre(i);
                 let floor = ground.height(c.x, c.y);
-                let top = world.ray(Vec3::new(c.x, c.y, floor + 40.0), -Vec3::Z, 45.0, layer::SOLID, None).map_or(floor, |h| h.point.z);
+                let sky = me.roof[i].map_or(floor, |z| floor.max(z as f64)) + 40.0;
+                let top = world.ray(c.extend(sky), -Vec3::Z, sky - floor + 5.0, layer::SOLID, None).map_or(floor, |h| h.point.z);
                 // Try to stand at five spots of the cell.
-                let spots = [(0.0, 0.0), (0.55, 0.55), (-0.55, 0.55), (0.55, -0.55), (-0.55, -0.55)];
-                let climbs: Vec<f64> = spots.iter().filter_map(|(x, y)| climb_at(c + Vec2::new(*x, *y))).collect();
+                let corners = QUARTERS.map(|q| climb_at(c + q));
+                let climbs: Vec<f64> = corners.into_iter().chain([climb_at(c)]).flatten().collect();
                 let good = climbs.len();
+                let fits = |who: usize| {
+                    let (spot, axis) = lies(who);
+                    let half = axis * TALL * 0.5;
+                    me.indoors[i]
+                        && corners[who % 4].is_some_and(|up| {
+                            let p = (c + spot).extend(floor + up + 0.3);
+                            world.clear(p - half, p + half, layer::SOLID, None)
+                        })
+                };
+                let lying = (0..WAYS).fold(0, |bits, who| bits | (fits(who) as u8) << who);
                 // Squeezing past something takes longer than an open lane.
                 let effort = if good >= 3 { 1.0 + 3.0 * climbs.iter().sum::<f64>() / good as f64 + 0.5 * (5 - good) as f64 } else { 0.0 };
-                Truth { floor: floor as f32, top: top as f32, effort: effort as f32, links: 0, rolls: 0 }
+                Truth { floor: floor as f32, top: top as f32, effort: effort as f32, links: 0, rolls: 0, lying }
             })
             .collect();
         let linked: Vec<(u8, u8)> = (0..fresh.len())
@@ -298,21 +350,24 @@ impl Twin {
                 {
                     let left = clear(pose.p, hit.point);
                     if left > DIM {
+                        // Halfway to where the next ray strikes: far apart on ground that is looked at from low down.
+                        let around = hit.distance * (eye.fov * 0.5).tan() / h as f64 / way.dot(hit.normal).abs();
                         // A wall shows only the side it is looked at from.
-                        hits.push((hit.point, hit.distance, left, self.enclosed((hit.point - way * 0.3).truncate())));
+                        hits.push((hit.point, hit.distance, around.min(CELL * 0.7), left, self.enclosed((hit.point - way * 0.3).truncate())));
                     }
                 }
             }
         }
         let mut fresh = 0;
         let mut looks: Vec<(usize, f64)> = Vec::with_capacity(hits.len() * 5);
-        for (p, far, left, indoors) in hits {
-            let found = crate::sense::camera::notice(1.0 / (far * per_metre), eye.thermal, false) * left;
-            // A ray speaks for the pixels around it.
+        for (p, far, around, left, indoors) in hits {
+            let found = notice(1.0 / (far * per_metre), eye.thermal, false) * left;
+            // A ray speaks for the pixels around it, but not for what a house hides just beside it.
             for d in [Vec2::ZERO, Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y] {
-                if let Some(i) = self.index(p.truncate() + d * CELL * 0.7)
+                if let Some(i) = self.index(p.truncate() + d * around)
                     && self.indoors[i] == indoors
                     && (!indoors || p.z < self.truth[i].floor as f64 + HEADROOM)
+                    && (indoors || d == Vec2::ZERO || self.overlooks(pose.p, self.centre(i).extend(self.truth[i].floor as f64 + 0.5)))
                 {
                     fresh += (self.seen[i] < 0.0) as usize;
                     self.seen[i] = time as f32;
@@ -321,13 +376,19 @@ impl Twin {
             }
         }
         // Indoors people lie behind what stands there: only floor that shows counts, whatever else the picture is full of.
-        looks.retain(|(i, _)| !self.indoors[*i] || self.truth[*i].effort == 0.0);
-        looks.extend(self.floors(world, eye, pose, me, time, &clear));
+        looks.retain(|(i, _)| self.truth[*i].lying == 0);
         // Every look adds to the chance of having found somebody, once per cell however many rays fell on it.
         looks.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
         looks.dedup_by_key(|l| l.0);
         for (i, found) in looks {
             self.searched[i] = 1.0 - (1.0 - self.searched[i]) * missed(found, LOOK) as f32;
+        }
+        // One after the other, with every look.
+        let who = (time / LOOK).round() as usize % WAYS;
+        for (i, found) in self.floors(world, eye, pose, me, who, &clear) {
+            let (noticed, lying) = (&mut self.noticed[i], self.truth[i].lying);
+            noticed[who] = 1.0 - (1.0 - noticed[who]) * missed(found, WAYS as f64 * LOOK) as f32;
+            self.searched[i] = (0..WAYS).filter(|k| lying & (1 << k) != 0).map(|k| noticed[k]).sum::<f32>() / lying.count_ones() as f32;
         }
         if fresh > 0 {
             self.version += 1;
@@ -335,34 +396,35 @@ impl Twin {
         fresh
     }
 
-    /// Cells with free floor under a roof, and how surely somebody lying there would be noticed: at another spot of the
-    /// cell with every look.
-    fn floors(&self, world: &World, eye: &Eye, pose: &Pose, me: hd_physics::BodyId, time: f64, clear: &impl Fn(Vec3, Vec3) -> f64) -> Vec<(usize, f64)> {
+    /// Cells with free floor under a roof, and how surely a detector would recognise the `who`-th person who might lie there.
+    fn floors(&self, world: &World, eye: &Eye, pose: &Pose, me: hd_physics::BodyId, who: usize, clear: &impl Fn(Vec3, Vec3) -> f64) -> Vec<(usize, f64)> {
         let per_metre = 2.0 * (eye.fov * 0.5).tan() / crate::sense::camera::LINES;
-        let walls = if eye.thermal { layer::SOLID } else { layer::OPAQUE };
-        let look = (time / LOOK).round();
-        let spot = Vec2::new((look * 0.7549).fract() - 0.5, (look * 0.5698).fract() - 0.5) * CELL * 0.9;
+        let (spot, axis) = lies(who);
         let (here, wide) = (pose.p.truncate(), (GLANCE / CELL).ceil() as i64 + 1);
         let around = (-wide..=wide).flat_map(|y| (-wide..=wide).map(move |x| Vec2::new(x as f64, y as f64) * CELL)).filter_map(|d| self.index(here + d));
         around
-            .filter(|i| self.indoors[*i] && self.truth[*i].effort > 0.0)
+            .filter(|i| self.truth[*i].lying & (1 << who) != 0)
             .filter_map(|i| {
                 let (at, floor) = (self.centre(i) + spot, self.truth[i].floor as f64);
                 let foot = world.ray(at.extend(floor + 1.4), -Vec3::Z, 1.5, layer::SOLID, Some(me)).map_or(floor, |h| h.point.z);
-                let p = at.extend(foot + LYING);
-                eye.project(pose, p).filter(|q| foot < floor + 0.75 && q.x.abs() < 16.0 / 9.0 && q.y.abs() < 1.0)?;
-                if world.clear(pose.p, p, walls, Some(me)) {
-                    let found = crate::sense::camera::notice(1.0 / ((p - pose.p).length() * per_metre), eye.thermal, false) * clear(pose.p, p);
-                    return Some((i, found.max(GIVEN_UP)));
-                }
-                self.index(here).filter(|h| self.shows(*h, i, true)).map(|_| (i, GIVEN_UP))
+                let p = at.extend(foot + THICK);
+                eye.project(pose, p).filter(|q| q.x.abs() < 16.0 / 9.0 && q.y.abs() < 1.0)?;
+                let body = Target { at: p - axis * TALL * 0.5, axis, length: TALL, lively: false };
+                let shown = recognise(world, eye, pose, me, &body, clear).map_or(0.0, |r| r.0);
+                let open = || notice(1.0 / ((p - pose.p).length() * per_metre), eye.thermal, false) * clear(pose.p, p);
+                let ought = shown < HIDDEN && self.truth[i].effort > 0.0 && self.index(here).is_some_and(|h| self.shows(h, i, true));
+                Some((i, if ought { shown.max(open().min(HIDDEN)) } else { shown }))
             })
             .collect()
     }
 
     /// Somebody is still missing where everything has been looked at: that look was not good enough.
     pub fn doubt(&mut self, cells: &[usize]) {
-        cells.iter().for_each(|i| self.searched[*i] *= 0.3);
+        for i in cells {
+            self.searched[*i] *= 0.3;
+            self.noticed[*i].iter_mut().for_each(|c| *c *= 0.3);
+            self.stood[*i] = 0.0;
+        }
         self.version += 1;
     }
 
@@ -409,11 +471,21 @@ impl Twin {
         cells.iter().map(|i| self.searched[*i] as f64).sum::<f64>() / cells.len().max(1) as f64
     }
 
-    /// Where to look next among some cells: where most is still to be found around.
-    pub fn gap(&self, cells: &[usize]) -> Option<Vec2> {
+    /// What has been missed among some cells: a few places well apart, first where most is still to be found around.
+    pub fn gaps(&self, cells: &[usize]) -> Vec<Vec2> {
+        const APART: f64 = 24.0;
+        const MOST: usize = 8;
         let left = |p: Vec2| self.index(p).map_or(0.0, |i| 1.0 - self.searched[i]);
         let around = |i: usize| (-3..=3_i64).flat_map(|y| (-3..=3_i64).map(move |x| Vec2::new(x as f64, y as f64))).map(|d| left(self.centre(i) + d * CELL * 1.5)).sum::<f32>();
-        cells.iter().copied().filter(|i| self.searched[*i] < 0.7).step_by(3).map(|i| (i, around(i))).max_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| self.centre(i))
+        let mut left: Vec<(Vec2, f32)> = cells.iter().copied().filter(|i| self.searched[*i] < 0.7).step_by(3).map(|i| (self.centre(i), around(i))).collect();
+        left.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let mut out: Vec<Vec2> = Vec::new();
+        for (at, _) in left {
+            if out.len() < MOST && out.iter().all(|p| (*p - at).length() > APART) {
+                out.push(at);
+            }
+        }
+        out
     }
 
     /// Whether a road stretch is known to be usable, judged over its width.
@@ -523,17 +595,25 @@ impl Twin {
         }
     }
 
+    /// A robot has stood somewhere for some seconds and looked round.
+    pub fn stand(&mut self, at: Vec2, seconds: f64) {
+        if let Some(i) = self.index(at) {
+            self.stood[i] += seconds as f32;
+        }
+    }
+
     /// The place for a robot from which most of what is left to be found among some cells indoors shows, weighed against
     /// the way there. Smoke leaves a third of all contrast after `sight` metres: the thicker it is, the closer it has to go.
+    /// Where it has stood for a while already it does not return to, so every search comes to an end.
     pub fn vantage(&self, cells: &[usize], from: Vec2, sight: f64, water: Option<&Water>, blocked: impl Fn(Vec2) -> bool) -> Option<Vec2> {
         let left: Vec<usize> = cells.iter().copied().filter(|i| self.searched[*i] < 0.7).collect();
         let away = left.iter().map(|j| (self.centre(*j) - from).length()).min_by(f64::total_cmp)?;
         let step = self.rolling(water, blocked);
         let gain = |c: usize| {
             let near = left.iter().map(|j| (*j, (self.centre(*j) - self.centre(c)).length())).filter(|(j, d)| *d < GLANCE && self.shows(c, *j, true));
-            near.map(|(j, d)| (1.0 - self.searched[j] as f64) * (1.0 - missed((-d / sight).exp().max(GIVEN_UP), GLIMPSE))).sum::<f64>()
+            near.map(|(j, d)| (1.0 - self.searched[j] as f64) * (1.0 - missed((-d / sight).exp(), GLIMPSE))).sum::<f64>()
         };
-        let worth = |(c, cost): (usize, f64)| Some((c, gain(c))).filter(|(_, g)| *g > 0.6).map(|(c, g)| (c, g / (12.0 + cost)));
+        let worth = |(c, cost): (usize, f64)| Some((c, gain(c))).filter(|(c, g)| *g > 0.6 && (self.stood[*c] as f64) < STAY).map(|(c, g)| (c, g / (12.0 + cost)));
         self.reached(self.nearest_free(from)?, 120.0 + 2.5 * away, step).into_iter().filter_map(worth).max_by(|a, b| a.1.total_cmp(&b.1)).map(|(c, _)| self.centre(c))
     }
 
@@ -561,6 +641,14 @@ impl Twin {
             at = next;
         }
         true
+    }
+
+    /// Whether a robot has a place in sight as far as is known: under a roof walls and racks hide it, in the open little does.
+    pub fn faces(&self, from: Vec2, to: Vec2) -> bool {
+        match (self.index(from), self.index(to)) {
+            (Some(a), Some(b)) => !self.indoors[b] || self.shows(a, b, false),
+            _ => true,
+        }
     }
 
     /// Places a tracked robot can get to, and what it costs.
@@ -598,10 +686,27 @@ impl Twin {
         self.roof[i].is_none() || self.through[i]
     }
 
-    /// How high a cell is known to be filled: something has been seen, or stood there when the place was last surveyed.
+    /// How high a cell is known to be built up: something has been seen, or stood there when the place was last surveyed.
+    fn built(&self, i: usize) -> f32 {
+        if self.seen[i] >= 0.0 { self.truth[i].top } else { self.roof[i].unwrap_or(self.before[i]) }
+    }
+
+    /// The same with the trees.
     fn filled(&self, i: usize) -> f64 {
-        let stands = if self.seen[i] >= 0.0 { self.truth[i].top } else { self.roof[i].unwrap_or(self.before[i]) };
-        stands.max(self.canopy[i]) as f64
+        self.built(i).max(self.canopy[i]) as f64
+    }
+
+    /// Whether nothing is known to stand between a camera in the air and a place. What is right beside that does not count.
+    pub fn overlooks(&self, from: Vec3, to: Vec3) -> bool {
+        let way = to - from;
+        let flat = way.truncate().length();
+        let steps = ((flat - CELL * 0.75) / (CELL * 0.4)).ceil().max(0.0) as usize;
+        (0..steps).map(|k| from + way * (k as f64 * CELL * 0.4 / flat)).all(|p| self.index(p.truncate()).is_none_or(|i| p.z > self.built(i) as f64))
+    }
+
+    /// Compass bearings from which something that is known to stand there hides a place from an aircraft close by.
+    pub fn hidden(&self, at: Vec3) -> Vec<f64> {
+        (0..SIDES).filter(|k| !self.overlooks(at + (side(*k) * PERCH[0]).extend(PERCH[1]), at)).map(|k| k as f64 * SECTOR).collect()
     }
 
     /// The highest of what is known to stand at a place and close by.

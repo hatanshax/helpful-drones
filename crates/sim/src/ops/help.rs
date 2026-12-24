@@ -388,3 +388,12 @@ pub fn fade(s: &mut Sim) {
         }
     }
 }
+
+/// Whether a boat can come alongside: deep water within reach, and not too far down.
+pub fn afloat(s: &Sim, p: Vec3) -> bool {
+    let Some(w) = &s.water else { return false };
+    (0..8).any(|k| {
+        let turn = k as f64 * std::f64::consts::FRAC_PI_4;
+        w.at(p.truncate() + Vec2::new(turn.cos(), turn.sin()) * 1.8).is_some_and(|h| h.depth > 0.5 && (-0.9..2.2).contains(&(p.z - h.level)))
+    })
+}

@@ -3,9 +3,11 @@
 use hd_coach::{Coach, Guide, Novice, Operator, Step};
 use hd_sim::Sim;
 use hd_sim::layer;
+use hd_sim::log::{Fact, Mark};
 use hd_sim::order::Order;
 use hd_sim::people::Stage;
 use hd_sim::physics::{Hull, Pose, Vec2, Vec3};
+use hd_sim::sense::camera::Sighting;
 use hd_sim::unit::Craft;
 use hd_sim::view::Board;
 use std::collections::BTreeSet;
@@ -179,4 +181,75 @@ fn a_robot_leaves_the_heat_until_it_has_cooled() {
     assert!(matches!(out(75.0).expect("too hot")[..], [Order::Reach { x, y, .. }] if (x, y) == (home.x, home.y)));
     assert!(out(60.0).is_some(), "not cool enough to go back");
     assert!(out(40.0).is_none());
+}
+
+/// Somebody marked from a glimpse or by hand, who does not answer: only a look at them tells whether they live.
+#[test]
+fn a_robot_looks_at_whoever_does_not_answer() {
+    let mut sim = Sim::open(&sites(), "minase/fire").expect("scenario loads");
+    let who = sim.people.iter().find(|p| p.spec.id == "daiki").expect("known").at;
+    sim.order(Order::Pin { mark: Mark::Person, at: who }).expect("marked");
+    sim.run(0.5);
+    let mut board = Board::of(&sim);
+    let k = board.units.iter().position(|u| u.id == "mogura").expect("a robot");
+    let u = &mut board.units[k];
+    (u.checked, u.speaker, u.at) = (true, true, who + Vec3::new(4.9, -0.6, 0.0));
+    (u.camera.on, u.camera.settled) = (Some(who + Vec3::X * 10.0), true);
+    let next = |board: &Board| {
+        let advice = Guide::default().next(board, k, true).expect("something to do");
+        assert_eq!(advice.step, Step::Meet);
+        advice.orders
+    };
+    let turned = next(&board).into_iter().find_map(|o| if let Order::Track { at, .. } = o { at } else { None }).expect("its camera turns");
+    assert!((turned - who).length() < 1.0);
+    (board.units[k].camera.on, board.units[k].camera.fov) = (Some(turned), 0.6);
+    let near = next(&board).into_iter().find_map(|o| if let Order::Reach { near, .. } = o { near } else { None });
+    assert!(near.expect("it goes closer if nothing shows") < 4.0);
+    board.units[k].sightings = vec![Sighting { person: None, at: who, frame: [-0.4, -0.1, 0.4, 0.1], confidence: 0.4, known: true }];
+    assert!(next(&board).iter().all(|o| !matches!(o, Order::Track { .. })), "it keeps looking");
+}
+
+/// Through a rack the next aisle shows only in part, and in haze next to nothing of it. One round leads through every aisle.
+#[test]
+fn a_robot_searches_every_aisle() {
+    let mut scenario = hd_sim::Scenario::read(&sites(), "minase/fire").expect("scenario reads");
+    (scenario.blaze, scenario.limit, scenario.weather.visibility) = (None, 0.0, 17.0);
+    scenario.sectors.truncate(1);
+    scenario.people.retain(|p| p.id == "daiki");
+    scenario.people[0].at = Vec2::new(0.4, -0.4);
+    let mut sim = Sim::build(&sites(), scenario).expect("scenario loads");
+    let mut coach = Coach::default();
+    while sim.people[0].stage < Stage::Located && sim.time < 900.0 {
+        let next = sim.time + 5.0;
+        coach.play(&mut sim, next);
+    }
+    println!("found after {:.0} s", sim.time);
+    assert!(sim.people[0].stage >= Stage::Located);
+    assert!(!sim.log.entries.iter().any(|e| matches!(e.fact, Fact::SearchAgain { .. })), "found only in a second round");
+}
+
+/// Side by side in one picture: whoever has been found accounts for one of them and not for both.
+#[test]
+fn somebody_beside_another_is_found_too() {
+    let mut scenario = hd_sim::Scenario::read(&sites(), "minase/flood").expect("scenario reads");
+    let first = scenario.people.iter().find(|p| p.id == "mitsuko").expect("known").at;
+    scenario.people.iter_mut().find(|p| p.id == "kota").expect("known").at = first + Vec2::new(2.2, 0.4);
+    let limit = scenario.limit;
+    let mut sim = Sim::build(&sites(), scenario).expect("scenario loads");
+    Coach::default().play(&mut sim, limit);
+    println!("{:?} after {:.0} s", sim.score(), sim.time);
+    assert!(sim.people.iter().all(|p| p.stage == Stage::Safe), "{:?}", sim.people.iter().map(|p| (&p.spec.id, p.stage)).collect::<Vec<_>>());
+}
+
+/// A mark for a blocked way says nothing about who lies beside it.
+#[test]
+fn a_blocked_way_does_not_hide_anybody() {
+    let mut sim = Sim::open(&sites(), "minase/fire").expect("scenario loads");
+    let who = sim.people.iter().find(|p| p.spec.id == "daiki").expect("known").at;
+    sim.order(Order::Pin { mark: Mark::Blocked, at: who + Vec3::new(3.0, 1.0, 0.0) }).expect("marked");
+    let mut board = Board::of(&sim);
+    let k = board.units.iter().position(|u| u.id == "mogura").expect("a robot");
+    (board.units[k].checked, board.units[k].at) = (true, who + Vec3::new(4.9, -0.6, 0.0));
+    board.units[k].sightings = vec![Sighting { person: None, at: who, frame: [-0.4, -0.1, 0.4, 0.1], confidence: 0.9, known: false }];
+    assert_eq!(Guide::default().next(&board, k, true).expect("something to do").step, Step::Report);
 }

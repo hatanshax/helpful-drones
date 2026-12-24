@@ -10,7 +10,7 @@ use hd_sim::order::{Order, Stop};
 use hd_sim::people::Stage;
 use hd_sim::physics::{Vec2, Vec3};
 use hd_sim::scenario::Posture;
-use hd_sim::twin::inside;
+use hd_sim::twin::{PERCH, beside, inside};
 use hd_sim::unit::{Item, LOOKOUT, Model};
 use hd_sim::vehicle::{Course, Mode};
 use hd_sim::view::{Board, ClueView, PersonView, RuinView, SectorView, UnitView};
@@ -108,7 +108,7 @@ impl Advice {
 }
 
 /// Heights above people in metres: to talk from, to throw a buoy from, to lower a parcel from. All well clear of the downwash.
-const TALK: f64 = 22.0;
+const TALK: f64 = PERCH[1];
 const THROW: f64 = 11.0;
 const LOWER: f64 = 13.0;
 /// Height above everything that stands in a town of low houses.
@@ -321,13 +321,12 @@ fn report(b: &Board, u: &UnitView) -> Option<Advice> {
     {
         return Some(Advice::new(Step::AllClear, vec![Order::Unmark { report: r.id }]).at(r.at));
     }
-    let new = |at: Vec3| !b.people.iter().any(|p| (p.at - at).length() < 5.0) && !b.reports.iter().any(|r| (r.at - at).length() < 4.0);
-    if let Some(s) = u.sightings.iter().filter(|s| s.confidence > SURE && new(s.at)).max_by(|a, b| a.confidence.total_cmp(&b.confidence)) {
+    if let Some(s) = u.sightings.iter().filter(|s| s.confidence > SURE && !s.known).max_by(|a, b| a.confidence.total_cmp(&b.confidence)) {
         let at = Vec2::new(s.frame[0] + s.frame[2], s.frame[1] + s.frame[3]) * 0.5;
         return Some(Advice::new(Step::Report, vec![Order::Mark { unit: u.id.clone(), mark: Mark::Person, at }]).at(s.at));
     }
     // Out of the picture by now, but the recording has them.
-    let c = b.clues.iter().find(|c| !c.heard && c.confidence > SURE && own(b, u, c) && new(c.at))?;
+    let c = b.clues.iter().find(|c| !c.heard && c.confidence > SURE && own(b, u, c))?;
     Some(Advice::new(Step::Report, vec![Order::Pin { mark: Mark::Person, at: c.at }]).at(c.at))
 }
 
@@ -342,11 +341,11 @@ fn inspect(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
     let (s, place) = u
         .sightings
         .iter()
-        .filter(|s| s.confidence <= SURE && s.at.z > -50.0 && !b.people.iter().any(|p| (p.at - s.at).length() < 6.0))
+        .filter(|s| s.confidence <= SURE && s.at.z > -50.0 && !s.known)
         .map(|s| (s, place(s.at)))
         .filter(|(_, place)| !place.as_ref().is_some_and(|n| skip(n)))
         .max_by(|a, b| a.0.confidence.total_cmp(&b.0.confidence))?;
-    Some(Advice { place, ..Advice::new(Step::Inspect, approach(u, s.at)).at(s.at) })
+    Some(Advice { place, ..Advice::new(Step::Inspect, approach(b, u, s.at)).at(s.at) })
 }
 
 /// What a clue goes by among the places.
@@ -354,11 +353,12 @@ fn name(c: &ClueView) -> String {
     format!("clue {}", c.id)
 }
 
-/// The camera close on something, and a robot near enough to it.
-fn approach(u: &UnitView, at: Vec3) -> Vec<Order> {
+/// The camera close on something, and a robot near enough to it: under a roof also on that side of a rack from which it shows.
+fn approach(b: &Board, u: &UnitView, at: Vec3) -> Vec<Order> {
     let on = u.camera.on.is_some_and(|p| (p - at).length() < 2.0) && u.camera.fov < CLOSE_UP * 1.4;
     let mut orders = if on { Vec::new() } else { watch(u, at, CLOSE_UP) };
-    if u.model == Model::Crawler && !bound_for(u, at.truncate(), 5.5) && (u.at - at).length() > 5.5 {
+    let far = !bound_for(u, at.truncate(), 5.5) && (u.at - at).length() > 5.5;
+    if u.model == Model::Crawler && (far || !on && b.sectors.iter().any(|s| s.inside && inside(&s.outline, at.truncate()))) {
         orders.push(Order::Reach { unit: u.id.clone(), x: at.x, y: at.y, z: None, speed: Some(1.0), near: Some(4.0) });
     }
     orders
@@ -369,24 +369,16 @@ fn recheck(b: &Board, u: &UnitView, skip: Skip, here: impl Fn(&ClueView) -> bool
     let taken = |c: &ClueView| b.units.iter().any(|o| o.id != u.id && o.harm.is_none() && o.camera.on.is_some_and(|p| (p - c.at).length() < 2.0));
     let far = |c: &ClueView| (c.at.truncate() - u.at.truncate()).length();
     let c = b.clues.iter().filter(|c| !c.heard && c.confidence <= SURE && here(c) && !taken(c) && !skip(&name(c))).min_by(|a, c| far(a).total_cmp(&far(c)))?;
-    let mut orders = approach(u, c.at);
+    let mut orders = approach(b, u, c.at);
     if u.flying {
-        let spot = c.at.truncate() + away(u, c.at) * 9.0;
-        if !bound_for(u, c.at.truncate(), 11.0) && !(u.route.is_empty() && far(c) < 13.0) {
+        let here = away(u, c.at);
+        let side = beside(here, &c.hidden);
+        if !bound_for(u, c.at.truncate(), 11.0) && !(u.route.is_empty() && far(c) < 13.0 && side == here) {
             orders.extend(thermal(u, false));
-            orders.push(Order::Go { unit: u.id.clone(), route: vec![stop(u, spot, c.at.z + TALK, 9.0)] });
+            orders.push(Order::Go { unit: u.id.clone(), route: vec![stop(u, c.at.truncate() + side * PERCH[0], c.at.z + TALK, 9.0)] });
         }
     }
     Some(Advice { place: Some(name(c)), ..Advice::new(Step::Inspect, orders).at(c.at) })
-}
-
-/// The camera is where it was sent, so what it does not show is not there.
-fn settled(u: &UnitView) -> bool {
-    let Some(goal) = u.camera.on else { return true };
-    let d = goal - u.at;
-    let yaw = (90.0 - u.heading).to_radians() + u.camera.yaw;
-    let off = hd_sim::physics::wrap(d.y.atan2(d.x) - yaw).abs() * d.truncate().length() / d.length().max(1.0) + (d.z.atan2(d.truncate().length()) - u.camera.pitch).abs();
-    off < 0.12 && u.camera.fov < CLOSE_UP * 1.4
 }
 
 fn in_water(p: &PersonView) -> bool {
@@ -559,7 +551,9 @@ fn errand(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
                 return Some(Advice::new(Step::Talk, Vec::new()).about(p));
             }
             // Something is in the way: try from another side.
-            let side = p.at.truncate() + Vec2::from_angle(if height < TALK { 0.35 } else { 1.9 }).rotate(spot - p.at.truncate());
+            let out = spot - p.at.truncate();
+            let turned = Vec2::from_angle(if height < TALK { 0.35 } else { 1.9 }).rotate(out.normalize_or(Vec2::NEG_Y));
+            let side = p.at.truncate() + if height < TALK { turned } else { beside(turned, &p.hidden) } * out.length();
             return Some(Advice::new(Step::Meet, vec![Order::Go { unit: id.clone(), route: vec![stop(u, side, p.at.z + height, 5.0)] }]).about(p));
         }
         if bound_for(u, p.at.truncate(), 11.0) || bound_for(u, spot, 6.0) && u.speaker {
@@ -598,7 +592,7 @@ fn errand(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
         if let Some(a) = inspect(b, u, skip) {
             return Some(a);
         }
-        let wide = u.camera.on.is_some() && settled(u) || u.camera.on.is_none() && u.camera.fov < WIDE * 0.8;
+        let wide = if u.camera.on.is_some() { u.camera.settled } else { u.camera.fov < WIDE * 0.8 };
         let orders = if wide { vec![Order::Look { unit: id.clone(), yaw: 0.0, pitch: -1.15, fov: Some(WIDE), pan: 0.0 }] } else { Vec::new() };
         return Some(Advice { place: Some(s.name.en.clone()), ..Advice::new(Step::Search, orders) });
     }
@@ -613,14 +607,8 @@ fn errand(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
     if open.seen < 0.6 {
         return Some(Advice { place, at: Some(middle(open).extend(u.home.z)), ..Advice::new(Step::Search, scan(u, lanes(u, open, false))) });
     }
-    let gap = open.gap?;
-    // From another side than last time: what hides behind a wall shows itself.
-    let from = gap + away(u, gap.extend(0.0)) * 9.0;
-    Some(Advice {
-        place,
-        at: Some(gap.extend(u.home.z)),
-        ..Advice::new(Step::Gap, scan(u, vec![stop(u, from, u.home.z + SEARCH - 6.0, 8.0), stop(u, gap, u.home.z + SEARCH - 6.0, 6.0)]))
-    })
+    let at = Some(open.gaps.first()?.extend(u.home.z));
+    Some(Advice { place, at, ..Advice::new(Step::Gap, scan(u, tour(u, open.gaps.clone()))) })
 }
 
 /// A building on fire is looked at from all sides before anything else; then its heat shows from above where it burns.
@@ -688,7 +676,7 @@ fn buried(b: &Board, at: Vec3) -> bool {
 /// Where to talk to somebody from, and how far above them: from overhead, or from outside their window.
 fn perch(b: &Board, u: &UnitView, p: &PersonView) -> (Vec2, f64) {
     let at = p.at.truncate();
-    wall(b, at).map_or_else(|| (at + away(u, p.at) * 9.0, TALK), |(d, out)| (at + out * (d + OUTSIDE), SILL))
+    wall(b, at).map_or_else(|| (at + beside(away(u, p.at), &p.hidden) * PERCH[0], TALK), |(d, out)| (at + out * (d + OUTSIDE), SILL))
 }
 
 fn middle(s: &SectorView) -> Vec2 {
@@ -724,14 +712,32 @@ fn lanes(u: &UnitView, s: &SectorView, crosswise: bool) -> Vec<Stop> {
     out
 }
 
+/// Over what was missed, from one place to the next, with a moment above each.
+fn tour(u: &UnitView, mut left: Vec<Vec2>) -> Vec<Stop> {
+    const ROUND: f64 = 9.0;
+    let (mut at, mut out) = (u.at.truncate(), Vec::new());
+    while let Some(k) = (0..left.len()).min_by(|i, j| (left[*i] - at).length().total_cmp(&(left[*j] - at).length())) {
+        let next = left.swap_remove(k);
+        if (next - at).length() < ROUND {
+            // It has just been there. From another side, what hides behind a wall shows itself.
+            out.push(stop(u, next + away(u, next.extend(0.0)) * ROUND, u.home.z + SEARCH - 6.0, 8.0));
+        }
+        out.push(Stop { pause: 1.0, ..stop(u, next, u.home.z + SEARCH - 6.0, 8.0) });
+        at = next;
+    }
+    out
+}
+
 /// The second search. One look finds nine out of ten: rather than wait on the ground, an aircraft with nothing else to do
 /// flies the area where most may have been missed once more, across the first lanes. Where a robot has yet to listen, last.
+/// Before that it goes wherever nobody has looked at all.
 fn again(b: &Board, u: &UnitView) -> Option<Advice> {
     let robot = b.units.iter().any(|o| o.model == Model::Crawler && o.harm.is_none());
     let hush = |s: &SectorView| robot && b.ruins.iter().any(|r| !r.listened && inside(&s.outline, r.at));
-    let s = b.sectors.iter().filter(|s| s.seen < 0.995 && !s.inside).min_by(|a, c| hush(a).cmp(&hush(c)).then(a.seen.total_cmp(&c.seen)))?;
-    let mut route = lanes(u, s, true);
-    route.iter_mut().for_each(|p| p.speed = Some(6.0));
+    let rest = || b.sectors.iter().filter(|s| s.seen < 0.995 && !s.inside);
+    let s = rest().min_by(|a, c| hush(a).cmp(&hush(c)).then(a.seen.total_cmp(&c.seen)))?;
+    let mut route = tour(u, rest().filter(|s| !hush(s)).flat_map(|s| s.gaps.iter().copied()).collect());
+    route.extend(lanes(u, s, true).into_iter().map(|p| Stop { speed: Some(6.0), ..p }));
     Some(Advice { place: Some(s.name.en.clone()), at: Some(middle(s).extend(u.home.z)), ..Advice::new(Step::Search, scan(u, route)) })
 }
 
@@ -836,13 +842,20 @@ fn meet(u: &UnitView, p: &PersonView) -> Advice {
         // They can hear it: stay and listen to them.
         return Advice::new(Step::Talk, if u.route.is_empty() { Vec::new() } else { vec![Order::Hold { unit: id.clone() }] }).about(p);
     }
-    let mut orders: Vec<Order> = shut(u).into_iter().collect();
-    if u.stuck || !bound_for(u, p.at.truncate(), 10.5) {
-        orders.push(Order::Reach { unit: id.clone(), x: p.at.x, y: p.at.y, z: None, speed: Some(1.2), near: Some(6.0) });
-    }
     // Who does not answer may still be seen to breathe, if they fill enough of the picture.
-    let fov = (2.0 * (1.5 / (p.at - u.at).length().max(1.0)).atan()).clamp(CLOSE_UP, NEAR);
-    if p.posture.is_some() && (u.camera.on.is_none_or(|c| (c - p.at).length() > 1.5) || u.camera.fov > 1.3 * fov) {
+    let far = (p.at - u.at).length();
+    let fov = (2.0 * (1.5 / far.max(1.0)).atan()).clamp(CLOSE_UP, NEAR);
+    let watched = u.camera.on.is_some_and(|c| (c - p.at).length() < 1.5) && u.camera.fov < 1.3 * fov;
+    let there = u.route.is_empty();
+    // Nothing shows of them from here: closer, round whatever is in the way.
+    let hidden = there && watched && u.camera.settled && !u.sightings.iter().any(|s| (s.at - p.at).length() < 3.0);
+    let mut orders: Vec<Order> = shut(u).into_iter().collect();
+    if u.stuck || hidden || !bound_for(u, p.at.truncate(), 10.5) {
+        let near = if hidden { (far - 2.0).clamp(1.5, 6.0) } else { 6.0 };
+        orders.push(Order::Reach { unit: id.clone(), x: p.at.x, y: p.at.y, z: None, speed: Some(1.2), near: Some(near) });
+    }
+    // On the way there is only something to look at if they have been seen before.
+    if !watched && (there || p.posture.is_some()) {
         orders.extend(watch(u, p.at + Vec3::Z * 0.2, fov));
     }
     Advice::new(Step::Meet, orders).about(p)
@@ -853,30 +866,31 @@ fn eyes(b: &Board) -> bool {
     b.units.iter().any(|o| matches!(o.model, Model::Hexa | Model::Quad) && o.harm.is_none())
 }
 
-/// The water off, if it runs.
+/// The water off, if it runs or may start to.
 fn shut(u: &UnitView) -> Option<Order> {
-    u.nozzle.is_some_and(|n| n.open).then(|| Order::Hose { unit: u.id.clone(), on: false, at: None })
+    u.nozzle.is_some_and(|n| n.open || n.auto).then(|| Order::Hose { unit: u.id.clone(), on: false, at: None, auto: false })
 }
 
 /// With the hose: water on whatever burns, from a place where the robot can stand it.
 fn fight(u: &UnitView) -> Option<Advice> {
     let id = &u.id;
     let n = u.nozzle?;
-    let Some(a) = n.attack else { return shut(u).map(|off| Advice::new(Step::Shut, vec![off])) };
+    // Left to itself, the nozzle has shut already.
+    let Some(a) = n.attack else { return shut(u).filter(|_| n.open).map(|off| Advice::new(Step::Shut, vec![off])) };
     let mut orders: Vec<Order> = thermal(u, true).into_iter().collect();
-    if u.camera.on.is_none_or(|c| (c - a.at).length() > 1.0) {
+    // The stream goes from one place to the next by itself, and all of that fits into one picture.
+    if u.camera.on.is_none_or(|c| (c - u.at).angle_between(a.at - u.at) > NEAR * 0.3) {
         orders.extend(watch(u, a.at, NEAR));
     }
     let step = if a.ready {
         if !u.route.is_empty() {
             orders.push(Order::Hold { unit: id.clone() });
         }
-        if !n.open || n.on.is_none_or(|p| (p - a.at).length() > 0.3) {
-            orders.push(Order::Hose { unit: id.clone(), on: true, at: Some(a.at) });
+        if !n.auto {
+            orders.push(Order::Hose { unit: id.clone(), on: true, at: None, auto: true });
         }
         Step::Douse
     } else {
-        orders.extend(shut(u));
         if u.stuck || !bound_for(u, a.stand, 0.8) {
             orders.push(Order::Reach { unit: id.clone(), x: a.stand.x, y: a.stand.y, z: None, speed: Some(1.2), near: None });
         }
@@ -885,10 +899,11 @@ fn fight(u: &UnitView) -> Option<Advice> {
     Some(Advice::new(step, orders).at(a.at))
 }
 
-/// Searching under a roof: from one place to the next where most of what is left can be seen, looking all round.
+/// Searching under a roof: from one place to the next where most of what is left can be seen, looking all round, for as long as
+/// there is such a place. An aisle nobody has looked into is only a small part of a hall.
 fn indoors(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
     let id = &u.id;
-    let (s, gap) = b.sectors.iter().filter(|s| s.inside && s.seen < DONE && !skip(&s.name.en)).find_map(|s| Some((s, s.gap?)))?;
+    let (s, gap) = b.sectors.iter().filter(|s| s.inside && !skip(&s.name.en)).find_map(|s| Some((s, *s.gaps.first()?)))?;
     let place = Some(s.name.en.clone());
     let at = Some(gap.extend(u.at.z));
     // Nobody goes in before all sides have been looked at, as long as there is somebody to do that.

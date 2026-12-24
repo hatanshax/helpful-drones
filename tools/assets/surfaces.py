@@ -103,7 +103,7 @@ def cavity(height, metres, reach=0.02, strength=30.0):
 
 def kawara(n, colour, gloss, seed):
     """Interlocking pantiles, 265 mm by 235 mm showing, eight by eight. Rows overlap downwards."""
-    k, wide, long = 8, 0.265, 0.235
+    k, wide = 8, 0.265
     rng = np.random.default_rng(seed)
     v, u = np.mgrid[0:n, 0:n] / n * k
     v = k - v

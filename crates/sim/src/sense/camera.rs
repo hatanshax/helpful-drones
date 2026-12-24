@@ -56,6 +56,11 @@ impl Eye {
         self.fov *= (self.want.2 / self.fov).clamp(1.0 - 2.0 * dt, 1.0 + 2.0 * dt);
     }
 
+    /// Whether it has turned and zoomed to where it was sent.
+    pub fn settled(&self) -> bool {
+        wrap(self.want.0 - self.yaw).abs() < 0.05 && (self.want.1 - self.pitch).abs() < 0.05 && (self.want.2 / self.fov - 1.0).abs() < 0.1
+    }
+
     /// Optical centre and axes: x forward, y left, z up.
     pub fn pose(&self, body: &Pose) -> Pose {
         let at = body.point(self.mount);
@@ -96,6 +101,8 @@ pub struct Sighting {
     /// Left, bottom, right, top in picture coordinates.
     pub frame: [f64; 4],
     pub confidence: f64,
+    /// Whether it is somebody who has been found already, as far as the map tells.
+    pub known: bool,
 }
 
 /// A body to look for.
@@ -108,6 +115,9 @@ pub struct Target {
     /// Moving arms draw the eye.
     pub lively: bool,
 }
+
+/// How sure a detector has to be before it shows anything at all.
+pub const FAINT: f64 = 0.28;
 
 /// How surely a detector recognises a person this many lines long in the picture. Johnson's criterion: about a dozen
 /// lines to recognise somebody, fewer by heat or movement.
@@ -179,10 +189,10 @@ impl Watch {
             let pace = if score > self.evidence[i] { 1.6 } else { 0.9 };
             self.evidence[i] += (score - self.evidence[i]) * (pace * dt).min(1.0);
             if let (Some((_, frame)), Some(t)) = (found, t)
-                && self.evidence[i] > 0.28
+                && self.evidence[i] > FAINT
             {
                 let c = (self.evidence[i] * 0.97 + 0.02 * self.rng.normal()).clamp(0.05, 0.99);
-                self.sightings.push(Sighting { person: Some(i), at: t.at, frame, confidence: c });
+                self.sightings.push(Sighting { person: Some(i), at: t.at, frame, confidence: c, known: false });
             }
         }
         // Laundry, statues and warm stones sometimes look like people from afar.
@@ -200,7 +210,7 @@ impl Watch {
             {
                 let size = 0.9 / ((*at - pose.p).length() * (eye.fov * 0.5).tan());
                 let frame = [p.x - size * 0.45, p.y - size, p.x + size * 0.45, p.y + size];
-                self.sightings.push(Sighting { person: None, at: *at, frame, confidence: self.rng.range(0.30, 0.52) });
+                self.sightings.push(Sighting { person: None, at: *at, frame, confidence: self.rng.range(0.30, 0.52), known: false });
             }
             if *left <= 0.0 {
                 self.ghost = None;

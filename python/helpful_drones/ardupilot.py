@@ -19,7 +19,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
-from .mission import Mission, Unit
+from .mission import Unit
 from .simulator import Simulator
 
 PARAMS = Path(__file__).parent / "params"

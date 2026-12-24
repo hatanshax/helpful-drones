@@ -20,18 +20,22 @@ pub struct Clue {
     /// Seconds for which a camera close on the spot has shown it, and since then for which none did.
     shown: f64,
     vain: f64,
+    /// How many people had been found around there when it showed beside them.
+    beside: usize,
 }
 
 /// How far apart two observations of the same thing may be, m: of a shape, of a knock.
 const SAME: [f64; 2] = [4.0, 8.0];
 /// How near a person who has been found accounts for it.
-const FOUND: [f64; 2] = [5.0, 9.0];
+pub const FOUND: [f64; 2] = [5.0, 9.0];
 /// Seconds under a close look after which a shape that stays is somebody: laundry never passes for a person that long.
 const SURE: f64 = 6.5;
 /// Seconds of a close look that settle that there is nobody.
 const NOBODY: f64 = 2.5;
-/// What a second of looking counts for when something stands in the way, or smoke does.
+/// What a second of looking counts for when something stands in the way that is not on the map, or smoke does; and how sure
+/// the detector must have been for that to count for nothing.
 const HIDDEN: f64 = 0.25;
+const CERTAIN: f64 = 0.6;
 /// Height of somebody sitting and of the middle of whoever is there, m, and how surely a look through clear air has to
 /// recognise them to count as a close one.
 const SITTING: f64 = 0.9;
@@ -42,13 +46,14 @@ const CLOSE: f64 = 0.85;
 pub struct Clues {
     open: Vec<Clue>,
     count: usize,
-    /// Where people are who have been found.
+    /// Where people have been found, and where those of them are who may show in a picture.
     found: Vec<Vec3>,
+    about: Vec<Vec3>,
 }
 
-/// Whether a person who has been found accounts for something that shows or is heard at a place.
-fn explained(found: &[Vec3], at: Vec3, heard: bool) -> bool {
-    found.iter().any(|p| (if heard { (*p - at).truncate().length() } else { (*p - at).length() }) < FOUND[heard as usize])
+/// How many people who have been found are where something shows or is heard.
+fn around(found: &[Vec3], at: Vec3, heard: bool) -> usize {
+    found.iter().filter(|p| (if heard { (**p - at).truncate().length() } else { (**p - at).length() }) < FOUND[heard as usize]).count()
 }
 
 impl Clues {
@@ -56,8 +61,22 @@ impl Clues {
         &self.open
     }
 
+    /// Which of the shapes in one picture are people who have been found: everybody accounts for one, the nearest.
+    pub fn known(&self, shapes: &[Vec3]) -> Vec<bool> {
+        let mut known = vec![false; shapes.len()];
+        for p in &self.about {
+            let far = |i: &usize| (shapes[*i] - *p).length();
+            if let Some(i) = (0..shapes.len()).filter(|i| !known[*i] && far(i) < FOUND[0]).min_by(|a, b| far(a).total_cmp(&far(b))) {
+                known[i] = true;
+            }
+        }
+        known
+    }
+
     fn add(&mut self, unit: usize, time: f64, at: Vec3, heard: bool, confidence: f64) {
-        if explained(&self.found, at, heard) {
+        let beside = around(&self.found, at, heard);
+        // Whose knocking it is cannot be told apart.
+        if heard && beside > 0 {
             return;
         }
         match self.open.iter_mut().find(|c| c.heard == heard && (c.at - at).length() < SAME[heard as usize]) {
@@ -66,20 +85,25 @@ impl Clues {
                 if !heard || confidence >= c.confidence {
                     c.at = at;
                 }
-                (c.unit, c.time, c.confidence, c.vain) = (unit, time, c.confidence.max(confidence), 0.0);
+                (c.unit, c.time, c.confidence, c.vain, c.beside) = (unit, time, c.confidence.max(confidence), 0.0, beside);
             }
             None => {
-                self.open.push(Clue { id: self.count, unit, time, at, heard, confidence, shown: 0.0, vain: 0.0 });
+                self.open.push(Clue { id: self.count, unit, time, at, heard, confidence, shown: 0.0, vain: 0.0, beside });
                 self.count += 1;
             }
         }
     }
 
     /// Goes through what the camera of vehicle `k` shows now, and through what it no longer does. `clear` tells how much
-    /// of the contrast between two points is left.
-    pub fn look(&mut self, k: usize, u: &Unit, world: &World, time: f64, dt: f64, clear: impl Fn(Vec3, Vec3) -> f64) {
-        for v in &u.watch.sightings {
-            self.add(k, time, v.at + u.gnss.error, false, v.confidence);
+    /// of the contrast between two points is left, `faces` whether the vehicle is on the right side of what is known to
+    /// stand around a place.
+    #[allow(clippy::too_many_arguments)]
+    pub fn look(&mut self, k: usize, u: &Unit, world: &World, time: f64, dt: f64, clear: impl Fn(Vec3, Vec3) -> f64, faces: impl Fn(Vec3) -> bool) {
+        let mut shapes: Vec<(Vec3, f64)> = u.watch.sightings.iter().filter(|v| !v.known).map(|v| (v.at + u.gnss.error, v.confidence)).collect();
+        // Of several close together the clearest says where it is.
+        shapes.sort_by(|a, b| a.1.total_cmp(&b.1));
+        for (at, confidence) in &shapes {
+            self.add(k, time, *at, false, *confidence);
         }
         if !u.watching() {
             return;
@@ -94,12 +118,12 @@ impl Clues {
                 continue;
             }
             // What another camera shows this one has to show as well before it counts here.
-            if u.watch.sightings.iter().any(|v| (v.at + u.gnss.error - c.at).length() < SAME[0]) {
+            if shapes.iter().any(|s| (s.0 - c.at).length() < SAME[0]) {
                 c.shown += dt;
             } else if time - c.time > 0.5 && u.eye.project(&pose, at).is_some_and(|p| p.x.abs() < 1.5 && p.y.abs() < 0.85) {
-                // Behind leaves, a wall or smoke it takes longer to be sure.
+                // Behind leaves or smoke it takes longer to be sure, and from the wrong side of a house or a rack for ever.
                 let open = if world.clear(pose.p, at, walls, Some(u.body())) { clear(pose.p, at) } else { 0.0 };
-                c.vain += dt * open.max(HIDDEN);
+                c.vain += dt * if c.confidence < CERTAIN && faces(at) { open.max(HIDDEN) } else { open };
                 c.shown = 0.0;
             }
             if c.shown > SURE {
@@ -116,9 +140,19 @@ impl Clues {
         }
     }
 
+    /// Strikes off what led to a report. What still shows there and is nobody known makes a new clue.
+    pub fn answer(&mut self, at: Vec3) {
+        self.open.retain(|c| (c.at - at).length() >= SAME[c.heard as usize]);
+    }
+
     /// Strikes off what has turned out to be nobody, or somebody whose place is known by now.
-    pub fn settle(&mut self, found: Vec<Vec3>) {
-        self.open.retain(|c| c.vain < NOBODY && !explained(&found, c.at, c.heard));
-        self.found = found;
+    pub fn settle(&mut self, found: Vec<Vec3>, about: Vec<Vec3>) {
+        self.open.retain_mut(|c| {
+            let now = around(&found, c.at, c.heard);
+            let more = now > c.beside;
+            c.beside = now;
+            c.vain < NOBODY && !more
+        });
+        (self.found, self.about) = (found, about);
     }
 }

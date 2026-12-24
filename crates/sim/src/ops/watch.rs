@@ -5,6 +5,7 @@ use crate::log::{Fact, Mark};
 use crate::people::Stage;
 use crate::sense::camera::Target;
 use crate::sim::Sim;
+use crate::twin::SIDES;
 use crate::unit::{Craft, Harm, Model, Why};
 use hd_physics::Vec3;
 
@@ -45,12 +46,19 @@ pub fn sight(s: &mut Sim, dt: f64) {
         let clear = |a: Vec3, b: Vec3| (-fog * (b - a).length()).exp() * smoke.map_or(1.0, |m| m.clear(a, b, thermal));
         let lit = if u.lamp { 1.0 } else { 0.97 };
         u.look(world, &targets, dt, |a, b| clear(a, b) * lit);
-        for v in u.watch.sightings.iter().filter(|v| v.confidence > 0.5) {
-            if let Some(i) = v.person {
+        let error = u.gnss.error;
+        let shapes: Vec<Vec3> = u.watch.sightings.iter().map(|v| v.at + error).collect();
+        for (v, known) in u.watch.sightings.iter_mut().zip(ops.clues.known(&shapes)) {
+            v.known = known;
+            if let Some(i) = v.person.filter(|_| v.confidence > 0.5) {
                 people[i].sighted = true;
             }
         }
-        ops.clues.look(k, u, world, *time, dt, clear);
+        let faces = |at: Vec3| match u.craft {
+            Craft::Ground(_) => twin.faces(u.nav.pos.truncate(), at.truncate()),
+            _ => twin.overlooks(u.nav.pos, at) || twin.hidden(at).len() == SIDES,
+        };
+        ops.clues.look(k, u, world, *time, dt, clear, faces);
         if !u.watching() {
             continue;
         }

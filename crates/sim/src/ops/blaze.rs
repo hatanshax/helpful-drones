@@ -1,7 +1,7 @@
 //! A building on fire as far as the vehicles have found out: which of its sides have been looked at, where the heat is,
 //! and from where a robot with a hose can fight it.
 
-use crate::env::stream;
+use crate::env::{fire::Fuel, stream};
 use crate::layer;
 use crate::log::Fact;
 use crate::sim::Sim;
@@ -21,13 +21,19 @@ const GLOW: f64 = 45.0;
 const REACH: [f64; 2] = [3.5, 14.0];
 const FLUX: f64 = 2.5;
 const HOT: f64 = 100.0;
+/// Weaker than this it is out, kW.
+const OUT: f64 = 1.0;
 /// Height of its nozzle above the ground, m.
 const MUZZLE: f64 = 0.36;
 /// Water that strikes this close to burning goods helps, m.
 const CLOSE: f64 = 0.6;
-/// Goods are stored about this far above one another, m, and how far off a thermal picture still shows them, m.
+/// Goods are stored about this far above one another, m, the lowest this far above the floor, and how far off a thermal
+/// picture still shows them, m.
 const SHELF: f64 = 1.1;
+const LOWEST: f64 = 0.6;
 const OFF: f64 = 0.5;
+/// Seconds the stream stays on one place while something else burns within its reach: enough to soak it.
+const SOAK: f64 = 6.0;
 /// Seconds of water after which a fire has to have become weaker, and to what share. Otherwise the stream does not reach
 /// it from there.
 const PATIENCE: f64 = 12.0;
@@ -46,19 +52,28 @@ pub struct SizeUp {
     /// Seconds each side has been in a picture.
     sides: [f64; 4],
     /// For every piece of fuel: where it has been found burning.
-    found: Vec<Option<Vec3>>,
+    found: Vec<Option<Seat>>,
     tries: Vec<Try>,
     duds: Vec<Dud>,
 }
 
-/// A robot at work on one piece of fuel from one place, and how strongly that burnt when it began.
+/// Where something burns, and whether that has been seen: a hot roof does not tell how far below it.
+#[derive(Clone, Copy, Debug)]
+struct Seat {
+    at: Vec3,
+    seen: bool,
+}
+
+/// A robot at work on one piece of fuel from one place: for how many seconds, how strongly that burnt before, and when it
+/// last got water.
 #[derive(Clone, Copy, Debug)]
 struct Try {
     unit: usize,
     fuel: usize,
     from: Vec2,
-    since: f64,
+    spent: f64,
     power: f64,
+    last: f64,
 }
 
 /// A place from which a piece of fuel is out of reach, and when that was found out.
@@ -85,6 +100,9 @@ pub struct Attack {
     /// Where to stand for it, and whether it does.
     pub stand: Vec2,
     pub ready: bool,
+    /// Since when this has been the thing to hit.
+    #[serde(skip)]
+    since: f64,
 }
 
 impl SizeUp {
@@ -104,31 +122,61 @@ impl SizeUp {
     /// Every piece of goods known to burn, strongest first.
     fn burning(&self, s: &Sim) -> Vec<(usize, Hot)> {
         let known = self.found.iter().zip(&s.fires.fuels).enumerate();
-        let mut all: Vec<_> = known.filter_map(|(i, (at, f))| at.map(|at| (i, Hot { at, radius: f.radius, power: f.power }))).collect();
+        let mut all: Vec<_> = known.filter_map(|(i, (seat, f))| seat.map(|k| (i, Hot { at: k.at, radius: f.radius, power: f.power }))).collect();
         all.sort_by(|a, b| b.1.power.total_cmp(&a.1.power));
         all
     }
 
-    /// Watches what comes of a robot's work on a fire.
-    fn judge(&mut self, k: usize, u: &Unit, sent: Option<Attack>, power: &[f64], time: f64) {
+    /// The piece of goods known to burn at a place.
+    fn at(&self, at: Vec3) -> Option<usize> {
+        self.found.iter().position(|f| f.is_some_and(|f| (f.at - at).length() < 0.3))
+    }
+
+    /// Watches what comes of a robot's work on a fire, every `dt` seconds. Goods are stored from `low` to `high`.
+    fn judge(&mut self, k: usize, u: &Unit, sent: Option<Attack>, power: &[f64], [low, high]: [f64; 2], time: f64, dt: f64) {
         let from = u.nav.pos.truncate();
         let wet = u.nozzle.as_ref().filter(|n| n.open).and_then(|n| n.on);
         // Standing where it was sent, it still finds something in the way.
         let dry = sent.filter(|a| !a.ready && u.helm.route.is_empty() && (a.stand - from).length() < 0.5).map(|a| a.at);
-        let fuel = wet.or(dry).and_then(|on| self.found.iter().position(|f| f.is_some_and(|f| (f - on).length() < 0.3)));
         self.duds.retain(|d| time - d.time < FORGET);
-        self.tries.retain(|t| t.unit != k || Some(t.fuel) == fuel && (t.from - from).length() < ELSEWHERE);
-        let Some(fuel) = fuel else { return };
-        let fresh = Try { unit: k, fuel, from, since: time, power: power[fuel] };
-        let Some(i) = self.tries.iter().position(|t| t.unit == k) else { return self.tries.push(fresh) };
-        let old = self.tries[i];
-        if time - old.since < if wet.is_some() { PATIENCE } else { FIND } {
+        self.tries.retain(|t| t.unit != k || (t.from - from).length() < ELSEWHERE);
+        let Some(fuel) = wet.or(dry).and_then(|on| self.at(on)) else { return };
+        let i = self.tries.iter().position(|t| t.unit == k && t.fuel == fuel).unwrap_or_else(|| {
+            self.tries.push(Try { unit: k, fuel, from, spent: 0.0, power: power[fuel], last: 0.0 });
+            self.tries.len() - 1
+        });
+        let (t, Some(seat)) = (&mut self.tries[i], &mut self.found[fuel]) else { return };
+        t.spent += dt;
+        if wet.is_some() {
+            t.last = time;
+        }
+        let guess = wet.is_some() && !seat.seen;
+        if t.spent
+            <= if wet.is_none() {
+                FIND
+            } else if guess {
+                SOAK
+            } else {
+                PATIENCE
+            }
+        {
             return;
         }
-        self.tries[i] = fresh;
-        if fresh.power > old.power * WEAKER {
-            self.duds.push(Dud { fuel, from: old.from, time });
+        let vain = power[fuel] > t.power * WEAKER;
+        (t.spent, t.power) = (0.0, power[fuel]);
+        if vain && guess && seat.at.z + SHELF < high {
+            // Only the hot roof has shown this fire: the stream goes up from shelf to shelf until it strikes something.
+            seat.at.z += SHELF;
+            self.duds.retain(|d| d.fuel != fuel);
+        } else if vain {
+            seat.at.z = if guess { low } else { seat.at.z };
+            self.duds.push(Dud { fuel, from: t.from, time });
         }
+    }
+
+    /// When a robot last put water on a piece of fuel from where it is.
+    fn soaked(&self, k: usize, fuel: usize) -> f64 {
+        self.tries.iter().find(|t| t.unit == k && t.fuel == fuel).map_or(0.0, |t| t.last)
     }
 
     /// Whether a piece of fuel has lately proved to be out of reach from a place.
@@ -206,15 +254,15 @@ pub fn look(s: &mut Sim, dt: f64) {
             let floor = house.frame.p.z;
             for (f, found) in s.fires.fuels.iter().zip(&mut known.found).filter(|(f, _)| f.power > FAINT) {
                 if shows(s, u, &pose, f.at, f.radius) {
-                    *found = Some(f.at);
-                } else if let Some(at) = *found {
+                    *found = Some(Seat { at: f.at, seen: true });
+                } else if let Some(Seat { at, .. }) = *found {
                     // Under a hot roof but not at this height: then it is higher up.
                     if (at - f.at).length() > OFF && shows(s, u, &pose, at, f.radius) {
-                        *found = Some(at + Vec3::Z * SHELF).filter(|p| p.z < house.top());
+                        *found = Some(Seat { at: at + Vec3::Z * SHELF, seen: false }).filter(|k| k.at.z < house.top());
                     }
                 } else if glows(s, u, &pose, house, f.at) {
                     // How far below the roof it burns does not show.
-                    *found = Some(f.at.truncate().extend(floor + 0.6));
+                    *found = Some(Seat { at: f.at.truncate().extend(floor + LOWEST), seen: false });
                 }
                 if found.is_some() {
                     news.push((k, Fact::FireFound { unit: u.id.clone() }));
@@ -222,9 +270,15 @@ pub fn look(s: &mut Sim, dt: f64) {
             }
         }
     }
-    for (f, found) in s.fires.fuels.iter().zip(&mut known.found) {
-        *found = found.filter(|_| f.power > 1.0);
+    let fuels = &s.fires.fuels;
+    for (f, found) in fuels.iter().zip(&mut known.found) {
+        *found = found.filter(|_| f.power > OUT);
     }
+    // Flames that have climbed to the next shelf show above the goods below, even where smoke hides what they come from.
+    let climbed =
+        |f: &Fuel| fuels.iter().zip(&known.found).any(|(b, seat)| seat.is_some() && (f.at - b.at).truncate().length() < OFF && (OFF..SHELF * 1.5).contains(&(f.at.z - b.at.z)));
+    let above: Vec<usize> = (0..fuels.len()).filter(|i| known.found[*i].is_none() && fuels[*i].power > FAINT && climbed(&fuels[*i])).collect();
+    above.into_iter().for_each(|i| known.found[i] = Some(Seat { at: fuels[i].at, seen: true }));
     s.ops.blaze = Some(known);
     for (k, fact) in news {
         let what = if matches!(fact, Fact::SizedUp { .. }) { "sized up" } else { "fire" };
@@ -234,15 +288,21 @@ pub fn look(s: &mut Sim, dt: f64) {
     }
 }
 
-/// Works out for every robot with a hose what to hit next and from where.
-pub fn attack(s: &mut Sim) {
-    if let Some(known) = &mut s.ops.blaze {
-        let power: Vec<f64> = s.fires.fuels.iter().map(|f| f.power).collect();
-        for (k, u) in s.units.iter().enumerate() {
-            known.judge(k, u, s.ops.attacks[k], &power, s.time);
+/// Works out for every robot with a hose what to hit next and from where, every `dt` seconds, and turns the nozzle on it
+/// if that is left to the robot.
+pub fn attack(s: &mut Sim, dt: f64) {
+    let power: Vec<f64> = s.fires.fuels.iter().map(|f| f.power).collect();
+    for k in 0..s.units.len() {
+        if let Some(known) = &mut s.ops.blaze {
+            let house = &s.site.buildings[known.house];
+            known.judge(k, &s.units[k], s.ops.attacks[k], &power, [house.frame.p.z + LOWEST, house.top()], s.time, dt);
+        }
+        s.ops.attacks[k] = plan(s, k);
+        if let Some(n) = s.units[k].nozzle.as_mut().filter(|n| n.auto) {
+            n.on = s.ops.attacks[k].filter(|a| a.ready).map(|a| a.at);
+            n.open = n.on.is_some();
         }
     }
-    s.ops.attacks = (0..s.units.len()).map(|k| plan(s, k)).collect();
 }
 
 fn plan(s: &Sim, k: usize) -> Option<Attack> {
@@ -266,33 +326,38 @@ fn plan(s: &Sim, k: usize) -> Option<Attack> {
         };
         (REACH[0]..REACH[1]).contains(&d.length()) && stream::elevate(flat.length(), d.z).is_some_and(hits)
     };
-    // Only what the camera shows is hit for sure: the stream is steered by eye.
-    let shows = |from: Vec3, f: &Hot| {
+    let free = |from: Vec3, f: &Hot| {
         let d = f.at - from;
-        let free = s.world.ray(from, d.normalize(), d.length(), layer::SOLID, Some(u.body())).is_none_or(|h| (h.point - f.at).length() < f.radius + CLOSE);
-        free && smoke.clear(from, f.at, true) > 0.2
+        s.world.ray(from, d.normalize(), d.length(), layer::SOLID, Some(u.body())).is_none_or(|h| (h.point - f.at).length() < f.radius + CLOSE)
     };
     let here = u.nav.pos.truncate();
-    if bearable(muzzle) {
-        // What it is putting out it puts out before it turns to the next.
-        let serves = |(i, f): &&(usize, Hot)| !known.vain(*i, here) && shows(eye, f) && strikes(muzzle, f);
-        let busy = fires.iter().find(|f| nozzle.open && nozzle.on.is_some_and(|on| (f.1.at - on).length() < 0.3) && serves(f));
-        if let Some((_, f)) = busy.or_else(|| fires.iter().find(serves)) {
-            return Some(Attack { at: f.at, stand: here, ready: true });
-        }
-    }
-    let stands = s.twin.reachable(here, 120.0, s.water.as_ref(), |p| s.blocked(p));
-    fires.iter().take(4).find_map(|(i, f)| {
-        let worth = |(p, cost): &(Vec2, f64)| cost + ((*p - f.at.truncate()).length() - 7.0).abs();
-        let mut near: Vec<_> = stands.iter().filter(|(p, _)| (*p - f.at.truncate()).length() < REACH[1]).collect();
-        near.sort_by(|a, b| worth(a).total_cmp(&worth(b)));
-        // Not through a gap that has to be met to the inch.
-        let wide = |p: Vec3| {
-            let aside = ((f.at - p).truncate().normalize_or_zero().perp() * 0.3).extend(eye.z - muzzle.z);
-            [aside, aside * Vec3::new(-1.0, -1.0, 1.0)].into_iter().all(|a| shows(p + a, f)) && strikes(p, f)
-        };
-        let mut from = near.into_iter().map(|c| c.0.extend(s.footing(c.0) + MUZZLE));
-        let stand = from.find(|p| !known.vain(*i, p.truncate()) && bearable(*p) && wide(*p))?.truncate();
-        Some(Attack { at: f.at, stand, ready: false })
-    })
+    let stands = std::cell::LazyCell::new(|| s.twin.reachable(here, 120.0, s.water.as_ref(), |p| s.blocked(p)));
+    // The stream is steered by eye as long as the picture shows what it hits. Once smoke hides everything, the water goes to
+    // where it was seen to burn.
+    let clear = |from: Vec3, f: &Hot| smoke.clear(from, f.at, true) > 0.2;
+    // It soaks one place after the other, the strongest fire first, and comes back to what has been without water longest.
+    let old = s.ops.attacks[k].filter(|a| a.ready).and_then(|a| Some((known.at(a.at)?, a.since)));
+    let mut turns = fires.clone();
+    turns.sort_by_key(|(i, _)| if old.is_some_and(|(o, since)| o == *i && s.time - since < SOAK) { -1 } else { known.soaked(k, *i) as i64 });
+    let from_here = |blind: bool| {
+        let serves = |(i, f): &&(usize, Hot)| !known.vain(*i, here) && free(eye, f) && (blind || clear(eye, f)) && strikes(muzzle, f);
+        let (i, f) = turns.iter().find(serves).filter(|_| bearable(muzzle))?;
+        Some(Attack { at: f.at, stand: here, ready: true, since: old.filter(|(o, _)| o == i).map_or(s.time, |o| o.1) })
+    };
+    let from_elsewhere = |blind: bool| {
+        fires.iter().take(4).find_map(|(i, f)| {
+            let worth = |(p, cost): &(Vec2, f64)| cost + ((*p - f.at.truncate()).length() - 7.0).abs();
+            let mut near: Vec<_> = stands.iter().filter(|(p, _)| (*p - f.at.truncate()).length() < REACH[1]).collect();
+            near.sort_by(|a, b| worth(a).total_cmp(&worth(b)));
+            // Not through a gap that has to be met to the inch.
+            let wide = |p: Vec3| {
+                let aside = ((f.at - p).truncate().normalize_or_zero().perp() * 0.3).extend(eye.z - muzzle.z);
+                [aside, aside * Vec3::new(-1.0, -1.0, 1.0)].into_iter().all(|a| free(p + a, f) && (blind || clear(p + a, f))) && strikes(p, f)
+            };
+            let mut from = near.into_iter().map(|c| c.0.extend(s.footing(c.0) + MUZZLE));
+            let stand = from.find(|p| !known.vain(*i, p.truncate()) && bearable(*p) && wide(*p))?.truncate();
+            Some(Attack { at: f.at, stand, ready: false, since: s.time })
+        })
+    };
+    [false, true].into_iter().find_map(|blind| from_here(blind).or_else(|| from_elsewhere(blind)))
 }

@@ -36,7 +36,7 @@ func _unit() -> Dictionary:
 func _draw() -> void:
 	var u := _unit()
 	var rect := Rect2(Vector2.ZERO, size)
-	Osd.sightings(self, rect, u, board())
+	Osd.sightings(self, rect, u)
 	draw_rect(rect, Color(Ui.INK, 0.9), false, 3.0)
 	if desk.rig.other() != desk.deck.unit:
 		Glyph.cast(self, u.model, Vector2(20, 20), 24)

@@ -59,6 +59,7 @@ func tell(fact: Dictionary) -> String:
 		"marked": key += "_" + fact.mark
 		"triaged": key += "_" + fact.tag
 		"progress": key = "fact_silent" if unanswered(fact) else "fact_" + fact.stage
+		"helicopter_due" when fact.person != null: key = "fact_helicopter_for"
 		"docked": return "%s  −%d" % [Words.say("exam_" + fact.fault), fact.points]
 		"judged": return "%s  %d" % [Words.say(fact.verdict), fact.marks]
 		"part_done": return Words.say("part_done", { title = Words.pick(fact.title) })

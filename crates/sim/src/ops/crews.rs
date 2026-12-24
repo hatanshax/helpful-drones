@@ -192,7 +192,7 @@ fn arrive(s: &mut Sim, k: usize, report: usize) {
         .filter(|i| s.people[*i].stage < Stage::Extracting && s.people[*i].aboard.is_none() && s.people[*i].crew.is_none())
         .map(|i| (i, (s.people[i].at.truncate() - at).length().min((s.people[i].at.truncate() - here).length())))
         .filter(|(_, d)| *d < 6.0)
-        .min_by(|a, b| a.1.total_cmp(&b.1));
+        .min_by(|a, b| (s.reports[report].person != Some(a.0)).cmp(&(s.reports[report].person != Some(b.0))).then(a.1.total_cmp(&b.1)));
     let Some((i, _)) = near else {
         s.log.add(s.time, Some(at), Fact::NothingThere { crew, report });
         back(s, k, Work::Returning);

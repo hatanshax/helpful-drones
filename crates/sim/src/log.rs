@@ -100,8 +100,10 @@ pub enum Fact {
     CrewHurt {
         crew: String,
     },
+    /// With whom it comes for first, if that is known.
     HelicopterDue {
         seconds: f64,
+        person: Option<String>,
     },
     HelicopterGone,
     Conflict {

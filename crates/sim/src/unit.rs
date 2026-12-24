@@ -162,6 +162,8 @@ pub struct Nozzle {
     pub open: bool,
     /// A place on the map it keeps to. Without one it follows the camera.
     pub on: Option<Vec3>,
+    /// Whether it finds its targets by itself.
+    pub auto: bool,
     /// Relative to the robot, rad: left and up.
     pub yaw: f64,
     pub pitch: f64,
@@ -334,7 +336,7 @@ impl Unit {
                 (Craft::Air(Box::new(Rotorcraft::new(world, Airframe::quad(), frame))), Eye::new(Vec3::new(0.20, 0.0, -0.13), true, (deg(2.4), deg(55.0)), (deg(-90.0), deg(30.0))))
             }
             Model::Crawler => (Craft::Ground(Box::new(Crawler::new(world, frame))), Eye::new(Vec3::new(0.16, 0.0, 0.24), false, (deg(12.0), deg(68.0)), (deg(-60.0), deg(70.0)))),
-            Model::Boat => (Craft::Sea(Box::new(Boat::new(world, frame))), Eye::new(Vec3::new(0.10, 0.0, 0.95), true, (deg(6.0), deg(60.0)), (deg(-50.0), deg(30.0)))),
+            Model::Boat => (Craft::Sea(Box::new(Boat::new(world, frame).moor(world))), Eye::new(Vec3::new(0.10, 0.0, 0.95), true, (deg(6.0), deg(60.0)), (deg(-50.0), deg(30.0)))),
         };
         let nav = Nav { pos: frame.p, vel: Vec3::ZERO, q: frame.q, fix: Fix::Single, height: 0.0, touching: true };
         Self {
@@ -497,6 +499,9 @@ impl Unit {
             _ => real.as_ref().map(|_| vec![0.0; 2]),
         };
         self.drive(idle.as_deref());
+        if let Craft::Sea(c) = &mut self.craft {
+            c.berth = None;
+        }
         self.real = real.map(|r| (r, time));
     }
 
@@ -584,6 +589,7 @@ impl Unit {
         let Some(n) = &mut self.nozzle else { return };
         n.trail(truth.point(Nozzle::STERN));
         if !n.open {
+            self.helm.face = None;
             return;
         }
         let goal = n.on.unwrap_or_else(|| {
@@ -607,7 +613,7 @@ impl Unit {
         }
         (self.lamp, self.relay, self.speaker) = (false, false, false);
         if let Some(n) = &mut self.nozzle {
-            n.open = false;
+            (n.open, n.auto) = (false, false);
         }
     }
 
@@ -733,15 +739,13 @@ impl Unit {
                     self.duty = None;
                 }
             }
-            Craft::Sea(_) => {
-                if lost && self.helm.course != Course::Route {
-                    if self.link.silent > 15.0 {
-                        self.helm.set(Course::Retrace);
-                    } else if self.helm.course != Course::Hold && self.helm.course != Course::Retrace {
-                        self.helm.set(Course::Hold);
-                    }
-                }
-            }
+            Craft::Sea(c) if c.berth.is_none() => match self.helm.course {
+                Course::Hold if self.link.silent > 15.0 && self.helm.been_elsewhere() => self.helm.set(Course::Retrace),
+                Course::Manual if lost => self.helm.set(Course::Hold),
+                Course::Retrace if self.link.control > 0.3 => self.helm.set(Course::Hold),
+                _ => {}
+            },
+            Craft::Sea(_) => {}
         }
     }
 

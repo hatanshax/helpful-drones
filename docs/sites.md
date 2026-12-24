@@ -66,7 +66,7 @@ keep it; what came from OpenStreetMap stays under its licence (ODbL).
 | `units` | `hexa`, `quad`, `crawler` or `boat`; `cargo` is `relief`, `medicine`, `life_buoy` or `handset`; a `hose` for the crawler |
 | `people` | `spot`: `ground`, `top` (roofs, cars), `inside` (with `building`), `water`. `pinned`: minutes a crew needs to free them. `vitality` below 0.35 no longer answers; `decline` is lost per minute |
 | `sectors` | where to search: the coach looks for nobody outside them. `inside` ones, under a roof, are the crawler's |
-| `events` | a `note` over the radio, an `aftershock`, a `helicopter` that wants the airspace to itself |
+| `events` | a `note` over the radio, an `aftershock`, a `helicopter` that wants the airspace to itself and hoists whoever its `lift` names. For somebody whom nobody else can fetch, such as a swimmer who has passed out, one comes unasked |
 | `says` | what the instructor says when a step or fact first comes up |
 
 The types are the reference: [scenario.rs](../crates/sim/src/scenario.rs) for missions, [spec.rs](../crates/sim/src/site/spec.rs) for places. Heights are

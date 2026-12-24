@@ -106,6 +106,8 @@ func _draw_way(rect: Rect2, p: Dictionary) -> void:
 func _draw_help(at: Vector2, p: Dictionary) -> void:
 	if p.crew != null:
 		Glyph.draw(self, "crew", at, 26, Ui.GOOD)
+	elif p.air:
+		Glyph.draw(self, "helicopter", at, 25, Ui.GOOD if p.stage == "extracting" else Ui.DIM)
 	elif p.boat:
 		Glyph.draw(self, "boat", at, 24, Ui.GOOD if p.stage == "extracting" else Ui.DIM)
 	elif p.wants != null:

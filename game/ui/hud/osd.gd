@@ -41,7 +41,7 @@ func _draw() -> void:
 	for s: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
 		draw_line(mid + s * 9.0, mid + s * 24.0, Color(Ui.INK, 0.5), 4.0, true)
 		draw_line(mid + s * 9.0, mid + s * 24.0, Ui.TEXT, 2.0, true)
-	sightings(self, Rect2(Vector2.ZERO, size), u, board())
+	sightings(self, Rect2(Vector2.ZERO, size), u)
 	_draw_tilt(Vector2(size.x * 0.5 + minf(size.x * 0.24, 420.0), mid.y), u)
 
 
@@ -61,17 +61,16 @@ func _draw_tilt(at: Vector2, u: Dictionary) -> void:
 
 
 ## Brackets in a picture that fills a rectangle.
-static func sightings(on: CanvasItem, rect: Rect2, u: Dictionary, b: Dictionary) -> void:
+static func sightings(on: CanvasItem, rect: Rect2, u: Dictionary) -> void:
 	for s: Dictionary in u.sightings:
-		var known: bool = b.reports.any(func(r: Dictionary) -> bool: return r.mark == "person" and Enu.distance(r.at, s.at) < 4.0)
 		var box := bracket(rect, s)
-		var colour := Color(Ui.GOOD if known else Ui.AMBER, 0.45 + 0.55 * s.confidence)
+		var colour := Color(Ui.GOOD if s.known else Ui.AMBER, 0.45 + 0.55 * s.confidence)
 		var long := minf(minf(box.size.x, box.size.y) * 0.4, 16.0)
 		for c: Array in [[box.position, 1, 1], [Vector2(box.end.x, box.position.y), -1, 1], [box.end, -1, -1], [Vector2(box.position.x, box.end.y), 1, -1]]:
 			var corner := PackedVector2Array([c[0] + Vector2(long * c[1], 0), c[0], c[0] + Vector2(0, long * c[2])])
 			on.draw_polyline(corner, Color(Ui.INK, 0.5 * colour.a), 5.0, true)
 			on.draw_polyline(corner, colour, 2.5, true)
-		if not known and rect.size.y > 500.0:
+		if not s.known and rect.size.y > 500.0:
 			Ui.cast(on, Vector2(box.get_center().x, box.position.y - 9), "%d%%" % roundi(s.confidence * 100.0), 17, colour, 0.5, Ui.bold)
 
 

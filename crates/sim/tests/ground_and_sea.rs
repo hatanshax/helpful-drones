@@ -1,9 +1,11 @@
 //! The tracked robot and the boat, against geometry, statics and comparable machines.
 
 use hd_physics::{Fixed, Hull, Pose, Quat, Terrain, Vec2, Vec3, World};
-use hd_sim::env::{Air, Water, Weather};
+use hd_sim::env::{Air, Fires, Water, Weather};
+use hd_sim::site::Text;
+use hd_sim::unit::{Model, Scene, Unit};
 use hd_sim::vehicle::boat::{BEAM, LENGTH};
-use hd_sim::vehicle::{Boat, Crawler, Fix, Helm, Nav};
+use hd_sim::vehicle::{Boat, Course, Crawler, Fix, Helm, Nav};
 use hd_sim::{DT, SUBSTEPS, Surface, layer};
 use std::sync::Arc;
 
@@ -188,6 +190,35 @@ fn drives_through_a_doorway() {
         let left = (place(&w, &c).truncate() - goal).length();
         println!("{wide:.2} m wide: {left:.2} m from the goal");
         assert!(left < 0.5);
+    }
+}
+
+/// The satellites have put it somewhere else since it came in: the way back is the ground it has covered.
+#[test]
+fn goes_back_through_the_door_it_came_by() {
+    for off in [Vec2::ZERO, Vec2::new(0.4, 1.8), Vec2::new(-0.5, -2.4)] {
+        let mut w = ground(Surface::Asphalt, 0.0);
+        for side in [-1.0, 1.0] {
+            let pose = Pose::at(Vec3::new(-6.0, side * 4.5, 1.0));
+            w.fix(Fixed { hull: Arc::new(Hull::cuboid(Vec3::new(0.08, 4.0, 1.0))), pose, material: Surface::Wood.material(), layer: layer::SCENERY, tag: 0 });
+        }
+        let mut c = Crawler::new(&mut w, Pose::at(Vec3::new(-12.0, 0.0, 0.10)));
+        let mut helm = Helm::default();
+        let mut drive = |c: &mut Crawler, helm: &mut Helm, off: Vec2, seconds: f64| {
+            for _ in 0..(seconds / DT) as usize {
+                let (f, vel) = (w.body(c.body).frame(), w.body(c.body).vel);
+                helm.crawler(c, &w, &Nav { pos: f.p + off.extend(0.0), vel, q: f.q, fix: Fix::Rtk, height: 0.0, touching: true }, DT);
+                run(&mut w, c, DT);
+            }
+            place(&w, c).truncate()
+        };
+        // In, a round inside, and out again.
+        helm.follow(vec![Vec2::new(-3.0, 0.0), Vec2::new(-1.0, 3.0), Vec2::new(-4.0, 3.0), Vec2::new(-4.0, 1.0)], 1.0);
+        let inside = drive(&mut c, &mut helm, Vec2::ZERO, 30.0);
+        helm.set(Course::Retrace);
+        let out = drive(&mut c, &mut helm, off, 50.0);
+        println!("{off:.1} off: from {inside:.1} to {out:.1}");
+        assert!(inside.x > -5.0 && (out - Vec2::new(-12.0, 0.0)).length() < 1.0);
     }
 }
 
@@ -479,4 +510,64 @@ fn a_boat_lies_before_a_flooded_house_and_not_in_it() {
         println!("porch {porch} m above the water: berth at {spot:.2}, beside for {beside:.0} s at the end");
         assert!(spot.y < -0.8 && beside > 20.0);
     }
+}
+
+/// Plays a boat at the helm for some time, in a current that also reaches its keel; `off` is the error of the satellites.
+fn steer(w: &mut World, b: &mut Boat, helm: &mut Helm, water: &Water, seconds: f64, off: impl Fn(f64) -> Vec2) {
+    let air = calm();
+    for _ in 0..(seconds / DT) as usize {
+        let (f, vel, spin) = (w.body(b.body).frame(), w.body(b.body).vel, w.body(b.body).spin.z);
+        let flow = water.at(f.p.truncate()).map_or(Vec2::ZERO, |h| h.flow);
+        let pos = f.p + off(w.time()).extend(0.0);
+        helm.boat(b, w, &Nav { pos, vel, q: f.q, fix: Fix::Rtk, height: 0.0, touching: true }, spin, flow, DT);
+        sail(w, b, water, &air, DT);
+    }
+}
+
+#[test]
+fn a_boat_lies_at_its_berth_and_keeps_its_place_when_nobody_steers() {
+    let (mut w, water) = pool(3.0, Vec2::new(0.0, 1.0));
+    let mut b = Boat::new(&mut w, Pose::at(Vec3::Z * 0.1)).moor(&w);
+    let mut helm = Helm::default();
+    steer(&mut w, &mut b, &mut helm, &water, 60.0, |_| Vec2::ZERO);
+    let moored = w.body(b.body).frame();
+    println!("moored in 1 m/s: {:.2} m off, turned {:.2}", moored.p.truncate().length(), (moored.q * Vec3::X).y);
+    assert!(moored.p.truncate().length() < 0.6 && (moored.q * Vec3::X).x > 0.98);
+    helm.x = 0.8;
+    steer(&mut w, &mut b, &mut helm, &water, 6.0, |_| Vec2::ZERO);
+    helm.x = 0.0;
+    steer(&mut w, &mut b, &mut helm, &water, 10.0, |_| Vec2::ZERO);
+    let left = w.body(b.body).frame().p.truncate();
+    steer(&mut w, &mut b, &mut helm, &water, 40.0, |_| Vec2::ZERO);
+    let later = w.body(b.body).frame().p.truncate();
+    println!("cast off, let go at {left:.1}, still at {later:.1}");
+    assert!(b.berth.is_none() && left.length() > 5.0 && (later - left).length() < 2.0);
+}
+
+/// Without a link it goes back to where there was one: seen in the joint exercise, where a boat lay beside a house for minutes,
+/// its place on the map wandering in and out of the walls, and never got away from there.
+#[test]
+fn a_boat_without_a_link_finds_its_way_back_from_a_wall() {
+    let (mut w, water) = pool(3.0, Vec2::new(0.1, 0.0));
+    w.fix(Fixed { hull: Arc::new(Hull::cuboid(Vec3::new(3.0, 5.0, 6.0))), pose: Pose::at(Vec3::X * 17.0), material: Surface::Concrete.material(), layer: layer::SCENERY, tag: 0 });
+    w.prepare();
+    let (air, fires) = (calm(), Fires::default());
+    let mut u = Unit::new(&mut w, "boat", Text::default(), Model::Boat, Vec3::ZERO, 1.4, false, 5);
+    let mut sail = |u: &mut Unit, base: Vec3, seconds: f64| {
+        for _ in 0..(seconds / DT) as usize {
+            let scene = Scene { air: &air, water: Some(&water), smoke: None, fires: &fires, time: w.time() };
+            u.listen_for(&w, base, None, DT);
+            u.think(&mut w, &scene);
+            w.step(DT, SUBSTEPS, |w, h| u.actuate(w, &scene, h));
+        }
+        u.frame(&w).p.truncate()
+    };
+    let (near, far) = (Vec3::new(-20.0, 0.0, 6.0), Vec3::new(-90_000.0, 0.0, 6.0));
+    u.helm.follow(vec![Vec2::new(12.0, 0.0)], 1.0);
+    sail(&mut u, near, 20.0);
+    u.helm.set(Course::Manual);
+    let there = sail(&mut u, near, 400.0);
+    let back = sail(&mut u, far, 90.0);
+    println!("lay at {there:.1}, came back to {back:.1}");
+    assert!(there.x > 12.0 && back.length() < 4.0);
 }

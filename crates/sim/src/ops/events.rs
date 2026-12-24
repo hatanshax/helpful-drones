@@ -19,19 +19,23 @@ pub struct Shake {
     struck: bool,
 }
 
-/// A crewed helicopter that has been here before, and whom it could not take along then.
+/// How a crewed helicopter came here to fetch somebody: seconds for the visit, and from where to where.
+#[derive(Clone, Copy)]
 pub struct Sortie {
     seconds: f64,
     line: [Vec3; 2],
-    lift: Vec<String>,
 }
 
-/// Seconds from calling it once more until it is back.
+/// Seconds from calling the helicopter until it is there, and for one visit unless the scenario says something else.
 const RETURN: f64 = 150.0;
+const VISIT: f64 = 120.0;
+/// How far off it appears, and how high above the hills it passes, m.
+const AFAR: Vec2 = Vec2::new(420.0, 120.0);
 
 pub fn step(s: &mut Sim) {
     recall(s);
-    while s.events.last().is_some_and(|e| e.0 <= s.time) {
+    // One helicopter at a time.
+    while s.events.last().is_some_and(|e| e.0 <= s.time && !(s.visitor.is_some() && matches!(e.1, Event::Helicopter { .. }))) {
         if let Some((_, event)) = s.events.pop() {
             begin(s, event);
         }
@@ -46,11 +50,19 @@ fn begin(s: &mut Sim, event: Event) {
             s.note(None, Fact::ShakeWarning { seconds: at - s.time });
             s.ops.shake = Some(Shake { at, quake: Quake::new(peak, seconds, s.scenario.seed ^ at as u64), debris, struck: false });
         }
-        Event::Helicopter { at, seconds, line, lift, .. } => {
-            s.note(None, Fact::HelicopterDue { seconds: at - s.time });
-            let over = lift.iter().filter_map(|id| s.people.iter().find(|p| p.spec.id == *id)).filter(|p| p.stage < Stage::Safe).map(|p| p.at).next();
-            s.ops.sortie = (!lift.is_empty()).then(|| Sortie { seconds, line, lift: lift.clone() });
-            s.visitor = Some(Visitor { line, start: at, seconds, over, lift });
+        Event::Helicopter { at, warning, seconds, line, lift } => {
+            let fetches = !lift.is_empty();
+            if fetches {
+                s.ops.sortie = Some(Sortie { seconds, line });
+            }
+            let first = waiting(s).first().filter(|_| fetches).map(|i| s.people[*i].spec.id.clone());
+            // It came for them earlier than the scenario had in mind.
+            if fetches && first.is_none() && lift.iter().all(|id| s.people.iter().any(|p| p.spec.id == *id && p.stage == Stage::Safe)) {
+                return;
+            }
+            let start = at.max(s.time + warning);
+            s.note(None, Fact::HelicopterDue { seconds: start - s.time, person: first });
+            s.visitor = Some(Visitor { line, start, seconds, fetches, lift: Vec::new(), over: None });
         }
         Event::Note { text, place, .. } => {
             s.ops.calls.extend(place.map(|p| (s.time, p)));
@@ -59,15 +71,43 @@ fn begin(s: &mut Sim, event: Event) {
     }
 }
 
-/// Whether a helicopter can take somebody: their place has been reported, and nobody else has them.
-fn waits(p: &Person, lift: &[String]) -> bool {
-    lift.contains(&p.spec.id) && (Stage::Located..Stage::Safe).contains(&p.stage) && p.crew.is_none() && p.aboard.is_none()
+/// Whether the scenario leaves somebody to the helicopter.
+fn meant(s: &Sim, p: &Person) -> bool {
+    s.scenario.events.iter().any(|e| matches!(e, Event::Helicopter { lift, .. } if lift.contains(&p.spec.id)))
 }
 
-/// Whoever was found too late for the helicopter is not left behind: it is called once more.
+/// Whether somebody depends on the helicopter: they were meant to, or water keeps every crew away from them and they have
+/// become too weak to climb into a boat.
+pub fn by_air(s: &Sim, p: &Person) -> bool {
+    meant(s, p) || p.stage >= Stage::Contacted && !p.conscious() && !p.open && p.wants.is_none() && help::afloat(s, p.at)
+}
+
+/// Whom the helicopter has to fetch, the weakest first: their place has been reported, and nobody else has them.
+fn waiting(s: &Sim) -> Vec<usize> {
+    let waits = |p: &Person| (Stage::Located..Stage::Safe).contains(&p.stage) && p.crew.is_none() && p.aboard.is_none() && by_air(s, p);
+    let mut out: Vec<usize> = (0..s.people.len()).filter(|i| waits(&s.people[*i])).collect();
+    out.sort_by_key(|i| s.people[*i].conscious());
+    out
+}
+
+/// Calls the helicopter for whoever can no longer be helped in another way, and once more for whoever was found too late for it.
 fn recall(s: &mut Sim) {
-    let Some(Sortie { seconds, line, lift }) = s.ops.sortie.take_if(|k| s.visitor.is_none() && s.people.iter().any(|p| waits(p, &k.lift))) else { return };
+    let soon = s.time + RETURN + VISIT;
+    if s.visitor.is_some() || s.events.iter().any(|e| e.0 < soon && matches!(e.1, Event::Helicopter { .. })) {
+        return;
+    }
+    let known = s.ops.sortie;
+    let Some(first) = waiting(s).into_iter().find(|i| known.is_some() || !meant(s, &s.people[*i])) else { return };
+    let Sortie { seconds, line } = known.unwrap_or_else(|| approach(s, s.people[first].at.truncate()));
+    let lift = vec![s.people[first].spec.id.clone()];
     begin(s, Event::Helicopter { at: s.time + RETURN, warning: RETURN, seconds, line, lift });
+}
+
+/// Straight over a place against the wind, clear of the hills.
+fn approach(s: &Sim, to: Vec2) -> Sortie {
+    let out = s.air.way() * AFAR.x;
+    let top = (0..=20).map(|k| to + out * (k as f64 * 0.1 - 1.0)).map(|p| s.site.now.height(p.x, p.y)).fold(f64::NEG_INFINITY, f64::max);
+    Sortie { seconds: VISIT, line: [to + out, to - out].map(|p| p.extend(top + AFAR.y)) }
 }
 
 fn shake(s: &mut Sim) {
@@ -127,15 +167,19 @@ fn strike(s: &mut Sim, debris: &[Prop]) {
 }
 
 fn fly(s: &mut Sim) {
-    let Some(v) = s.visitor.clone() else { return };
-    if s.time < v.start - 15.0 {
-        return;
-    }
+    let Some(mut v) = s.visitor.take() else { return };
     if s.time > v.start + v.seconds {
-        s.visitor = None;
         s.note(None, Fact::HelicopterGone);
         return;
     }
+    // Until it arrives, others may need it more. Whoever floats drifts on, and it stays above them.
+    if v.fetches && s.time < v.start {
+        v.lift = waiting(s).into_iter().take(1).collect();
+    }
+    if !v.lifting(s.time) {
+        v.over = v.lift.first().map(|i| s.people[*i].at);
+    }
+    s.visitor = Some(v.clone());
     if let Some(p) = v.at(s.time) {
         for k in 0..s.units.len() {
             let near = s.units[k].airborne() && (s.units[k].nav.pos - p).truncate().length() < 260.0;
@@ -145,11 +189,11 @@ fn fly(s: &mut Sim) {
             }
         }
         if v.lifting(s.time) {
-            for i in 0..s.people.len() {
-                if !waits(&s.people[i], &v.lift) {
+            for i in v.lift.iter().copied() {
+                let q = &mut s.people[i];
+                if q.stage == Stage::Safe || q.crew.is_some() || q.aboard.is_some() {
                     continue;
                 }
-                let q = &mut s.people[i];
                 if let Some(hook) = v.hook(s.time) {
                     (q.at, q.posture) = (hook - Vec3::Z * 0.9, Posture::Sitting);
                 }

@@ -120,12 +120,15 @@ pub enum Order {
         unit: String,
         up: f64,
     },
-    /// Water on or off. The stream goes where the camera looks, or stays on a place.
+    /// Water on or off. The stream goes where the camera looks, or stays on a place. Left to itself (`auto`), the nozzle
+    /// finds its targets among what is known to burn within reach, and shuts when there is none.
     Hose {
         unit: String,
         on: bool,
         #[serde(default)]
         at: Option<Vec3>,
+        #[serde(default)]
+        auto: bool,
     },
     Release {
         unit: String,
