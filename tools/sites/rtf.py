@@ -325,7 +325,7 @@ def exercise(field):
                dict(ja="トンネルの中は暗く、衛星測位も電波も届きにくい。先にロボットを入れる。", en="It is dark in the tunnel, and satellites and radio hardly reach in. Send the robot first."),
                dict(ja="一人で三台を動かす。待たせる機体を決めてから、次へ。", en="Three vehicles, one operator: decide which can wait.")],
         level=9, seed=3, weather=dict(wind=4.0, gust=6.5, **{"from": 290}, rain=0, celsius=8, visibility=16000, hour=14.6, sky="fair"),
-        base=tuple(base), antenna=(274.0, -214.0, 31.5), landings=[(45.5, 172.0)], limit=1500, missing=4, corrected=True,
+        base=tuple(base), antenna=(274.0, -214.0, 31.5), reception=at(-2.5, 7.5), landings=[(45.5, 172.0)], limit=1500, missing=4, corrected=True,
         units=[dict(id="tobi", name=dict(ja="トビ", en="Tobi"), model="hexa", at=at(8, 6), yaw=60, cargo=["relief", "medicine"]),
                dict(id="mogura", name=dict(ja="モグラ", en="Mogura"), model="crawler", at=at(8, -4), yaw=-90, cargo=["relief"]),
                dict(id="kawauso", name=dict(ja="カワウソ", en="Kawauso"), model="boat", at=(-5.0, 173.0), yaw=0, cargo=["life_buoy"])],
@@ -339,7 +339,7 @@ def exercise(field):
                  sector("市街地と瓦礫", "Town and rubble", 156, -132, 236, -50), sector("冠水した町", "Flooded street", -6, 164, 43, 180)],
         events=[dict(kind="note", at=15, place=(18, 172), text=dict(ja="訓練通報：冠水した町の屋根に人が見える。", en="Exercise call: somebody was seen on a roof in the flooded street.")),
                 dict(kind="note", at=70, place=(52, -208), text=dict(ja="訓練通報：トンネル内で追突事故。運転手と連絡がとれない。", en="Exercise call: a rear-end crash in the tunnel. The driver does not answer."))],
-        staff=[dict(look="rescuer_b", at=at(-6.8, 1.0), seat=0.47, yaw=0), dict(look="rescuer_a", at=at(-3.6, 0.6), yaw=200, talks=True), dict(look="medic", at=at(3.6, 4.4), yaw=30)],
+        staff=[dict(look="rescuer_b", at=at(-6.8, 1.0), seat=0.47, yaw=0), dict(look="rescuer_a", at=at(-3.6, 0.6), yaw=200, talks=True), dict(look="medic", at=at(-0.6, 5.8), yaw=140)],
         props=[dict(kind="tent", at=at(-7, 1), yaw=0), dict(kind="desk", at=at(-6.3, 1), yaw=0), dict(kind="chair", at=at(-7.3, 0.4), yaw=0), dict(kind="chair", at=at(-7.3, 1.7), yaw=8), dict(kind="generator", at=at(-10.8, 2.6), yaw=0),
                dict(kind="crate", at=at(-3.4, 3.4), yaw=5), dict(kind="ambulance", at=at(-1, 12.5), yaw=180), dict(kind="road_cone", at=(24.0, -205.4), yaw=0), dict(kind="road_cone", at=(24.0, -210.6), yaw=0),
                dict(kind="sedan", at=(60.6, -209.2), yaw=172), dict(kind="van", at=(54.6, -208.6), yaw=186), dict(kind="barrier", at=(68.4, -207.0), yaw=70)]))

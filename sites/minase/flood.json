@@ -10,6 +10,7 @@
   "weather": { "wind": 6.0, "gust": 10.5, "from": 160, "rain": 12, "celsius": 13, "visibility": 3600, "hour": 6.6, "sky": "overcast" },
   "flood": { "discharge": 1700, "tide": 0.9, "lead": 1000, "breach": { "from": [-94, -46], "to": [-68, -2], "sill": 3.1, "start": 240, "duration": 120 } },
   "base": [-40, 36],
+  "reception": [-45.5, 31.5],
   "landings": [[-33, 28]],
   "limit": 1500,
   "corrected": true,
@@ -76,7 +77,7 @@
   "staff": [
     {"look": "rescuer_b", "at": [-49.24, 37.32], "seat": 0.47, "yaw": 0},
     {"look": "rescuer_a", "at": [-47.3, 35.6], "yaw": 150, "talks": true},
-    {"look": "medic", "at": [-43.6, 32.8], "yaw": -25}
+    {"look": "medic", "at": [-43.6, 32.8], "yaw": -145}
   ],
   "props": [
     {"kind": "tent", "at": [-49.5, 36.9], "yaw": 0},

@@ -63,6 +63,7 @@ keep it; what came from OpenStreetMap stays under its licence (ODbL).
 | `blaze` | what burns: `building`, `at`, `power` in kW, `lead` |
 | `leaks` | escaping gas: `at`, `radius` |
 | `base`, `antenna` | the command post, and where the radio stands if not on its own 6 m mast: x, y and height above ground |
+| `reception` | where people sit who have been brought in, well away from the aircraft; 10 m to the north-east of the command post if left out |
 | `units` | `hexa`, `quad`, `crawler` or `boat`; `cargo` is `relief`, `medicine`, `life_buoy` or `handset`; a `hose` for the crawler |
 | `people` | `spot`: `ground`, `top` (roofs, cars), `inside` (with `building`), `water`. `pinned`: minutes a crew needs to free them. `vitality` below 0.35 no longer answers; `decline` is lost per minute |
 | `sectors` | where to search: the coach looks for nobody outside them. `inside` ones, under a roof, are the crawler's |

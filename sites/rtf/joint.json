@@ -10,6 +10,7 @@
   "weather": {"wind": 4.0, "gust": 6.5, "from": 290, "rain": 0, "celsius": 8, "visibility": 16000, "hour": 14.6, "sky": "fair"},
   "base": [74.0, -30.0],
   "antenna": [274.0, -214.0, 31.5],
+  "reception": [71.5, -22.5],
   "landings": [
     [45.5, 172.0]
   ],
@@ -46,7 +47,7 @@
   "staff": [
     {"look": "rescuer_b", "at": [67.2, -29.0], "seat": 0.47, "yaw": 0},
     {"look": "rescuer_a", "at": [70.4, -29.4], "yaw": 200, "talks": true},
-    {"look": "medic", "at": [77.6, -25.6], "yaw": 30}
+    {"look": "medic", "at": [73.4, -24.2], "yaw": 140}
   ],
   "props": [
     {"kind": "tent", "at": [67.0, -29.0], "yaw": 0},

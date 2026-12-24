@@ -10,6 +10,7 @@ use hd_sim::people::Stage;
 use hd_sim::physics::{Fixed, Hull, Pose, Vec2, Vec3};
 use hd_sim::scenario::{Event, Posture, Scenario};
 use hd_sim::twin::{PERCH, bearings, beside};
+use hd_sim::unit::Model;
 use hd_sim::view::{Board, ClueView};
 use hd_sim::{Sim, Surface, layer};
 use shared::{open, sites, who};
@@ -262,6 +263,22 @@ fn every_spot_that_was_missed_is_named() {
     let found = gaps(&mut s);
     println!("{found:?}");
     assert!(found.len() == 2 && found.iter().zip(missed).all(|(p, (at, r))| (*p - at).length() < 1.5 * r));
+}
+
+/// Whoever has been brought in sits well away from where an aircraft lands, and does not walk past there from the boat either.
+#[test]
+fn nobody_is_seated_beside_an_aircraft() {
+    for name in ["minase/quake", "minase/flood", "minase/fire", "field/start", "rtf/joint"] {
+        let plan = Scenario::read(&sites(), name).expect("a mission");
+        let seats: Vec<Vec2> = (0..plan.people.len()).map(|n| plan.seat(n).0).collect();
+        let ways = plan.landings.iter().filter(|l| l.distance(seats[0]) < 60.0).flat_map(|l| (0..=20).map(|k| l.lerp(seats[0], k as f64 / 20.0)));
+        let ways: Vec<Vec2> = ways.collect();
+        for u in plan.units.iter().filter(|u| matches!(u.model, Model::Hexa | Model::Quad)) {
+            let nearest = |of: &[Vec2]| of.iter().map(|p| p.distance(u.at)).fold(f64::INFINITY, f64::min);
+            println!("{name}: {} stands {:.1} m from the seats, {:.1} m from the way there", u.id, nearest(&seats), nearest(&ways));
+            assert!(nearest(&seats) > 8.0 && nearest(&ways) > 6.0);
+        }
+    }
 }
 
 /// Whoever is on the map is given room by whatever passes on its way to somewhere else: by a boat in the water; on a roof by
