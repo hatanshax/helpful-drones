@@ -15,6 +15,8 @@ pub const FLIPPER_ROOT: f64 = 0.085;
 pub const FLIPPER_TIP: f64 = 0.05;
 const FLIPPER_WIDTH: f64 = 0.05;
 pub const TOP_SPEED: f64 = 1.5;
+/// Highest step it climbs, m.
+pub const STEP: f64 = 0.32;
 /// Traction one side can deliver, N.
 const PULL: f64 = 420.0;
 /// Skid steering slips sideways, so the tracks must run faster than geometry suggests.

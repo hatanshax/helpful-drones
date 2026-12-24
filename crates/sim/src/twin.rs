@@ -6,6 +6,7 @@ use crate::env::{Here, Water};
 use crate::layer;
 use crate::sense::Eye;
 use crate::sense::camera::{FAINT, Target, notice, recognise};
+use crate::vehicle::crawler::STEP;
 use hd_physics::{Aabb, Hull, Pose, Terrain, Vec2, Vec3, World, aside};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -346,12 +347,12 @@ impl Twin {
                         world.clear(p + aside - more, q + aside + more, layer::SOLID, None)
                     };
                     // Between racks and goods the tracks need their width.
-                    let wide = || !(me.indoors[i] && me.indoors[j]) || clear(0.40, BESIDE) && clear(0.40, -BESIDE);
+                    let wide = || !(me.indoors[i] && me.indoors[j]) || clear(STEP, BESIDE) && clear(STEP, -BESIDE);
                     // Between the boards of a rack there is a view, but no way through.
                     let racked = me.indoors[i] && me.indoors[j] && climb_at(me.centre(i).lerp(me.centre(j), 0.5)).is_none();
                     if clear(0.95, 0.0) && !racked {
                         bits |= 1 << k;
-                        rolls |= ((step < 0.6 && clear(0.40, 0.0) && wide()) as u8) << k;
+                        rolls |= ((step < 0.6 && clear(STEP, 0.0) && wide()) as u8) << k;
                     }
                 }
                 (bits, rolls)

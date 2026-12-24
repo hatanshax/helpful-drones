@@ -797,13 +797,16 @@ fn marked(b: &Board, p: Vec3, far: f64) -> bool {
 }
 
 /// A vehicle that gets no further: what is in its way goes on the map, `reach` metres ahead, and it backs out. Told once,
-/// the map keeps every plan away from there; stuck again beside the mark, only a new plan helps.
+/// the map keeps every plan away from there. Stuck again beside the mark, it goes back out once more, and stuck on the way
+/// back, only a new plan helps.
 fn barred(b: &Board, u: &UnitView, reach: f64, back: Order) -> Option<Advice> {
     let nose = Vec2::from_angle((90.0 - u.heading).to_radians());
     // A boat works its way across a stream sideways: what counts is where it wants to go.
     let way = u.route.first().filter(|_| u.model == Model::Boat).map_or(nose, |p| (p.truncate() - u.at.truncate()).normalize_or(nose));
     let ahead = (u.at.truncate() + way * reach).extend(u.at.z);
-    (u.stuck && !marked(b, ahead, 3.0)).then(|| Advice::new(Step::Blocked, vec![Order::Pin { mark: Mark::Blocked, at: ahead }, back]).at(ahead))
+    let new = !marked(b, ahead, 3.0);
+    let pin = new.then_some(Order::Pin { mark: Mark::Blocked, at: ahead });
+    (u.stuck && (new || u.course == Some(Course::Route))).then(|| Advice::new(Step::Blocked, pin.into_iter().chain([back]).collect()).at(ahead))
 }
 
 /// With something left undone and no way to it, the marks that shut every way are lifted: better to try again than to wait.

@@ -28,7 +28,8 @@ These are tests: `make check` fails when one of them drifts. `cargo test --relea
 | Boat with 300 kg aboard | sinks 10.6 cm | 8.9 cm for a box of its size | Archimedes; its bow is cut away |
 | Block on a slope, pendulum, bounce, free fall | within a few per cent | | school physics |
 
-The robot climbs 35° and stairs of 18 by 28 cm, and slides back at 50°. Loaded with four people the boat makes 2.9 m/s, empty 4.4 m/s.
+The robot climbs 35°, stairs of 18 by 28 cm and steps of 32 cm, and slides back at 50°. By itself it crosses three out of four fields of dense debris and
+says so when it cannot. Loaded with four people the boat makes 2.9 m/s, empty 4.4 m/s.
 
 **Real firmware:** ArduPilot 4.7.3, unchanged, arms, takes off, flies a route and lands Tobi and Tsubame, and drives Mogura and Kawauso
 ([how](programs.md#ardupilot)).
@@ -40,7 +41,7 @@ The robot climbs 35° and stairs of 18 by 28 cm, and slides back at 50°. Loaded
 | Aircraft | blade elements and momentum theory per rotor, ground effect, vortex ring, motor lag, battery sag, an autopilot that knows only what its sensors tell it | rotors disturbing one another, flexing blades, icing |
 | Robot | belts and flippers that pull where they touch, slip, mud, tipping over | digging in, tracks coming off |
 | Boat | buoyancy cell by cell, wave-making drag, two jets, a hull that slides over walls just under the surface, the lines it is moored with, passengers' weight where they sit | spray, weed in the intakes |
-| Steering | aircraft keep their height before their speed, fly no faster than they can stop within the 40 m their sensors see, and rise over what stands there; the boat weighs courses ahead by the map, by what rises out of the water and by the current it expects there | other traffic |
+| Steering | aircraft keep their height before their speed, fly no faster than they can stop within the 40 m their sensors see, and rise over what stands there; the robot goes round what is too high for it, lifts its flippers to the rest and works itself free where it hangs; the boat weighs courses ahead by the map, by what rises out of the water and by the current it expects there | other traffic |
 | Flood | shallow-water equations on 2 m cells, solved while the mission runs; a dyke that wears away | eddies smaller than a cell, driftwood, scour |
 | Fire and smoke | burning goods that light each other, buoyant smoke on 0.5 m cells, water as steam; doses after Purser and ISO 13571 | flashover, backdraught, the house itself burning down |
 | Collapse | posts, beams, walls and roofs of a timber house, shaken until its joints fail | cracks within a part. Where a hollow stays open is the author's choice, the rest is physics |
