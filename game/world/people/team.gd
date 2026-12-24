@@ -3,7 +3,8 @@ class_name Team extends Node3D
 
 const FOLDER := "res://assets/people/"
 ## Places within the crew: metres ahead and to the right.
-const ROOM := [Vector2(0.55, 0.60), Vector2(-0.35, -0.65), Vector2(-1.25, 0.35)]
+const PLACES := [Vector2(0.55, 0.60), Vector2(-0.35, -0.65), Vector2(-1.25, 0.35)]
+const SHOULDER := 0.38
 const HURRY := 1.9
 
 var _members: Array[Person] = []
@@ -68,6 +69,7 @@ func draw(s: Dictionary, span: float) -> void:
 			p.act("run" if pace > HURRY else "walk", pace)
 		else:
 			_rest(p, i, s, span)
+		p.stoop(s.room.x if s.room != null else INF)
 		p.step(span)
 
 
@@ -89,8 +91,11 @@ func _spot(i: int, s: Dictionary, facing: Basis) -> Vector3:
 		to.y = 0.0
 		var side := facing * Vector3(0.0, 0.0, 0.55 if i == 0 else -0.55)
 		return _down(s.at + to.limit_length(maxf(to.length() - 0.6, 0.0)).limit_length(1.2) + side, s.at.y)
-	var room: Vector2 = ROOM[i]
-	return _down(s.at + facing * Vector3(room.x, 0.0, room.y), s.at.y)
+	var place: Vector2 = PLACES[i]
+	if s.room != null:
+		# In a doorway they go one behind the other.
+		place.y = clampf(place.y, minf(SHOULDER - s.room.y, 0.0), maxf(s.room.z - SHOULDER, 0.0))
+	return _down(s.at + facing * Vector3(place.x, 0.0, place.y), s.at.y)
 
 
 func _down(p: Vector3, level: float) -> Vector3:

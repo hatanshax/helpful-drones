@@ -18,11 +18,25 @@ uniform float coarse = 1.0;
 const vec3 ALBEDO_ = vec3(0.37, 0.335, 0.30);
 const float LEAST = 0.01; // light from behind that is no longer worth following
 const vec3 FIRE = vec3(1.0, 0.44, 0.14);
+const vec2 BEAM = vec2(0.86, 0.97); // cosines of where the light of a lamp ends and where it is full
 
 // Forward scattering, one on average.
 float phase(float c) {
 	const float G = 0.45;
 	return (1.0 - G * G) / pow(1.0 + G * G - 2.0 * G * c, 1.5);
+}
+
+// From where to where a ray runs through the beam of a lamp; `v` leads from the lamp to the eye.
+vec2 lit(vec3 v, vec3 way, vec3 beam) {
+	const float K = BEAM.x * BEAM.x;
+	float along = dot(v, beam), pace = dot(way, beam);
+	float a = pace * pace - K, b = along * pace - K * dot(v, way), c = along * along - K * dot(v, v);
+	float root = b * b - a * c;
+	if (root <= 0.0 || abs(a) < 1e-6) return vec2(0.0);
+	root = sqrt(root);
+	vec2 cut = vec2(-b - root, -b + root) / a;
+	if (a > 0.0) return pace > 0.0 ? vec2(cut.y, 1e4) : vec2(-1e4, cut.x);
+	return along + pace * 0.5 * (cut.x + cut.y) > 0.0 ? cut.yx : vec2(0.0);
 }
 
 void fragment() {
@@ -38,6 +52,8 @@ void fragment() {
 	float pace = (span.y - span.x) / float(count);
 	float t = span.x + pace * fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
 	float clear = 1.0;
+	vec2 beam[2];
+	for (int k = 0; k < 2; k++) beam[k] = lamps[k].w > 0.0 ? lit(eye - lamps[k].xyz, way, beams[k]) : vec2(0.0);
 	vec3 light = vec3(0.0), grey = mix(vec3(dot(sky, vec3(0.21, 0.72, 0.07))), sky, 0.4);
 	for (int i = 0; i < count; i++) {
 		vec3 p = eye + way * t;
@@ -65,9 +81,12 @@ void fragment() {
 					here += FIRE * bright * fires[k].w / far * exp(-0.5 * s.x * sqrt(far));
 				}
 				for (int k = 0; k < 2; k++) {
-					vec3 d = p - lamps[k].xyz;
+					// Close to the lamp its beam is narrower than a step: only the share of the step that lies in it counts.
+					vec2 part = vec2(max(t - 0.5 * pace, beam[k].x), min(t + 0.5 * pace, beam[k].y));
+					if (part.y <= part.x) continue;
+					vec3 d = eye + way * 0.5 * (part.x + part.y) - lamps[k].xyz;
 					float far = max(length(d), 0.02), aim = dot(d, beams[k]) / far;
-					here += lamps[k].w * smoothstep(0.86, 0.97, aim) / max(far, 0.9) * exp(-s.x * far) * phase(-dot(way, d) / far) * 0.25;
+					here += lamps[k].w * (part.y - part.x) / pace * smoothstep(BEAM.x, BEAM.y, aim) / max(far, 0.9) * exp(-s.x * far) * phase(-dot(way, d) / far) * 0.25;
 				}
 				here *= ALBEDO_;
 			}

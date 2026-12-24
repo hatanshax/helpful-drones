@@ -179,6 +179,9 @@ func _follow(m: Dictionary, delta: float) -> void:
 	var pose: Transform3D = m.pose
 	var nose := pose.basis.x
 	var yaw := atan2(-nose.z, nose.x)
+	# A robot that stands and puts water on something is seen from behind the jet.
+	if _deck.units[_deck.unit].nozzle and _deck.frame.stream.size() > 1 and _deck.mine().get("speed", 0.0) < 0.3:
+		yaw += m.nozzle.x
 	if _snap:
 		_at = pose.origin
 		_yaw = yaw
