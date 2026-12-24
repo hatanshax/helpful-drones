@@ -2,7 +2,7 @@ class_name Strip extends Part
 ## The vehicles: the one in hand in full, the others at a glance.
 
 const HIGH := 88.0
-const SMALL := 118.0
+const SMALL := 130.0
 const LARGE := 724.0
 const GAP := 8.0
 ## A position that may be further off than this is worth a warning, m.
@@ -39,7 +39,7 @@ func _draw_other(area: Rect2, u: Dictionary, i: int) -> void:
 	var state := _state(u)
 	Glyph.draw(self, u.model, at + Vector2(30, 32), 34, Ui.DANGER if u.harm else Ui.TEXT)
 	Ui.write(self, at + Vector2(area.size.x - 12, 27), Bindings.label("next_unit", true) if desk.deck.pad else str(i + 1), 15, Ui.FAINT, 1.0, Ui.bold)
-	Ui.write(self, at + Vector2(area.size.x - 12, 50), Ui.fit(Words.pick(u.name), 16, 62), 16, Ui.TEXT, 1.0)
+	Ui.write(self, at + Vector2(area.size.x - 12, 50), Ui.fit(Words.pick(u.name), 16, SMALL - 58), 16, Ui.TEXT, 1.0)
 	Ui.bar(self, Rect2(at + Vector2(14, 66), Vector2(area.size.x - 28, 6)), u.charge, _power(u))
 	if i < desk.adviser.waiting.size() and desk.adviser.waiting[i] and not desk.session.coached:
 		draw_circle(at + Vector2(50, 14), 5.0, Color(Ui.ACCENT, 0.45 + 0.55 * pulse()), true, -1.0, true)

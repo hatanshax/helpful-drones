@@ -3,7 +3,7 @@ class_name Shoot extends Node
 ##
 ## The file names a `scenario`, whether to `coach` it, the `language`, the `graphics` level, and `shots`. Each has `out` and one of
 ## `eye` and `look`: a free camera, in metres east, north and above ground;
-## `unit` and `view` (`chase`, `eye` or `stand`): what the player sees, or a free camera `beside` it, in metres ahead, left and up;
+## `unit`, counted from 0, and `view` (`chase`, `eye` or `stand`): what the player sees, or a free camera `beside` it, in metres ahead, left and up;
 ## `page`: `title`, `pause`, `options`, `controls`, `credits` or `debrief`, after `wait` seconds;
 ## `press`: a list of keys to press one after the other, as `Enter`, `Escape` or `pad 0`, then a `wait`;
 ## `follow`: plays like a novice who knows no more than the keys for the next step and the next vehicle, for so many seconds
