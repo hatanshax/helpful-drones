@@ -228,9 +228,12 @@ fn rights_itself_with_its_flippers() {
     for (name, lying) in [("on its back", std::f64::consts::PI), ("on its side", 1.8)] {
         let mut w = ground(Surface::Asphalt, 0.0);
         let mut c = Crawler::new(&mut w, Pose::new(Vec3::Z * 0.35, Quat::from_rotation_x(lying)));
-        let upright = steer(&mut w, &mut c, &mut Helm::default(), Vec3::ZERO, 12.0, |_, f, _| (f.q * Vec3::Z).z > 0.95 && f.p.z < 0.2);
-        println!("{name}: upright after {upright:?} s");
-        assert!(upright.is_some());
+        // It does not set out before.
+        let mut helm = Helm::default();
+        helm.follow(vec![Vec2::new(9.0, 0.0)], 1.0);
+        let upright = steer(&mut w, &mut c, &mut helm, Vec3::ZERO, 12.0, |_, f, _| (f.q * Vec3::Z).z > 0.95 && f.p.z < 0.2);
+        println!("{name}: upright after {upright:?} s at {:.2}", place(&w, &c));
+        assert!(upright.is_some() && place(&w, &c).truncate().length() < 1.2);
     }
 }
 

@@ -193,7 +193,7 @@ impl Driver {
             [x, r] = may;
         }
         (c.drive, c.turn) = (x, r);
-        self.righting(c, world, nav, flips, dt);
+        self.righting(c, world, nav, left.is_some(), flips, dt);
     }
 
     /// What it may do of what it is about to, a speed in m/s and a turn in rad/s, without coming too close to anybody: all of
@@ -320,9 +320,10 @@ impl Driver {
         Some([foot + out * BEFORE, foot - out * BEYOND])
     }
 
-    /// On its back, it pushes itself over with its flippers.
-    fn righting(&mut self, c: &mut Crawler, world: &World, nav: &Nav, flips: bool, dt: f64) {
-        let up = (nav.q * Vec3::Z).z;
+    /// On its back, it pushes itself over with its flippers. Where it drives by itself it stays there until then: on its back it
+    /// would run on into whatever it has just fallen from.
+    fn righting(&mut self, c: &mut Crawler, world: &World, nav: &Nav, alone: bool, flips: bool, dt: f64) {
+        let (up, nose) = ((nav.q * Vec3::Z).z, (nav.q * Vec3::X).z);
         let begun = self.over > WAIT;
         self.over = if begun && up < 0.75 || up < 0.2 && world.body(c.body).spin.length() < 0.6 { self.over + dt } else { 0.0 };
         // Standing on end against a wall, that only presses it on: then its tracks have to take it down.
@@ -330,8 +331,10 @@ impl Driver {
             self.over = 0.0;
         }
         c.heave = begun && flips;
-        if begun {
+        if begun || alone && up < 0.2 && nose.abs() < 0.8 {
             (c.drive, c.turn) = (0.0, 0.0);
+        }
+        if begun {
             if flips {
                 c.lift = [1.5, -1.5];
             }
