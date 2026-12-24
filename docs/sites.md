@@ -79,10 +79,11 @@ found by the simulation, so people and vehicles are placed by x and y alone.
     drones near takayama/search 12 70       # what stands there, and how deep the water is
     drones truth takayama/search            # where everybody ended up
     drones demo takayama/search 7           # the coach plays it: what happens, and the score
-    drones sweep takayama/search 24         # twenty-four times, each in other gusts
-    drones sweep takayama/search 24 --novice
+    drones sweep takayama/search 24         # twenty-four times, each in other gusts, by the coach, a novice, and a novice alone
+    drones demo takayama/search 9 --alone   # one of those runs again
 
-`drones` is `target/release/drones` after `make build`. The novice does nothing but the next step the game suggests, with one pair of hands: a mission
-that they cannot win reliably is not finished. In the game, *Watch a demonstration* shows the coach at work.
+`drones` is `target/release/drones` after `make build`. The novice does nothing but the next step the game suggests, with one pair of hands; alone,
+nobody at the command post sorts people and sends the crews for them. A mission that they cannot win reliably is not finished. In the game, *Watch a
+demonstration* shows the coach at work.
 
 A program can change a mission without a file: `sim.read("takayama/search")` returns it as a dictionary, `sim.open(changed)` starts it.

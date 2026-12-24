@@ -11,7 +11,7 @@ use hd_sim::{Scenario, Sim};
 use std::path::PathBuf;
 use std::time::Instant;
 
-const HELP: &str = "drones <command> [--sites DIR] [--novice]
+const HELP: &str = "drones <command> [--sites DIR] [--coach | --novice | --alone]
 
   list                      sites and their scenarios
   prepare [SITE/SCENARIO]   work out collapses, floods and smoke ahead of time (all when omitted)
@@ -22,27 +22,40 @@ const HELP: &str = "drones <command> [--sites DIR] [--novice]
   board SITE/SCENARIO [S]   print the operator's board after S seconds as JSON
   truth SITE/SCENARIO [S]   list where everyone really is, for scenario authors
   near SITE/SCENARIO X Y [S]  list what stands within three metres of a place, and the water there
-  demo SITE/SCENARIO [SEED] let the coach play the mission and print what happened
-  sweep SITE/SCENARIO N [FROM]  let the coach play it N times, each time in other gusts, and compare
+  demo SITE/SCENARIO [SEED] play the mission and print what happened
+  sweep [SITE/SCENARIO] N [FROM]
+                            play it, or each of them, N times in other gusts, and print what went wrong; an error if anybody
+                            was left behind
   trace SITE/SCENARIO UNIT S [SEED [FROM EVERY]]
                             as demo, but print where one vehicle is up to S, every five seconds or as given
 
 Places are in DIR, else in HD_SITES, else in `sites`, here or beside the program.
-With --novice, a mission is played by somebody who has one pair of hands, takes their time, and does nothing but the next step.";
+The coach plays by the book. The novice has one pair of hands, takes their time, and does nothing but the next step; alone, nobody
+at the command post sorts people and sends crews for them. A sweep is played by all three unless one is named.";
 
 /// Who plays.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Player {
     Coach,
     Novice,
+    Alone,
 }
 
 impl Player {
-    fn sit(self, seed: u64) -> Box<dyn Operator> {
-        match self {
-            Self::Coach => Box::new(Coach::default()),
-            Self::Novice => Box::new(Novice::new(seed)),
+    /// Everybody who can play it: a test is steered by hand, and the novice only takes the steps suggested.
+    fn of(scenario: &Scenario) -> &'static [Self] {
+        if scenario.exam.is_some() { &[Self::Coach] } else { &[Self::Coach, Self::Novice, Self::Alone] }
+    }
+
+    fn sit(self, sim: &Sim) -> Result<Box<dyn Operator>, String> {
+        if !Self::of(&sim.scenario).contains(&self) {
+            return Err(format!("{self:?} cannot take a test"));
         }
+        Ok(match self {
+            Self::Coach => Box::new(Coach::default()),
+            Self::Novice => Box::new(Novice::new(sim.scenario.seed)),
+            Self::Alone => Box::new(Novice::alone(sim.scenario.seed)),
+        })
     }
 }
 
@@ -56,13 +69,12 @@ fn main() -> Result<(), Fault> {
         }
         _ => std::env::var_os("HD_SITES").map_or_else(places, PathBuf::from),
     };
-    let who = match args.iter().position(|a| a == "--novice") {
-        Some(i) => {
-            args.remove(i);
-            Player::Novice
-        }
-        None => Player::Coach,
-    };
+    let named = args.iter().position(|a| ["--coach", "--novice", "--alone"].contains(&a.as_str())).map(|i| match args.remove(i).as_str() {
+        "--novice" => Player::Novice,
+        "--alone" => Player::Alone,
+        _ => Player::Coach,
+    });
+    let who = named.unwrap_or(Player::Coach);
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words[..] {
         ["list"] => {
@@ -98,8 +110,12 @@ fn main() -> Result<(), Fault> {
         ["near", name, x, y, seconds] => near(&sites, name, hd_sim::physics::Vec2::new(x.parse()?, y.parse()?), seconds.parse()?),
         ["demo", name] => demo(&sites, name, None, who),
         ["demo", name, seed] => demo(&sites, name, Some(seed.parse()?), who),
-        ["sweep", name, runs] => sweep::sweep(&sites, name, 0, runs.parse()?, who),
-        ["sweep", name, runs, first] => sweep::sweep(&sites, name, first.parse()?, runs.parse()?, who),
+        ["sweep", runs] => sweep::sweep(&sites, &Scenario::all(&sites)?, 0..runs.parse()?, named),
+        ["sweep", name, runs] => sweep::sweep(&sites, &[name.into()], 0..runs.parse()?, named),
+        ["sweep", name, runs, first] => {
+            let first: u64 = first.parse()?;
+            sweep::sweep(&sites, &[name.into()], first..first + runs.parse::<u64>()?, named)
+        }
         ["trace", name, unit, seconds] => trace(&sites, name, unit, None, [0.0, 5.0, seconds.parse()?], who),
         ["trace", name, unit, seconds, seed] => trace(&sites, name, unit, Some(seed.parse()?), [0.0, 5.0, seconds.parse()?], who),
         ["trace", name, unit, seconds, seed, from, every] => trace(&sites, name, unit, Some(seed.parse()?), [from.parse()?, every.parse()?, seconds.parse()?], who),
@@ -207,7 +223,7 @@ fn open(sites: &std::path::Path, name: &str, seed: Option<u64>) -> Result<Sim, F
 
 fn trace(sites: &std::path::Path, name: &str, unit: &str, seed: Option<u64>, [from, every, seconds]: [f64; 3], who: Player) -> Result<(), Fault> {
     let mut sim = open(sites, name, seed)?;
-    let mut player = who.sit(sim.scenario.seed);
+    let mut player = who.sit(&sim)?;
     let k = sim.unit(unit).ok_or_else(|| format!("no unit {unit}"))?;
     player.play(&mut sim, from);
     while sim.time < seconds && !sim.over {
@@ -257,7 +273,7 @@ fn trace(sites: &std::path::Path, name: &str, unit: &str, seed: Option<u64>, [fr
 
 fn demo(sites: &std::path::Path, name: &str, seed: Option<u64>, who: Player) -> Result<(), Fault> {
     let mut sim = open(sites, name, seed)?;
-    let mut player = who.sit(sim.scenario.seed);
+    let mut player = who.sit(&sim)?;
     let clock = Instant::now();
     player.play(&mut sim, 3600.0);
     let mut notes = player.notes().iter().peekable();
@@ -271,6 +287,10 @@ fn demo(sites: &std::path::Path, name: &str, seed: Option<u64>, who: Player) -> 
     for p in &sim.people {
         println!("{:8} {:?}, vitality {:.2} of {:.2}", p.spec.id, p.stage, p.vitality, p.spec.vitality);
     }
-    println!("{:?}\n{:.0} s played in {:.1} s", sim.score(), sim.time, clock.elapsed().as_secs_f64());
+    match &sim.trial {
+        Some(t) => println!("{:?} with {:.0} marks", t.verdict, t.marks),
+        None => println!("{:?}", sim.score()),
+    }
+    println!("{:.0} s played in {:.1} s", sim.time, clock.elapsed().as_secs_f64());
     Ok(())
 }

@@ -15,7 +15,8 @@ const THINK: [f64; 2] = [1.0, 5.0];
 const TURN: [f64; 2] = [0.6, 3.0];
 
 pub struct Novice {
-    post: Post,
+    /// Sorts people and sends crews, unless they do that themselves.
+    post: Option<Post>,
     adviser: Adviser,
     /// The vehicle in hand.
     hand: usize,
@@ -28,15 +29,22 @@ pub struct Novice {
 
 impl Novice {
     pub fn new(seed: u64) -> Self {
-        Self { post: Post::new(PATIENCE), adviser: Adviser::default(), hand: 0, ready: 0.0, rng: Rng::fork(seed, "novice"), seen: None, notes: Vec::new() }
+        Self { post: Some(Post::new(PATIENCE)), adviser: Adviser::default(), hand: 0, ready: 0.0, rng: Rng::fork(seed, "novice"), seen: None, notes: Vec::new() }
+    }
+
+    /// With nobody at the command post to help.
+    pub fn alone(seed: u64) -> Self {
+        Self { post: None, ..Self::new(seed) }
     }
 }
 
 impl Operator for Novice {
     fn act(&mut self, b: &Board) -> Vec<Order> {
         let mut out = Vec::new();
-        self.post.duties(b, &mut out);
-        self.adviser.look(b, true);
+        if let Some(post) = &mut self.post {
+            post.duties(b, &mut out);
+        }
+        self.adviser.look(b, self.post.is_some());
         let n = b.units.len();
         if b.time >= self.ready {
             if self.adviser.waits(self.hand) {
