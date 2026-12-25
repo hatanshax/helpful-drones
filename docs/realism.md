@@ -55,6 +55,27 @@ says so when it cannot. Loaded with four people the boat makes 2.9 m/s, empty 4.
 
 The town of Minase is invented; the Fukushima Robot Test Field is an unofficial model after its leaflet and open data. The vehicles follow the products above in size, weight and performance without being them.
 
+## Realistic mode
+
+Whatever fills the screen was sent by a vehicle or, in a flying test, seen by the pilot on the ground. What takes the place of the view from outside is
+what real stations have, or what has been shown to help at them.
+
+| | Here | Out there |
+|---|---|---|
+| Delay | 0.2 s from the air, 0.3 s from the robot, on top of the 0.06 to 0.36 s the sticks take; 0.2 s from the boat, for want of any figure. The game keeps orders back instead of pictures: to the hand that is the same | [0.13](https://enterprise.dji.com/matrice-4-series/specs) to [0.2 s](https://enterprise.dji.com/mavic-3-enterprise/specs) by data sheet, [0.18 to 0.4 s](https://arxiv.org/pdf/2301.07853) measured; a ground robot [0.3 to 0.4 s, and 0.06 s for orders](https://web.archive.org/web/20200321134223/https://apps.dtic.mil/dtic/tr/fulltext/u2/1024178.pdf) |
+| One vehicle as the eyes of another | its camera keeps to the vehicle in hand by itself | robots [in pairs at Fukushima](https://arxiv.org/pdf/2001.06347), a drone [over a rescue boat](https://arxiv.org/pdf/1710.02932); the best view from outside saves [14 to 59 % of the time](https://arxiv.org/pdf/2007.10452) against the worst, which is mostly from behind |
+| Nose-up instrument | where the picture looks, where the vehicle slides, what stands close beside it | [Navigation Display](https://terra-1-g.djicdn.com/6189933d30024fc1b331bffe4fe41837/matrice-350-rtk/UM/20261203/Matrice_350_RTK_User_Manual_v1.2_en.pdf) of the Matrice 350 |
+| Lean | a ball that rolls to the low side | in a picture [slopes go unnoticed](https://www.govinfo.gov/content/pkg/GOVPUB-D101-PURL-gpo9710/pdf/GOVPUB-D101-PURL-gpo9710.pdf) |
+| Map | turns with the picture | where all displays point the same way, wrong answers fell [from 6 to 1 %](https://dspace.mit.edu/handle/1721.1/106140) |
+| Sound | the microphone of the robot or the boat; none of an aircraft | rescue robots carry [sound both ways](https://student.cs.uwaterloo.ca/~cs492/papers/trial.pdf); a metre from rotors there are often [more than 80 dBA](https://arxiv.org/html/2510.15383v1) |
+| No link | no picture, and the vehicle where it was last heard | some stations [keep the last picture, dimmed](https://docs.qgroundcontrol.com/master/en/qgc-user-guide/fly_view/video.html), others go blank |
+
+Left out: pictures that freeze or come seconds late just before the link breaks, a second camera at the nose, and a second operator.
+
+Told all the same, although no station would know it: that a silent vehicle is damaged, smells gas, sets out for home or has landed, and through the next
+step by the book where it is; how people are whom nobody is near; what they answer an aircraft, as if they had a telephone; and on the map all the
+water as it stands. The course of a test and the mark of the next step are drawn over whatever one sees, until *Show the next step* is off.
+
 ## The tests of the training ground
 
 `field/second` and `field/first` follow the practical test for Japan's second- and first-class licence: the same figures, marks off for the same

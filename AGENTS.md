@@ -24,8 +24,11 @@ Dependencies run one way: physics, sim, coach, link, then cli and godot.
 - **The simulation decides.** Whether somebody is found, a road is passable or an order is refused is worked out in `crates/sim`, never in GDScript.
 - **The same mission, seed and orders give the same result**, to the last digit and in every build. No clock, no global random numbers, no order
   that depends on a hash map or on which thread is first, no `powi` (`clippy.toml` knows why).
-- **What is known is not what is true.** `Board` holds what a command post could know; coach, screens and programs see nothing else. Orders and
-  maps use the measured `nav.pos`, sensors and examiners the true `frame()`.
+- **What is known is not what is true.** `Board` holds what a command post could know; coach, screens and programs see nothing else. It goes on
+  measuring a vehicle that nobody hears; `Board::held`, which the game shows, does not. Orders and maps use the measured `nav.pos`, sensors and
+  examiners the true `frame()`.
+- **What there is to look at** is up to `Deck.views()` and nothing else. Displays take `deck.source` for the picture and `deck.unit` for the hands, and
+  never ask which mode is on. The tour asks the drawing camera, in every frame.
 - **Facts are data, words are the game's.** A new `Fact`, `Refusal`, `Step` or reason for lost points needs its line in `game/ui/style/words.gd`, in
   Japanese and English; `tools/words.py` tells which are missing.
 - **Axes:** x east, y north, z up; bodies x forward, y left, z up; radians in code, degrees in files. Godot gets (x, z, −y), through `axes.rs` and `Enu` only.

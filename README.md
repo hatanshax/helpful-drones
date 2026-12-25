@@ -9,7 +9,7 @@ A game, a school for operators and a test bench for those who build such machine
 
 ![The boat comes alongside somebody on the roof of a sunken truck](docs/pictures/flood.jpg)
 
-| ![](docs/pictures/town.jpg) | ![](docs/pictures/quake.jpg) | ![](docs/pictures/thermal.jpg) |
+| ![Six rotors over the town after the earthquake](docs/pictures/town.jpg) | ![Realistic mode: the robot is steered by the drone's camera](docs/pictures/quake.jpg) | ![The fire in the robot's thermal camera](docs/pictures/thermal.jpg) |
 |---|---|---|
 
 ## Play
@@ -23,6 +23,10 @@ Building takes a few gigabytes of memory: `make play ON=HOST` leaves it to anoth
 
 **F** does the next step by the book, **Tab** turns to the next vehicle. Those two keys finish every mission; steer by hand, with keyboard,
 mouse or gamepad, whenever you want to do better. The game speaks English and Japanese.
+
+**V** goes from outside to your vehicle's camera and back, **Y** looks through another vehicle's while yours stays in hand, and **Z** then keeps that
+camera on yours: a drone sees what the robot you steer does not. *Realistic mode*, on the title page, leaves nothing to see by but the cameras, and
+those as late as real ones, as [at a real control station](docs/realism.md#realistic-mode); there **V** goes from vehicle to vehicle.
 
 | | |
 |---|---|

@@ -10,7 +10,8 @@ There is one way in: a TCP port that takes one JSON object per line and answers 
 | The game | `godot --path game -- --listen 4810` | the player's; callers join the mission that is on |
 
 Programs give the same orders as the player and see the same board, so a link that fades, a battery that sags and a position that drifts
-hit them all alike. A program that leaves, or is cut off, gives its vehicles back: they hold their place.
+hit them all alike. Only of a vehicle that is not heard (`silent`, in seconds) a program's board goes on telling what it measures, while the game
+shows what it last heard. A program that leaves, or is cut off, gives its vehicles back: they hold their place.
 
 ## Python
 
