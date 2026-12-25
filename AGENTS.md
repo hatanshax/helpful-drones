@@ -44,7 +44,8 @@ Dependencies run one way: physics, sim, coach, link, then cli and godot.
 | anything, before merging | `make check` |
 
 In a sweep, the coach, a novice and a novice alone play each mission many times over, and every run has to end with everybody safe. One failed run in
-a hundred is a fault: `drones demo SITE/SCENARIO SEED --alone` replays it exactly, `trace` follows one vehicle through it.
+a hundred is a fault: `drones demo SITE/SCENARIO SEED --alone` replays it exactly, `trace` follows one vehicle through it. `--careless` has them do
+something thoughtless every minute, `--varied` gives a mission other people, vehicles, crews and weather: both find what our own missions hide.
 
 `make check` leaves out what has passed before with exactly the same files, `AGAIN=1` repeats it. With
 [cargo-nextest](https://nexte.st) at hand all tests share the processor. After an edit a `release` build takes seconds; `dist` runs a tenth

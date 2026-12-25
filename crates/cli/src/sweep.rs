@@ -1,6 +1,7 @@
 //! The same mission in many winds: how reliably does it work out?
 
-use crate::Player;
+use crate::varied::Varied;
+use crate::{Cast, Player};
 use hd_sim::exam::Verdict;
 use hd_sim::log::Part;
 use hd_sim::people::Stage;
@@ -28,12 +29,16 @@ struct Run {
 
 /// Has each mission played once per seed by everybody who can play it, or by one alone, on as many threads as rayon has
 /// (`RAYON_NUM_THREADS`), and prints every run that was not flawless. It fails if anybody was left behind.
-pub fn sweep(sites: &Path, names: &[String], seeds: Range<u64>, who: Option<Player>) -> Result<(), Fault> {
+pub fn sweep(sites: &Path, names: &[String], seeds: Range<u64>, cast: Cast) -> Result<(), Fault> {
     let (mut failed, mut played) = (0, 0);
     for name in names {
         let scenario = Scenario::read(sites, name)?;
-        for player in Player::of(&scenario).iter().copied().filter(|p| who.is_none_or(|w| w == *p)) {
-            let runs = abreast(seeds.clone(), |i| play(sites, &scenario, i, player))?;
+        let varied = cast.varied.then(|| Varied::of(sites, &scenario)).transpose()?;
+        for player in Player::of(&scenario).iter().copied().filter(|p| cast.player.is_none_or(|w| w == *p)) {
+            let runs = abreast(seeds.clone(), |i| {
+                let seed = scenario.seed + i;
+                play(sites, varied.as_ref().map_or_else(|| Scenario { seed, ..scenario.clone() }, |v| v.make(seed)), player, cast.careless)
+            })?;
             for r in runs.iter().filter(|r| !r.held || !r.marred.is_empty()) {
                 println!("{r}");
             }
@@ -71,9 +76,9 @@ fn abreast<T: Send>(seeds: Range<u64>, run: impl Fn(u64) -> Result<T, String> + 
     Ok(all.into_iter().map(|(_, run)| run).collect())
 }
 
-fn play(sites: &Path, scenario: &Scenario, i: u64, who: Player) -> Result<Run, String> {
-    let mut sim = Sim::build(sites, Scenario { seed: scenario.seed + i, ..scenario.clone() }).map_err(|e| e.to_string())?;
-    let mut player = who.sit(&sim)?;
+fn play(sites: &Path, scenario: Scenario, who: Player, careless: bool) -> Result<Run, String> {
+    let mut sim = Sim::build(sites, scenario).map_err(|e| e.to_string())?;
+    let mut player = who.sit(&sim, careless)?;
     let mut lean: Vec<(String, f64)> = sim.units.iter().map(|u| (u.id.clone(), 0.0)).collect();
     while !sim.over && sim.time < 7200.0 {
         let next = sim.time + 0.4;

@@ -3,6 +3,7 @@
 //! they complete a person can complete too.
 
 mod adviser;
+mod careless;
 mod drill;
 mod guide;
 mod novice;
@@ -10,6 +11,7 @@ mod place;
 mod post;
 
 pub use adviser::Adviser;
+pub use careless::Careless;
 use drill::Drill;
 pub use guide::{Advice, Guide, Step};
 pub use novice::{Novice, PATIENCE};
