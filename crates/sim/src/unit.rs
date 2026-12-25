@@ -673,10 +673,10 @@ impl Unit {
         }
     }
 
-    /// Turns the camera after another vehicle: to where the picture shows it, or to where the map has it while it does not.
-    pub fn attend(&mut self, world: &World, across: f64, shown: Vec3, known: Vec3) {
+    /// Turns the camera after another vehicle: to where the picture shows it, or else to where that says it is or last said so.
+    pub fn attend(&mut self, world: &World, across: f64, shown: Vec3, known: Option<Vec3>) {
         let eye = self.eye.pose(&self.frame(world));
-        let goal = if self.shows(world, &eye, shown) { shown } else { known };
+        let Some(goal) = Some(shown).filter(|at| self.shows(world, &eye, *at)).or(known).or(self.gaze) else { return };
         self.gaze = Some(goal);
         self.eye.want.2 = 2.0 * (across * 0.5 / (goal - eye.p).length().max(0.5)).atan();
     }

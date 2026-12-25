@@ -24,7 +24,7 @@ func play(name: String, at: Vector3, level := 0.0, near := 4.0, delay := 0.0) ->
 
 
 func start(sound: AudioStream, at: Vector3, level := 0.0, near := 4.0, delay := 0.0, pitch := 1.0) -> void:
-	var ear := get_viewport().get_camera_3d()
+	var ear := get_viewport().get_audio_listener_3d()
 	if sound == null or ear == null:
 		return
 	delay += ear.global_position.distance_to(at) / SPEED

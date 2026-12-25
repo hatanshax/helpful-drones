@@ -292,6 +292,51 @@ fn a_camera_follows_another_vehicle() {
     assert_eq!(s.order(watch("tsubame", 8.0)), Err(Refusal::NoSuch { name: "tsubame".into() }), "it cannot see itself");
 }
 
+/// At the station a vehicle that is no longer heard stands where it last was, and a camera that follows it waits there.
+#[test]
+fn what_falls_silent_stays_as_it_was_last_heard() {
+    let mut s = open("field/start", |_| {});
+    aloft(&mut s, "tsubame", 25.0);
+    s.order(Order::Check { unit: "mogura".into() }).expect("ready");
+    s.order(Order::Watch { unit: "tsubame".into(), whom: "mogura".into(), across: 8.0 }).expect("a camera");
+    s.order(push("mogura", 1.0)).expect("sticks");
+    s.run(4.0);
+    let heard = Board::of(&s);
+    // Something blocks the view and the antenna is gone.
+    let at = s.units[1].frame(&s.world).p;
+    let wall = Hull::cuboid(Vec3::new(9.0, 9.0, 0.2));
+    s.world.fix(Fixed { hull: Arc::new(wall), pose: Pose::at(at + Vec3::Z * 3.0), material: Surface::Concrete.material(), layer: layer::SCENERY, tag: 0 });
+    s.base = Vec3::new(60e3, 60e3, 2.0);
+    let mut last = heard.clone();
+    for _ in 0..40 {
+        s.run(0.1);
+        let now = Board::of(&s);
+        last = if now.units.iter().any(|u| u.control <= 0.0) { now.held(&last) } else { now };
+    }
+    let (real, shown) = (&Board::of(&s).units[1], &last.units[1]);
+    println!("silent for {:.1} s, shown {:.2} m from where it has got to", shown.silent, (shown.at - real.at).length());
+    assert!(real.control == 0.0 && shown.silent > 2.0);
+    assert!((shown.at - real.at).length() > 0.3 && shown.charge >= real.charge);
+    assert!((s.units[0].gaze.expect("a place") - real.at).length() > 0.3, "the camera knows no more");
+    assert_eq!((shown.video, last.time), (real.video, s.time), "all the rest is of now");
+}
+
+/// What stands beside an aircraft it feels on that side.
+#[test]
+fn an_aircraft_tells_what_stands_beside_it() {
+    let mut s = open("field/start", |_| {});
+    aloft(&mut s, "tsubame", 25.0);
+    assert!(Board::of(&s).units[0].around.is_empty(), "nothing but air");
+    let at = s.units[0].frame(&s.world).p;
+    let hull = Arc::new(Hull::cuboid(Vec3::new(0.2, 8.0, 8.0)));
+    s.world.fix(Fixed { hull, pose: Pose::at(at + Vec3::new(6.2, 0.0, 0.0)), material: Surface::Concrete.material(), layer: layer::SCENERY, tag: 0 });
+    s.run(0.5);
+    let around = &Board::of(&s).units[0].around;
+    println!("{around:?}");
+    let near = around.iter().min_by(|a, b| a[1].total_cmp(&b[1])).expect("a wall");
+    assert!((near[0] - 90.0).abs() < 23.0 && (4.5..6.1).contains(&near[1]));
+}
+
 /// A crew that finds nobody comes back and says so, and is not sent there again once the mark is gone. A danger that is none
 /// it strikes off itself.
 #[test]

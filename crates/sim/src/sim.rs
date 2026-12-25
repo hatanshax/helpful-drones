@@ -438,7 +438,9 @@ impl Sim {
             let scene = Scene { air, water: water.as_ref(), smoke: smoke.as_ref(), fires, time: *time };
             for k in 0..units.len() {
                 if let Some(w) = units[k].ward {
-                    let (shown, known) = (units[w.unit].frame(world).p, units[w.unit].nav.pos);
+                    let other = &units[w.unit];
+                    // What has fallen silent does not tell where it goes.
+                    let (shown, known) = (other.frame(world).p, (other.link.control > 0.0).then_some(other.nav.pos));
                     units[k].attend(world, w.across, shown, known);
                 }
             }

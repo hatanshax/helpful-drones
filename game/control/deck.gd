@@ -43,9 +43,9 @@ var strict := false
 var stands := false
 var view := View.CHASE:
 	set(v):
-		# The only way in: whoever asks for what is not to be had gets a camera, and only a camera can be another vehicle's.
+		# The only way in: whoever asks for what is not to be had gets what is, and only a camera can be another vehicle's.
 		if not v in views():
-			v = View.EYE
+			v = View.STAND if stands else View.EYE
 		if v != View.EYE:
 			_source = unit
 		if v != view:
@@ -106,6 +106,11 @@ func turn_view() -> void:
 ## On to the next vehicle's camera. One's own vehicle stays in hand.
 func turn_source() -> void:
 	look_through((source + 1) % maxi(units.size(), 1))
+
+
+## Whether it is with the naked eye that one looks: nothing is written over what that sees, and it does not zoom.
+func by_eye() -> bool:
+	return view == View.STAND and not outside
 
 
 func look_through(index: int) -> void:

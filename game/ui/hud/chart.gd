@@ -262,17 +262,12 @@ func _draw_way(points: Array, from: Array, colour: Color, width: float) -> void:
 
 ## What the camera covers that one looks through, or has in hand.
 func _draw_view() -> void:
-	var units: Array = desk.deck.frame.get("units", [])
-	if desk.deck.source >= units.size():
+	var u := desk.deck.seer()
+	if u.is_empty() or u.camera.pitch < -1.5:
 		return
-	var m: Dictionary = units[desk.deck.source]
-	var way: Vector3 = -m.eye.basis.z
-	var flat := Vector2(way.x, -way.z)
-	if flat.length() < 0.05:
-		return
-	var at := on_screen(Vector2(m.eye.origin.x, -m.eye.origin.z))
-	var turn := Vector2(flat.x, -flat.y).angle()
-	var half: float = atan(tan(m.fov * 0.5) * 1.78)
+	var at := on_screen(Enu.flat(u.at))
+	var turn: float = deg_to_rad(u.heading) - u.camera.yaw - PI * 0.5
+	var half: float = atan(tan(u.camera.fov * 0.5) * 1.78)
 	var far := minf(size.y * 0.42, 60.0 * size.y * 0.5 / reach)
 	var fan := PackedVector2Array([at])
 	var tint := Ui.OWN if desk.deck.source == desk.deck.unit else Ui.MATE
@@ -292,8 +287,14 @@ func _draw_unit(u: Dictionary, mine: bool) -> void:
 		shape.append(at + (p * long).rotated(turn))
 	var rim := shape.duplicate()
 	rim.append(shape[0])
-	_over.draw_colored_polygon(shape, Ui.DANGER if u.harm else (Ui.OWN if mine else Ui.MATE))
-	_over.draw_polyline(rim, Color(Ui.INK, 0.8), 2.0, true)
+	var colour := Ui.DANGER if u.harm else (Ui.OWN if mine else Ui.MATE)
+	if u.control > 0.0:
+		_over.draw_colored_polygon(shape, colour)
+		_over.draw_polyline(rim, Color(Ui.INK, 0.8), 2.0, true)
+	else:
+		# There it was when it was last heard.
+		_over.draw_polyline(rim, Color(Ui.INK, 0.8), 5.0, true)
+		_over.draw_polyline(rim, colour, 2.0, true)
 	_taken.append(Rect2(at, Vector2.ZERO).grow(long * 0.8))
 
 

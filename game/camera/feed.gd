@@ -17,11 +17,8 @@ func _init(rig: Rig, deck: Deck) -> void:
 	_look.shader = SHADER
 	material = _look
 	mouse_filter = MOUSE_FILTER_IGNORE
-	hide()
-
-
-func _ready() -> void:
 	set_anchors_preset(PRESET_FULL_RECT)
+	hide()
 
 
 func _process(_delta: float) -> void:

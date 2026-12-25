@@ -37,6 +37,8 @@ var _hands := Hands.new()
 var _ears := Ears.new()
 ## The ways to look that have been on the screen, each a view and a vehicle.
 var _seen := {}
+## Frames in a row through a camera without what transmission does to them.
+var _bare := 0
 
 
 static func wanted() -> bool:
@@ -122,7 +124,7 @@ func _play(m: Dictionary) -> void:
 	await _lean_over()
 	await _hands.press("Escape")
 	await _comes("the pause", _stage.pause.is_visible)
-	if _desk.rig.is_through() and not get_tree().root.find_children("*", "ColorRect", true, false).any(func(c: Node) -> bool: return c is Feed and c.is_visible_in_tree()):
+	if _desk.rig.is_through() and not _is_covered():
 		_ears.hear("the pause shows more than was sent")
 	await _hands.press("Escape")
 	var strict: Dictionary = _desk.settings.read("best_realistic")
@@ -131,6 +133,12 @@ func _play(m: Dictionary) -> void:
 	if _desk.settings.read("best_realistic") != strict:
 		_ears.hear("%s counts as realistic although there was a view from outside" % m.name)
 	print("%-16s %3.0f s of it in %3.0f s, %d new faults" % [m.name, session.board.time, (Time.get_ticks_msec() - began) / 1000.0, _ears.faults.size() - before])
+
+
+## Whether what transmission does to a picture lies over all of it.
+func _is_covered() -> bool:
+	var whole := get_viewport().get_visible_rect()
+	return get_tree().root.find_children("*", "ColorRect", true, false).any(func(c: Node) -> bool: return c is Feed and c.is_visible_in_tree() and c.get_global_rect().encloses(whole))
 
 
 func _lend(realistic: bool) -> void:
@@ -145,12 +153,23 @@ func _witness(frame: Dictionary, _span: float) -> void:
 	_seen[[_desk.deck.view, _desk.deck.source]] = true
 	if _desk.rig.is_through() and _desk.deck.source in _desk.rig.small():
 		_ears.hear("the same picture twice")
+	if _desk.rig.is_through() and not _is_covered():
+		# It comes on a moment after the camera.
+		_bare += 1
+		if _bare == 5:
+			_ears.hear("a camera's picture as if nothing had sent it")
+	else:
+		_bare = 0
 	if not _desk.settings.read("realistic"):
 		return
 	var eye := get_viewport().get_camera_3d().global_transform
 	var stands: bool = _desk.deck.stands and eye.origin.is_equal_approx(_desk.rig.stand + Vector3.UP * Rig.EYES)
 	if not stands and not frame.units.any(func(u: Dictionary) -> bool: return eye.is_equal_approx(u.eye)):
 		_ears.hear("%s shows what nobody there could see" % _desk.session.scenario)
+	var ear := get_viewport().get_audio_listener_3d().global_position
+	for i in frame.units.size():
+		if _desk.rig.is_through() and "mode" in _desk.session.board.units[i] and ear.distance_to(frame.units[i].eye.origin) < 0.3:
+			_ears.hear("%s is heard from under its rotors" % _desk.deck.units[i].id)
 
 
 ## Presses a key. Another view must never put another vehicle in hand.

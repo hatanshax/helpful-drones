@@ -29,6 +29,8 @@ func _init(desk: Desk) -> void:
 	var cases := Cases.new(desk)
 	_fill(Osd.new(desk))
 	_fill(_markers)
+	# Opposite the scale that tells how far the camera looks down.
+	_put(Dial.new(desk), Vector2(0.5, 0.5), Vector2(-486, -70), Vector2(140, 140))
 	_put(Compass.new(desk), Vector2(0.5, 0), Vector2(-400, 12), Vector2(800, 112))
 	_put(Alarm.new(desk), Vector2(0.5, 0), Vector2(-400, 134), Vector2(800, 200))
 	_put(Journal.new(desk), Vector2.ZERO, Vector2(28, 92), Vector2(520, 200))
@@ -145,7 +147,7 @@ func _point_at_world(at: Vector2) -> void:
 	var ray := _desk.rig.ray(at)
 	var met := _desk.session.pick(ray[0], ray[1])
 	if met:
-		_about_place(met.at, at)
+		_about_place(met.at + _desk.rig.off(), at)
 
 
 func _about_place(place: Vector3, at: Vector2) -> void:

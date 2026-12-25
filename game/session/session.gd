@@ -111,6 +111,11 @@ func free_way(from: Vector3, to: Vector3) -> float:
 	return _simulation.free_way(from, to)
 
 
+## Whether there is something above a place.
+func covered(at: Vector3) -> bool:
+	return _simulation.covered(at)
+
+
 func free_ways(from: PackedVector3Array, to: PackedVector3Array) -> PackedFloat64Array:
 	return _simulation.free_ways(from, to)
 

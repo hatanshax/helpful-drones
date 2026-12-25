@@ -63,10 +63,9 @@ func _on_ground(at: Array) -> Vector3:
 
 
 func draw(frame: Dictionary, board: Dictionary, delta: float) -> void:
-	var camera := get_viewport().get_camera_3d()
-	if camera == null or _scenario.is_empty():
+	if _scenario.is_empty():
 		return
-	var ear := camera.global_position
+	var ear := get_viewport().get_audio_listener_3d().global_position
 	# Views jump; wind in the ears does not.
 	var moved := ear.distance_to(_ear) / maxf(delta, 0.001) if _ear.is_finite() else 0.0
 	_ear = ear
@@ -109,7 +108,7 @@ func _survey(ear: Vector3) -> void:
 	_still = still / n
 	_way = way / maxf(rush, 0.001)
 	_afloat = 1.0 if _world.water.level(ear) > -INF else 0.0
-	_under = 1.0 if _session.free_way(ear, ear + Vector3.UP * 25.0) < 0.98 else 0.0
+	_under = 1.0 if _session.covered(ear) else 0.0
 
 
 func _blow(wind: float, up: float, delta: float) -> void:

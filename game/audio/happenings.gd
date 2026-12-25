@@ -47,11 +47,10 @@ func open(scenery: Dictionary) -> void:
 
 
 func draw(frame: Dictionary, span: float, delta: float) -> void:
-	var camera := get_viewport().get_camera_3d()
 	_rumble.stream_paused = span <= 0.0
-	if camera == null or _scenario.is_empty() or span <= 0.0:
+	if _scenario.is_empty() or span <= 0.0:
 		return
-	var ear := camera.global_position
+	var ear := get_viewport().get_audio_listener_3d().global_position
 	for i in frame.people.size():
 		_person(i, frame.people[i])
 	for i in frame.parcels.size():

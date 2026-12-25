@@ -85,6 +85,9 @@ func _draw_mine(area: Rect2, u: Dictionary) -> void:
 		var w := Ui.write(self, at + Vector2(area.size.x - 62, 30), "±%.1f m" % u.doubt, 15, Ui.AMBER, 1.0)
 		Glyph.draw(self, "place", at + Vector2(area.size.x - 74 - w, 25), 19, Ui.AMBER)
 	_draw_power(Rect2(at + Vector2(236, 60), Vector2(258, 8)), u)
+	if u.control <= 0.0:
+		# All this is what was last heard.
+		draw_rect(Rect2(at + Vector2(228, 8), area.size - Vector2(288, 16)), Color(Ui.INK, 0.6))
 	x = at.x + area.size.x - 26.0
 	for item: String in u.cargo:
 		Glyph.draw(self, item, Vector2(x, at.y + 63), 23, Ui.TEXT)
@@ -106,9 +109,14 @@ func _value(at: Vector2, text: String, unit: String, wide: float, icon := "", co
 	return wide
 
 
-## An arrow the way the wind blows as seen on screen, and how hard.
+## The bearing that is straight up for this vehicle's arrows. Whoever steers by a camera steers by the nose, wherever the camera looks.
+func _ahead(u: Dictionary) -> float:
+	return u.heading if desk.rig.is_through() else desk.rig.heading()
+
+
+## An arrow the way the wind blows, and how hard.
 func _wind(at: Vector2, u: Dictionary) -> float:
-	var turn := deg_to_rad(u.from + 180.0 - desk.rig.heading()) - PI * 0.5
+	var turn := deg_to_rad(u.from + 180.0 - _ahead(u)) - PI * 0.5
 	_arrow(at + Vector2(9, -7), turn, 9.0, Ui.AMBER if u.wind > 9.0 else Ui.DIM)
 	Ui.write(self, at + Vector2(24, 0), "%d" % roundi(u.wind), 21, Ui.AMBER if u.wind > 9.0 else Ui.TEXT, 0.0, Ui.bold)
 	return 92.0
@@ -120,7 +128,7 @@ func _home(at: Vector2, u: Dictionary) -> void:
 	var w := Ui.write(self, at + Vector2(24, 0), str(roundi(d)), 21, Ui.TEXT, 0.0, Ui.bold)
 	w += Ui.write(self, at + Vector2(28 + w, 0), "m", 14, Ui.DIM)
 	if d > 5.0:
-		_arrow(at + Vector2(46 + w, -7), deg_to_rad(Enu.bearing(u.at, u.home) - desk.rig.heading()) - PI * 0.5, 9.0, Ui.DIM)
+		_arrow(at + Vector2(46 + w, -7), deg_to_rad(Enu.bearing(u.at, u.home) - _ahead(u)) - PI * 0.5, 9.0, Ui.DIM)
 
 
 func _arrow(middle: Vector2, turn: float, long: float, colour: Color) -> void:
@@ -160,7 +168,7 @@ func _state(u: Dictionary) -> Array:
 	if u.harm != null:
 		return [Words.say("mode_harmed"), Ui.DANGER]
 	if u.control < 0.05:
-		return [Words.say("mode_lost"), Ui.DANGER]
+		return ["%s %s" % [Words.say("mode_lost"), Ui.clock(u.silent)], Ui.DANGER]
 	if u.service != null:
 		return ["%s %s" % [Words.say("mode_service"), Ui.clock(u.service)], Ui.AMBER]
 	if u.remote:

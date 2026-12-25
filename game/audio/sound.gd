@@ -7,6 +7,7 @@ const PAGES := { title = [0.30, "calm"], mission = [1.0, ""], pause = [0.0, ""],
 var _session: Session
 var _deck: Deck
 var _settings: Settings
+var _ear: Ear
 var _motors: Array[Motor] = []
 var _ambience: Ambience
 var _happenings: Happenings
@@ -23,11 +24,12 @@ func _init(session: Session, deck: Deck, radio: Radio, settings: Settings, world
 	_session = session
 	_deck = deck
 	_settings = settings
+	_ear = Ear.new(deck)
 	_ambience = Ambience.new(session, world)
 	_happenings = Happenings.new(world)
 	_speech = Speech.new(radio)
 	_cues = Cues.new(session, deck)
-	for part: Node in [_ambience, _happenings, _speech, _cues, _score]:
+	for part: Node in [_ear, _ambience, _happenings, _speech, _cues, _score]:
 		add_child(part)
 	session.happened.connect(func(fact: Dictionary) -> void: _happenings.hear(fact, _deck.units, _deck.frame))
 	session.pictured.connect(func(pictures: Dictionary) -> void:
@@ -49,6 +51,7 @@ func open(scenery: Dictionary) -> void:
 		var m := Motor.new(unit)
 		_motors.append(m)
 		add_child(m)
+	_ear.open(scenery)
 	_ambience.open(scenery)
 	_happenings.open(scenery)
 	_time = 0.0
@@ -73,10 +76,15 @@ func hush() -> void:
 
 
 func _process(delta: float) -> void:
-	_presence = lerpf(_presence, PAGES[_page][0], 1.0 - exp(-delta * 3.0))
-	Mixer.set_presence(_presence)
 	var frame := _deck.frame
-	if frame.is_empty() or not _session.is_running():
+	var on: bool = frame and _session.is_running()
+	if on and _ear.move(_page in ["mission", "pause"]):
+		# From one place to another it fades in.
+		_presence = 0.0
+		Mixer.set_wired(_ear.is_wired())
+	_presence = lerpf(_presence, PAGES[_page][0] * _ear.nearness(), 1.0 - exp(-delta * 3.0))
+	Mixer.set_presence(_presence)
+	if not on:
 		return
 	var span := clampf(frame.time - _time, 0.0, 0.25)
 	_time = frame.time

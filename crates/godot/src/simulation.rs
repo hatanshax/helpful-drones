@@ -52,10 +52,36 @@ struct Simulation {
     pictures: Option<Receiver<Pictures>>,
     seen: Seen,
     board: Option<Arc<Board>>,
+    /// The board as it was last handed out.
+    shown: Option<Arc<Board>>,
     adviser: Adviser,
-    boom: Option<Receiver<f64>>,
-    #[init(val = 1.0)]
+    boom: Probe,
+    roof: Probe,
+}
+
+/// A question about what is in the way that is asked again and again. The answer is that to the time before, so that nobody waits.
+struct Probe {
+    asked: Option<Receiver<f64>>,
     free: f64,
+}
+
+impl Default for Probe {
+    fn default() -> Self {
+        Self { asked: None, free: 1.0 }
+    }
+}
+
+impl Probe {
+    /// How much of the way from one point to another is free, 0 to 1.
+    fn ask(&mut self, host: &Host, from: Vec3, to: Vec3) -> f64 {
+        if let Some(answer) = &self.asked {
+            let Ok(free) = answer.try_recv() else { return self.free };
+            self.free = free;
+        }
+        let far = (to - from).length().max(1e-6);
+        self.asked = Some(host.with(move |s| s.world.ray(from, (to - from) / far, far, layer::SOLID, None).map_or(1.0, |h| (h.distance / far).clamp(0.0, 1.0))));
+        self.free
+    }
 }
 
 #[godot_api]
@@ -92,7 +118,8 @@ impl Simulation {
     fn open(&mut self, sites: GString, name: GString) {
         let (sites, name) = (PathBuf::from(sites.to_string()), name.to_string());
         self.adviser = Adviser::default();
-        (self.pictures, self.seen, self.board) = (None, Seen { water: -1.0, smoke: -1.0, ..Default::default() }, None);
+        (self.pictures, self.seen) = (None, Seen { water: -1.0, smoke: -1.0, ..Default::default() });
+        (self.board, self.shown) = (None, None);
         let host = Host::start(move || Sim::open(&sites, &name));
         self.admit(Some(host.line()));
         self.host = Some(host);
@@ -177,12 +204,18 @@ impl Simulation {
         out
     }
 
-    /// What the control station knows: a new dictionary each time, so ask only when [`Self::renewed`].
+    /// What the control station knows, vehicles that have fallen silent as they were last heard: a new dictionary each time, so
+    /// ask only when [`Self::renewed`].
     #[func]
     fn board(&mut self) -> VarDictionary {
         let Some(board) = self.host.as_ref().and_then(|h| h.board()) else { return VarDictionary::new() };
         self.board = Some(board.clone());
-        serde_json::to_value(&*board).map_or_else(|_| VarDictionary::new(), |v| to_variant(&v).to())
+        let shown = match &self.shown {
+            Some(last) if board.units.iter().any(|u| u.control <= 0.0) => Arc::new(board.held(last)),
+            _ => board,
+        };
+        self.shown = Some(shown.clone());
+        serde_json::to_value(&*shown).map_or_else(|_| VarDictionary::new(), |v| to_variant(&v).to())
     }
 
     /// Whether there is a newer board than the one last handed out. Orders change it even while time stands still.
@@ -278,15 +311,13 @@ impl Simulation {
     /// call before, so that nobody waits for it.
     #[func]
     fn free_way(&mut self, from: Vector3, to: Vector3) -> f64 {
-        let Some(host) = &self.host else { return 1.0 };
-        if let Some(answer) = &self.boom {
-            let Ok(free) = answer.try_recv() else { return self.free };
-            self.free = free;
-        }
-        let (a, way) = (place(from), place(to) - place(from));
-        let far = way.length().max(1e-6);
-        self.boom = Some(host.with(move |s| s.world.ray(a, way / far, far, layer::SOLID, None).map_or(1.0, |h| (h.distance / far).clamp(0.0, 1.0))));
-        self.free
+        self.host.as_ref().map_or(1.0, |host| self.boom.ask(host, place(from), place(to)))
+    }
+
+    /// Whether there is something above a place, likewise.
+    #[func]
+    fn covered(&mut self, at: Vector3) -> bool {
+        self.host.as_ref().is_some_and(|host| self.roof.ask(host, place(at), place(at) + Vec3::Z * 25.0) < 0.98)
     }
 
     /// The same for many ways at once, leaves in the way as well. It waits for the answer: for choosing a place to stand.
@@ -455,6 +486,7 @@ fn frame(f: &Frame) -> VarDictionary {
 fn machine(m: &Machine) -> VarDictionary {
     vdict! {
         "pose" => solid(&m.pose.0),
+        "error" => point(m.error),
         "eye" => view(&m.eye.0),
         "fov" => m.fov,
         "spins" => &m.spins.iter().map(|s| *s as f32).collect::<PackedFloat32Array>(),

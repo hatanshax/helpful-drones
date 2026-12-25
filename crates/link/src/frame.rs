@@ -12,6 +12,8 @@ use std::f64::consts::{PI, TAU};
 #[derive(Clone, Debug, Default)]
 pub struct Machine {
     pub pose: Pose3,
+    /// From there to where it takes itself to be.
+    pub error: Vec3,
     pub eye: Pose3,
     pub fov: f64,
     /// Rotor speeds, rad/s, positive counter-clockwise seen from above.
@@ -193,6 +195,7 @@ impl Frame {
         out.shake = self.shake.lerp(next.shake, t);
         for (o, a) in out.units.iter_mut().zip(&self.units) {
             o.pose.0 = between(&a.pose.0, &o.pose.0, t);
+            o.error = a.error.lerp(o.error, t);
             o.eye.0 = between(&a.eye.0, &o.eye.0, t);
             o.fov = mix(a.fov, o.fov);
             o.hook = a.hook.zip(o.hook).map(|(p, q)| p.lerp(q, t)).or(o.hook);
@@ -234,6 +237,7 @@ fn machine(s: &Sim, k: usize) -> Machine {
     let pose = u.frame(&s.world);
     let mut m = Machine {
         pose: Pose3(pose),
+        error: u.gnss.error,
         eye: Pose3(u.eye.pose(&pose)),
         fov: u.eye.fov,
         mast: u.mast,

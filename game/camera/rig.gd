@@ -128,8 +128,16 @@ func place() -> Array:
 	return Enu.back(stand) if _deck.view == Deck.View.STAND else _deck.seer().at
 
 
-## Compass bearing of the picture, degrees.
+## From where a camera's picture is really taken to where its vehicle takes that to be.
+func off() -> Vector3:
+	return _deck.frame.units[_deck.source].error if is_through() and _deck.frame else Vector3.ZERO
+
+
+## Compass bearing of the picture, degrees; while nothing comes in, the last that was told.
 func heading() -> float:
+	var u := _deck.seer()
+	if is_through() and u and u.control <= 0.0:
+		return fposmod(u.heading - rad_to_deg(u.camera.yaw), 360.0)
 	var way := -main.global_basis.z if absf(main.global_basis.z.y) < 0.99 else main.global_basis.y
 	return fposmod(rad_to_deg(atan2(way.x, -way.z)), 360.0)
 
@@ -193,7 +201,7 @@ func _watch(m: Dictionary, delta: float) -> void:
 	var from := stand + Vector3.UP * EYES
 	var far := from.distance_to(_at)
 	var below := Vector3(_at.x, stand.y, _at.z)
-	main.fov = clampf(GAZE * _length, 9.0, 80.0)
+	main.fov = clampf(GAZE * _length, 9.0, 80.0) if not _deck.by_eye() else GAZE
 	main.look_at_from_position(from, _at.lerp(below, 0.34 * smoothstep(45.0, 12.0, far)))
 	_yaw = 0.0
 

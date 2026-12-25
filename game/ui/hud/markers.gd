@@ -7,8 +7,7 @@ const LENGTHS := { hexa = 1.1, quad = 0.8, crawler = 0.7, boat = 2.1 }
 ## What the mouse can hit, nearest first: `at` on screen, `kind` and `id`.
 var _spots: Array[Dictionary] = []
 var _camera: Camera3D
-## From where the vehicles are to where they think they are.
-var _off := {}
+var _off := Vector3.ZERO
 ## Parts of the screen that are for reading.
 var covered: Array[Rect2] = []
 
@@ -19,6 +18,12 @@ func _draw() -> void:
 	var b := board()
 	var u := desk.deck.mine()
 	if b.is_empty() or u.is_empty() or _camera == null:
+		return
+	# Every place on the map is shown where the vehicle that takes the picture has to think it is.
+	_off = desk.rig.off()
+	if desk.deck.by_eye() or desk.rig.is_through() and not Feed.arrives(desk.deck.seer()):
+		if desk.deck.by_eye():
+			_draw_aim(u)
 		return
 	if Enu.distance(u.at, u.home) > 12.0:
 		_mark(Enu.point(u.home) + Vector3.UP, "home", Ui.TEXT, u, "", "")
@@ -56,9 +61,9 @@ func _draw_aim(u: Dictionary) -> void:
 	if desk.adviser.aim == null or not desk.settings.read("hints") or desk.session.coached:
 		return
 	var at: Vector3 = desk.adviser.aim
-	if _camera.is_position_behind(at) or Enu.distance(u.at, Enu.back(at)) < 3.0:
+	if _camera.is_position_behind(at - _off) or Enu.distance(u.at, Enu.back(at)) < 3.0:
 		return
-	var v := _camera.unproject_position(at)
+	var v := _camera.unproject_position(at - _off)
 	var r := 13.0 + 3.0 * pulse()
 	var diamond := PackedVector2Array([v + Vector2(0, -r), v + Vector2(r, 0), v + Vector2(0, r), v + Vector2(-r, 0), v + Vector2(0, -r)])
 	draw_polyline(diamond, Color(Ui.INK, 0.5), 6.0, true)
@@ -74,26 +79,20 @@ func _draw_nose(u: Dictionary) -> void:
 	var shape := PackedVector2Array()
 	for p: Vector2 in [Vector2(0.0, -0.09), Vector2(1.0, -0.09), Vector2(1.0, -0.32), Vector2(1.7, 0.0), Vector2(1.0, 0.32), Vector2(1.0, 0.09), Vector2(0.0, 0.09)]:
 		var corner: Vector3 = at + way * p.x + aside * p.y
-		if _camera.is_position_behind(corner):
+		if _camera.is_position_behind(corner - _off):
 			return
-		shape.append(_camera.unproject_position(corner))
+		shape.append(_camera.unproject_position(corner - _off))
 	draw_colored_polygon(shape, Color(Ui.OWN, 0.85))
 	shape.append(shape[0])
 	draw_polyline(shape, Color(Ui.INK, 0.7), 1.5, true)
 
 
-## Where a vehicle is: in a picture that was sent, no better than it knows itself.
+## Where a vehicle is: in a picture that was sent, no better than it can tell itself.
 func _unit(i: int) -> Vector3:
 	var units: Array = desk.deck.frame.get("units", [])
-	var known := Enu.point(board().units[i].at)
-	if i >= units.size():
-		return known
-	var real: Vector3 = units[i].pose.origin
-	if not desk.rig.is_through():
-		return real
-	# The board comes in steps, what it is off by does not.
-	_off[i] = _off.get(i, known - real).lerp(known - real, 0.1)
-	return real + _off[i]
+	if i >= units.size() or desk.rig.is_through() and board().units[i].control <= 0.0:
+		return Enu.point(board().units[i].at)
+	return units[i].pose.origin + (units[i].error if desk.rig.is_through() else Vector3.ZERO)
 
 
 func _ground(p: Array) -> Vector3:
@@ -103,9 +102,9 @@ func _ground(p: Array) -> Vector3:
 
 
 func _mark(at: Vector3, sign_: String, colour: Color, u: Dictionary, kind: String, id: Variant, strong := false) -> void:
-	if _camera.is_position_behind(at):
+	if _camera.is_position_behind(at - _off):
 		return
-	var v := _camera.unproject_position(at)
+	var v := _camera.unproject_position(at - _off)
 	if not Rect2(Vector2.ZERO, size).grow(20.0).has_point(v) or covered.any(func(r: Rect2) -> bool: return r.has_point(v)):
 		return
 	var far := Enu.distance(u.at, Enu.back(at))

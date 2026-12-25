@@ -18,6 +18,9 @@ use hd_physics::{Vec2, Vec3, wrap};
 use serde::Serialize;
 use std::f64::consts::FRAC_PI_2;
 
+/// Nearer than this, what an aircraft feels beside it is worth telling, m.
+const CLOSE: f64 = 12.0;
+
 /// Compass bearing in degrees of an ENU angle.
 pub fn compass(yaw: f64) -> f64 {
     (FRAC_PI_2 - yaw).to_degrees().rem_euclid(360.0)
@@ -101,6 +104,8 @@ pub struct UnitView {
     pub back: f64,
     pub video: f64,
     pub control: f64,
+    /// Seconds since it was last heard.
+    pub silent: f64,
     pub relayed: bool,
     pub fix: Fix,
     /// How far off its position may be, m.
@@ -132,6 +137,8 @@ pub struct UnitView {
     pub guard: Option<bool>,
     pub transit: Option<f64>,
     pub near: Option<f64>,
+    /// What an aircraft feels close beside it: compass bearing, degrees, and metres.
+    pub around: Vec<[f64; 2]>,
     pub mast: f64,
     pub nozzle: Option<NozzleView>,
     pub flippers: Option<[f64; 4]>,
@@ -350,6 +357,19 @@ pub struct Board {
 }
 
 impl Board {
+    /// The same for whoever sits at the station: a vehicle that is no longer heard stays as it was on the last board.
+    pub fn held(&self, last: &Self) -> Self {
+        let mut out = self.clone();
+        for u in out.units.iter_mut().filter(|u| u.control <= 0.0) {
+            if let Some(old) = last.units.iter().find(|o| o.id == u.id) {
+                let now = std::mem::replace(u, old.clone());
+                (u.video, u.control, u.silent) = (now.video, now.control, now.silent);
+                (u.harm, u.sightings) = (now.harm, now.sightings);
+            }
+        }
+        out
+    }
+
     pub fn of(s: &Sim) -> Self {
         Self {
             time: s.time,
@@ -438,7 +458,7 @@ fn unit(s: &Sim, k: usize) -> UnitView {
     let (left, back) = u.endurance();
     let wind = u.around.wind.truncate();
     let (mut mode, mut course, mut failed, mut guard, mut transit, mut near, mut slip) = (None, None, 0, None, None, None, 0.0);
-    let mut route = Vec::new();
+    let (mut route, mut around) = (Vec::new(), Vec::new());
     match &u.craft {
         Craft::Air(c) => {
             mode = Some(c.pilot.mode);
@@ -446,6 +466,8 @@ fn unit(s: &Sim, k: usize) -> UnitView {
             guard = Some(c.pilot.guard);
             transit = Some(c.pilot.transit);
             near = c.pilot.near.iter().filter(|w| w.0.z > -0.7).map(|w| w.1).reduce(f64::min);
+            let beside = c.pilot.near.iter().filter(|(way, reach)| way.z.abs() < 0.3 && *reach < CLOSE);
+            around = beside.map(|(way, reach)| [compass(way.y.atan2(way.x)), reach.max(0.0)]).collect();
             route = c.pilot.route.iter().map(|w| w.at).collect();
         }
         Craft::Ground(c) => {
@@ -485,6 +507,7 @@ fn unit(s: &Sim, k: usize) -> UnitView {
         back,
         video: u.link.video,
         control: u.link.control,
+        silent: u.link.silent,
         relayed: u.link.relayed,
         fix: n.fix,
         doubt: u.gnss.doubt,
@@ -523,6 +546,7 @@ fn unit(s: &Sim, k: usize) -> UnitView {
         guard,
         transit,
         near,
+        around,
         mast: u.mast,
         nozzle: u.nozzle.as_ref().map(|n| NozzleView { open: n.open, on: n.on, auto: n.auto, attack: s.ops.attacks[k] }),
         flippers: if let Craft::Ground(c) = &u.craft { Some(c.lifts(&s.world)) } else { None },

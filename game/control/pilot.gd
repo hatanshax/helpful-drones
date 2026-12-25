@@ -158,10 +158,16 @@ func _straighten() -> void:
 	recentred.emit()
 	if _deck.view != Deck.View.EYE:
 		return
-	if _deck.source == _deck.unit:
-		set_aim(Vector2(0.0, -0.35 if "mode" in _deck.mine() else 0.0))
-	else:
-		_session.order({ do = "watch", unit = _deck.seer().id, whom = _deck.id() })
+	var u := _deck.seer()
+	if u.id != _deck.id():
+		_session.order({ do = "watch", unit = u.id, whom = _deck.id() })
+		return
+	# With the lens wide open. Once it looks there, on to what one needs next: straight down for landing, astern for backing out.
+	var flies: bool = "mode" in u
+	var ahead := Vector2(0.0, -0.35 if flies else -0.2)
+	var there: bool = u.camera.on == null and absf(u.camera.yaw) < 0.1 and absf(u.camera.pitch - ahead.y) < 0.1
+	_aim = (Vector2(0.0, -PI * 0.5) if flies else Vector2(PI, ahead.y)) if there else ahead
+	_session.order({ do = "look", unit = u.id, yaw = _aim.x, pitch = _aim.y, fov = PI })
 
 
 func _unhandled_input(event: InputEvent) -> void:

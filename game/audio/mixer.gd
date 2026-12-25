@@ -24,6 +24,16 @@ static func install() -> void:
 	duck.attack_us = 40000.0
 	duck.release_ms = 500.0
 	AudioServer.add_bus_effect(AudioServer.get_bus_index(WORLD), duck)
+	# One channel, and no more of it than a vehicle's microphone sends.
+	var single := AudioEffectStereoEnhance.new()
+	single.pan_pullout = 0.0
+	var floor_ := AudioEffectHighPassFilter.new()
+	floor_.cutoff_hz = 200.0
+	var ceiling := AudioEffectLowPassFilter.new()
+	ceiling.cutoff_hz = 5000.0
+	for effect: AudioEffect in [single, floor_, ceiling]:
+		AudioServer.add_bus_effect(AudioServer.get_bus_index(WORLD), effect)
+	set_wired(false)
 	# What the small speaker of a handset leaves of a voice.
 	var low := AudioEffectHighPassFilter.new()
 	low.cutoff_hz = 320.0
@@ -48,6 +58,13 @@ static func install() -> void:
 static func set_levels(volume: float, voices: float, music: float) -> void:
 	for l: Array in [[&"Master", volume], [VOICES, voices], [MUSIC, music]]:
 		AudioServer.set_bus_volume_db(AudioServer.get_bus_index(l[0]), linear_to_db(maxf(l[1] ** 1.7, 0.00001)))
+
+
+## Whether the world comes through a microphone.
+static func set_wired(on: bool) -> void:
+	var world := AudioServer.get_bus_index(WORLD)
+	for i in range(1, 4):
+		AudioServer.set_bus_effect_enabled(world, i, on)
 
 
 ## How near the world outside is: 1 when out there, 0 gone.

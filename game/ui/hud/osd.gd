@@ -14,11 +14,13 @@ func _draw() -> void:
 	var mid := size * 0.5
 	if not Feed.arrives(u):
 		Glyph.draw(self, "link", mid + Vector2(0, -30), 56, Ui.DANGER)
-		Ui.write(self, mid + Vector2(0, 38), Words.say("mode_harmed" if u.harm else "no_picture"), 26, Ui.TEXT, 0.5, Ui.bold)
+		var why := Words.say("mode_harmed" if u.harm else "no_picture")
+		Ui.write(self, mid + Vector2(0, 38), "%s  %s" % [why, Ui.clock(u.silent)] if u.silent > 1.0 else why, 26, Ui.TEXT, 0.5, Ui.bold)
 		return
 	for s: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
 		draw_line(mid + s * 9.0, mid + s * 24.0, Color(Ui.INK, 0.5), 4.0, true)
-		draw_line(mid + s * 9.0, mid + s * 24.0, Ui.TEXT, 2.0, true)
+		# In another colour while the camera holds on to something by itself.
+		draw_line(mid + s * 9.0, mid + s * 24.0, Ui.OWN if u.camera.on != null else Ui.TEXT, 2.0, true)
 	sightings(self, Rect2(Vector2.ZERO, size), u)
 	_draw_tilt(Vector2(size.x * 0.5 + minf(size.x * 0.24, 420.0), mid.y), u)
 

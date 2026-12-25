@@ -13,7 +13,7 @@ var _from := []
 
 func _draw() -> void:
 	var u := desk.deck.mine()
-	if u.is_empty():
+	if u.is_empty() or desk.deck.by_eye():
 		return
 	_now = desk.rig.heading()
 	var box := _box()

@@ -22,6 +22,8 @@ var _players: Array[AudioStreamPlayer] = []
 var _warning := AudioStreamPlayer.new()
 var _hushed := false
 var _low := {}
+## Whether the large map was open.
+var _spread := false
 
 
 func _init(session: Session, deck: Deck) -> void:
@@ -48,7 +50,8 @@ func _init(session: Session, deck: Deck) -> void:
 			play("tick"))
 	deck.view_changed.connect(func() -> void:
 		if manned:
-			play("open" if _deck.map_open or _deck.view == Deck.View.EYE else "close"))
+			play("tick" if _deck.map_open == _spread else ("open" if _deck.map_open else "close"))
+		_spread = _deck.map_open)
 
 
 ## Everything one can press says so, whoever made it.
