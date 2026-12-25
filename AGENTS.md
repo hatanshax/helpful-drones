@@ -52,7 +52,8 @@ something thoughtless every minute, `--varied` gives a mission other people, veh
 faster and is for what is handed out.
 
 There is no other CI. All of this is too much for a laptop with other things to do: with `ON=HOST`, a computer that has Docker does it instead, and
-what has been built comes back (`tools/away.sh`). A line `ON = HOST` in `local.mk` makes that the rule.
+what has been built comes back (`tools/away.sh`). A line `ON = HOST` in the main checkout's `local.mk` makes that the rule, for all its worktrees too.
+A new worktree costs seconds there: it begins with what the last one has built, and what one that is gone has left is cleared away.
 
 ## Looking at it
 

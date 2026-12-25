@@ -1,9 +1,9 @@
 # Every way in. Cargo and Godot have to be on the path; `GODOT=…` and `CARGO_TARGET_DIR=…` name them elsewhere. With `ON=HOST`, another
 # computer that has Docker does the work, and this one needs neither: `make check ON=HOST`. `ON=localhost` is this one's own Docker.
-# A file `local.mk`, which git leaves alone, sets any of these for good.
--include local.mk
+# A file `local.mk`, which git leaves alone, sets any of these for good; the one in the main checkout does so for all its worktrees.
+-include $(patsubst %/.git,%/local.mk,$(filter %/.git,$(shell git rev-parse --path-format=absolute --git-common-dir 2> /dev/null))) local.mk
 SHELL := bash
-.SHELLFLAGS := -eu -o pipefail -c
+.SHELLFLAGS := --norc -eu -o pipefail -c
 .DEFAULT_GOAL := help
 
 GODOT ?= godot
