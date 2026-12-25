@@ -116,7 +116,7 @@ impl Person {
             wants: None,
             open: false,
             cut: None,
-            asked: (f64::NEG_INFINITY, 0, [0; 2]),
+            asked: Default::default(),
             sighted: false,
             solid: None,
             spec,

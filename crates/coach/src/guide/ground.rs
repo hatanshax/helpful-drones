@@ -51,7 +51,7 @@ pub(super) fn next(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
     if let Some(p) = company(b, u, NEARBY, skip) {
         return Some(meet(b, u, p));
     }
-    if let Some(a) = indoors(b, u, skip) {
+    if let Some(a) = verify(b, u, skip).or_else(|| indoors(b, u, skip)) {
         return Some(a);
     }
     // Without anybody in the air it looks for itself.
@@ -119,6 +119,22 @@ fn hidden(u: &UnitView, p: &PersonView) -> bool {
 /// Whether nobody is where they were marked: a robot has looked from right beside it.
 pub(super) fn vacant(u: &UnitView, p: &PersonView) -> bool {
     u.model == Model::Crawler && p.hail <= 0.0 && (p.at - u.at).length() < VACANT && hidden(u, p)
+}
+
+/// Nobody gets to somebody, and there is a hazard on the map that no detector has noticed: with its own the robot finds out
+/// whether there is anything. If not, the mark comes off once it is there.
+fn verify(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
+    let cut_off = |p: &PersonView| (Stage::Located..Stage::Extracting).contains(&p.stage) && p.crew.is_none() && !p.open && p.wants.is_none() && !p.boat && !p.air;
+    let name = |id: usize| format!("mark {id}");
+    let far = |at: Vec3| (at - u.at).length();
+    let marks = b.reports.iter().filter(|r| r.mark == Mark::Hazard && !r.gas && !skip(&name(r.id)));
+    let r = marks.min_by(|a, c| far(a.at).total_cmp(&far(c.at))).filter(|_| b.people.iter().any(cut_off))?;
+    let orders = if !u.stuck && bound_for(u, r.at.truncate(), 4.0) {
+        Vec::new()
+    } else {
+        vec![Order::Reach { unit: u.id.clone(), x: r.at.x, y: r.at.y, z: None, speed: Some(1.4), near: Some(3.0) }]
+    };
+    Some(Advice { place: Some(name(r.id)), ..Advice::new(Step::Verify, orders).at(r.at) })
 }
 
 /// Drives up to somebody and talks to them.

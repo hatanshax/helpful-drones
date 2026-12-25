@@ -48,7 +48,7 @@ says so when it cannot. Loaded with four people the boat makes 2.9 m/s, empty 4.
 | Collapse | posts, beams, walls and roofs of a timber house, shaken until its joints fail | cracks within a part. Where a hollow stays open is the author's choice, the rest is physics |
 | Position | errors that wander, a sky covered by walls, corrections from a base station, finding oneself between walls by laser | jamming, single satellites |
 | Pictures | size in lines (Johnson's criterion), cover, fog, smoke, heat; mistakes now and then | a particular detector's weaknesses |
-| Search map | by the same rules as the pictures: how surely somebody lying or sitting there would have been noticed | people who move into what has been searched |
+| Search map | by the same rules as the pictures: how surely somebody lying or sitting there would have been noticed | people who move into what has been searched; crowns of trees: they hide people, but the ground under them counts as looked at |
 | Radio | loss with distance, through walls, and over and round what stands in the way; two bands, one vehicle relaying for another | reflections, interference, regulations |
 | Sound | knocks through rubble against rotors, engines and rain | echoes |
 | People | START triage, exhaustion, cold water, smoke | individual injuries |

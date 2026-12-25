@@ -285,6 +285,22 @@ fn one_vehicle_alone_is_enough() {
     }
 }
 
+/// Somebody has marked a danger where there is none, right where somebody lies under rubble. No crew goes there until the robot
+/// has been to see.
+#[test]
+fn a_false_alarm_is_looked_into() {
+    let mut scenario = hd_sim::Scenario::read(&sites(), "field/start").expect("scenario reads");
+    scenario.people.retain(|p| p.id == "shota");
+    scenario.missing = Some(1);
+    let limit = scenario.limit;
+    let mut sim = Sim::build(&sites(), scenario).expect("scenario loads");
+    let at = sim.people[0].at + Vec3::new(0.3, -0.2, 0.0);
+    sim.order(Order::Pin { mark: Mark::Hazard, at }).expect("a map");
+    Coach::default().play(&mut sim, limit);
+    println!("{:?} after {:.0} s, {} marks left", sim.people[0].stage, sim.time, sim.reports.iter().filter(|r| r.mark == Mark::Hazard && !r.gone).count());
+    assert_eq!(sim.people[0].stage, Stage::Safe);
+}
+
 /// Of somebody in the stream who has passed out little shows and nothing is heard. The aircraft comes close enough with its
 /// camera to know, and the helicopter fetches them.
 #[test]

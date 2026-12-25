@@ -41,7 +41,8 @@ pub enum Step {
     Inspect,
     Report,
     ReportGas,
-    /// Take a mark off the map that no longer holds.
+    /// Find out whether there is anything about a marked hazard, and take a mark off the map that does not hold.
+    Verify,
     AllClear,
     /// Report where the knocking comes from.
     ReportSound,

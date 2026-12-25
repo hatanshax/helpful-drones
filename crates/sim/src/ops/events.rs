@@ -105,7 +105,7 @@ pub fn by_air(s: &Sim, p: &Person) -> bool {
     let boat = afloat && s.units.iter().any(|u| matches!(u.craft, Craft::Sea(_)) && u.harm.is_none());
     let leak = s.reports.iter().any(|r| r.gas && !r.gone);
     let cut_off = !boat && !leak && p.cut.is_some_and(|t| s.time - t > PATIENCE);
-    (cut_off || afloat && !p.conscious()) && s.world.clear(p.at + Vec3::Z * 2.0, p.at + Vec3::Z * HOIST, layer::SOLID, None)
+    (cut_off || afloat && !p.conscious()) && s.world.clear(p.at + Vec3::Z * 0.3, p.at + Vec3::Z * HOIST, layer::SOLID, None)
 }
 
 /// Whom the helicopter has to fetch, the weakest first: their place has been reported, and nobody else has them.

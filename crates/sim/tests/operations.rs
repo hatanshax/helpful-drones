@@ -271,13 +271,19 @@ fn a_helicopter_fetches_whoever_is_too_weak_for_the_boat() {
 /// above them.
 #[test]
 fn a_helicopter_fetches_whoever_is_cut_off() {
-    for (name, id, boat, comes) in [("minase/flood", "kota", true, false), ("minase/flood", "kota", false, true), ("minase/fire", "daiki", false, false)] {
+    for (name, id, boat, comes) in
+        [("minase/flood", "kota", true, false), ("minase/flood", "kota", false, true), ("minase/fire", "daiki", false, false), ("field/start", "shota", false, false)]
+    {
         let mut s = open(name, |s| {
             s.events.clear();
             s.units.retain(|u| boat || u.model != Model::Boat);
         });
         let i = who(&s, id);
         s.order(Order::Pin { mark: Mark::Person, at: s.people[i].at }).expect("a place");
+        if id == "shota" {
+            // Under a low roof that has come down, and out of reach for the crews.
+            s.order(Order::Pin { mark: Mark::Hazard, at: s.people[i].at }).expect("a place");
+        }
         s.people[i].advance(Stage::Contacted, s.time);
         s.run(60.0);
         assert!(!s.people[i].open && s.visitor.is_none(), "a way may still turn up");
@@ -288,6 +294,32 @@ fn a_helicopter_fetches_whoever_is_cut_off() {
         s.run(due.map_or(0.0, |t| t + 100.0));
         assert_eq!(s.people[i].stage == Stage::Safe, comes);
     }
+}
+
+/// On the way out on foot somebody passes out. They lie where they are then, for a crew to fetch.
+#[test]
+fn whoever_collapses_on_the_way_is_fetched() {
+    let mut s = open("field/start", |s| {
+        s.people.retain(|p| p.id == "mika");
+        let mika = &mut s.people[0];
+        (mika.walks, mika.pinned, mika.posture) = (true, 0.0, Posture::Standing);
+    });
+    s.twin.reveal(s.people[0].at.truncate(), 200.0, 0.0);
+    s.order(Order::Pin { mark: Mark::Person, at: s.people[0].at }).expect("a place");
+    s.people[0].advance(Stage::Contacted, s.time);
+    s.people[0].told = s.people[0].spec.story.len();
+    s.run(20.0);
+    let set_out = s.people[0].at;
+    assert_eq!((s.people[0].stage, s.people[0].posture), (Stage::Extracting, Posture::Walking));
+    s.people[0].vitality = 0.3;
+    s.run(5.0);
+    let b = Board::of(&s);
+    println!("lies {:.1} m from where they were, open {}", (b.people[0].at - set_out).length(), b.people[0].open);
+    assert_eq!((s.people[0].stage, s.people[0].posture), (Stage::Contacted, Posture::Lying));
+    assert!((b.people[0].at - s.people[0].at).length() < 0.1 && b.people[0].open);
+    s.order(Order::Send { crew: "alpha".into(), report: b.people[0].report.expect("on the map") }).expect("a way");
+    s.run(200.0);
+    assert_eq!(s.people[0].stage, Stage::Safe);
 }
 
 /// A crewed helicopter has the air to itself. Whoever stays up beside it hears about it once, and pays for it.

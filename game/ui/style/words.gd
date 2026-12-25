@@ -15,6 +15,7 @@ const TABLE := {
 	step_go_home = ["指揮所へ戻る", "Return to the command post"],
 	step_inspect = ["{who}をもっと近くで見る", "Take a closer look at {who}"],
 	step_report = ["{who}を報告する", "Report {who}"],
+	step_verify = ["「危険」の印を、検知器で確かめに行く", "Check the marked hazard with the detector"],
 	step_all_clear = ["ガスは消えた。地図の印を外す", "Gas is gone. Take the mark off the map"],
 	step_report_gas = ["ガスの場所を報告する", "Report the gas leak"],
 	step_report_sound = ["音のする場所を報告する", "Report where the knocking is"],

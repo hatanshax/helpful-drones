@@ -334,10 +334,8 @@ impl Driver {
         if begun || alone && up < 0.2 && nose.abs() < 0.8 {
             (c.drive, c.turn) = (0.0, 0.0);
         }
-        if begun {
-            if flips {
-                c.lift = [1.5, -1.5];
-            }
+        if c.heave {
+            c.lift = [1.5, -1.5];
         }
     }
 }

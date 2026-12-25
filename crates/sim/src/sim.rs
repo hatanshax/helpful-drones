@@ -605,7 +605,7 @@ fn footing(at: Vec2, spot: Spot, site: &Site, world: &World, water: Option<&Wate
 }
 
 /// A body as something vehicles must not run into. Swimmers give way.
-fn shape(posture: Posture, at: Vec3, yaw: f64) -> Option<Fixed> {
+pub(crate) fn shape(posture: Posture, at: Vec3, yaw: f64) -> Option<Fixed> {
     let turn = Quat::from_rotation_z(yaw);
     let (half, middle) = match posture {
         Posture::Standing | Posture::Waving | Posture::Clinging => (Vec3::new(0.16, 0.23, 0.82), Vec3::Z * 0.84),

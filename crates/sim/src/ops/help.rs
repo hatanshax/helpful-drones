@@ -4,7 +4,7 @@ use crate::layer;
 use crate::log::Fact;
 use crate::people::{Person, Stage, Work};
 use crate::scenario::Posture;
-use crate::sim::{BLOW, Sim};
+use crate::sim::{BLOW, Sim, shape};
 use crate::surface::Surface;
 use crate::unit::{Craft, Item};
 use hd_physics::{Vec2, Vec3};
@@ -193,6 +193,10 @@ pub fn walk(s: &mut Sim, dt: f64) {
             }
             continue;
         }
+        if p.posture == Posture::Walking && !p.conscious() {
+            collapse(s, i);
+            continue;
+        }
         if !p.spec.walks || p.spec.pinned > 0.0 || !p.conscious() || p.aboard.is_some() || p.crew.is_some() || p.stage < Stage::Contacted {
             continue;
         }
@@ -216,6 +220,17 @@ pub fn walk(s: &mut Sim, dt: f64) {
             settle(s, i);
         }
     }
+}
+
+/// Whoever passes out on the way lies there from now on, and somebody has to come for them after all.
+fn collapse(s: &mut Sim, i: usize) {
+    let p = &mut s.people[i];
+    p.path.clear();
+    (p.stage, p.posture, p.open, p.asked) = (Stage::Contacted, Posture::Lying, false, Default::default());
+    let at = p.at;
+    p.solid = shape(p.posture, at, p.yaw).map(|f| s.world.fix(f));
+    s.world.prepare();
+    s.reports.iter_mut().filter(|r| r.person == Some(i)).for_each(|r| r.at = at);
 }
 
 /// Into the boat, and out of it at a landing.
