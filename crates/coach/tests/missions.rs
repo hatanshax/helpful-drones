@@ -9,6 +9,7 @@ use hd_sim::people::Stage;
 use hd_sim::physics::{Hull, Pose, Vec2, Vec3};
 use hd_sim::sense::camera::Sighting;
 use hd_sim::unit::{Craft, Item, Model};
+use hd_sim::vehicle::Mode;
 use hd_sim::view::Board;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -502,6 +503,71 @@ fn a_camera_stops_going_round() {
     assert!(next(&board).step == Step::Fetch && !still(&next(&board).orders), "it has not begun to");
     board.units[0].camera.pan = 0.6;
     assert!(still(&next(&board).orders), "{:?}", next(&board));
+
+    // An aircraft that is called home does not go on looking back at whom it leaves.
+    let mut board = Board::of(&sim);
+    board.units.retain(|u| u.model.flies());
+    let u = &mut board.units[0];
+    (u.flying, u.checked, u.mode, u.charge) = (true, true, Some(Mode::Hold), 0.1);
+    assert!(!still(&next(&board).orders));
+    board.units[0].camera.on = Some(who);
+    assert!(next(&board).step == Step::GoHome && still(&next(&board).orders), "{:?}", next(&board));
+
+    // A robot that only puts something on the map goes on looking round, and one that has to get out of the heat does not.
+    let mut board = Board::of(&sim);
+    board.units.retain(|u| u.model == Model::Crawler);
+    let u = &mut board.units[0];
+    (u.checked, u.camera.pan, u.gas) = (true, 0.6, 50.0);
+    assert!(next(&board).step == Step::ReportGas && !still(&next(&board).orders));
+    let u = &mut board.units[0];
+    (u.warmth, u.at) = (75.0, u.home + Vec3::new(20.0, 12.0, 0.0));
+    assert!(next(&board).step == Step::CoolOff && still(&next(&board).orders), "{:?}", next(&board));
+}
+
+/// Somebody zooms in on something while a robot looks all round: it stops there, and with the next step looks round again, wide open.
+#[test]
+fn a_search_needs_a_wide_lens() {
+    let mut scenario = hd_sim::Scenario::read(&sites(), "minase/fire").expect("scenario reads");
+    scenario.blaze = None;
+    scenario.units.retain(|u| u.id == "mogura");
+    scenario.people.retain(|p| p.id == "daiki");
+    let mut sim = Sim::build(&sites(), scenario).expect("scenario loads");
+    sim.run(1.5);
+    let mut board = Board::of(&sim);
+    board.units[0].checked = true;
+    let looks = |board: &Board| {
+        let advice = Guide::default().next(board, 0, true).expect("something to do");
+        assert_eq!(advice.step, Step::Search);
+        advice.orders.into_iter().find(|o| matches!(o, Order::Look { pan, fov: Some(fov), .. } if *pan > 0.0 && *fov > 1.0))
+    };
+    sim.order(Order::Check { unit: "mogura".into() }).expect("ready");
+    sim.run(8.0);
+    sim.order(looks(&board).expect("it begins to")).expect("a camera");
+    sim.run(2.0);
+    let camera = |sim: &Sim| Board::of(sim).units[0].camera.clone();
+    board.units[0].camera = camera(&sim);
+    assert!(looks(&board).is_none(), "it does already");
+    sim.order(Order::Zoom { unit: "mogura".into(), by: 0.3 }).expect("a lens");
+    sim.run(2.0);
+    let (seen, later) = (camera(&sim), {
+        sim.run(1.0);
+        camera(&sim)
+    });
+    assert!(seen.fov < 0.5 && (seen.yaw - later.yaw).abs() < 1e-6, "what somebody wants to see better stays in the picture");
+    board.units[0].camera = later;
+    assert!(looks(&board).is_some(), "it sees next to nothing");
+
+    // Whoever has given an order is not asked for it again because the best place has moved a little meanwhile.
+    board.units[0].camera.pan = 0.6;
+    let mut adviser = Adviser::default();
+    let mut waits = |board: &Board| {
+        adviser.look(board, true);
+        adviser.waits(0).then(|| adviser.take(0))
+    };
+    assert!(waits(&board).is_some_and(|orders| matches!(orders[..], [.., Order::Reach { .. }])));
+    let u = &mut board.units[0];
+    (u.speed, u.route) = (1.0, vec![u.at + Vec3::new(4.0, 0.0, 0.0)]);
+    assert!(waits(&board).is_none(), "it is on its way");
 }
 
 /// Struck off the map by mistake, somebody is put back on it: no crew could be sent to them.

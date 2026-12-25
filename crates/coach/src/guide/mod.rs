@@ -126,8 +126,8 @@ const SILENCE: f64 = 60.0;
 /// Degrees Celsius inside a robot at which it leaves the heat, well before it fails, and below which it may go back in.
 const HOT: f64 = 70.0;
 const COOL: f64 = 48.0;
-/// How far down a camera looks where the vehicle goes, rad.
-const AHEAD: f64 = -0.2;
+/// How far down a camera looks where the vehicle goes, rad: from the ground, and from the air.
+const AHEAD: [f64; 2] = [-0.2, -0.35];
 /// Seconds before somebody is sent once more where there was no way.
 const RESEND: f64 = 20.0;
 
@@ -219,7 +219,7 @@ impl Guide {
     /// What it should do, whether it hears that or not.
     fn advise(&mut self, b: &Board, k: usize, u: &UnitView) -> Option<Advice> {
         if u.model == Model::Crawler && self.heated(k, u) {
-            return Some(ground::cool(b, u));
+            return Some(look_ahead(u, ground::cool(b, u)));
         }
         if self.tasks.get(&k).is_some_and(|t| t.step == Step::Meet && b.people.iter().any(|p| p.id == t.what && ground::vacant(u, p))) {
             self.shelve(b.time, k, u.model);
@@ -227,7 +227,7 @@ impl Guide {
         let skip = |what: &str| self.shelved.get(&(k, what.to_owned())).is_some_and(|(until, _)| *until > b.time);
         let waits = || self.shelved.iter().any(|((i, _), (until, _))| *i == k && *until > b.time);
         let last = || reopen(b, u).filter(|_| waits()).or_else(|| search::gaps(b, u, &skip));
-        let mut advice = match u.model {
+        let advice = match u.model {
             Model::Hexa | Model::Quad => air::next(b, u, &skip, &self.mute),
             Model::Crawler => ground::next(b, u, &skip).or_else(last),
             Model::Boat => sea::next(b, u, &skip).or_else(last),
@@ -236,11 +236,7 @@ impl Guide {
             // What was out of reach is worth another try at once.
             self.shelved.iter_mut().filter(|((i, _), _)| *i == k).for_each(|(_, (until, _))| *until = until.min(b.time + 2.0));
         }
-        let aims = |o: &Order| matches!(o, Order::Look { .. } | Order::Track { .. });
-        if u.camera.pan != 0.0 && !matches!(advice.step, Step::Search | Step::Gap) && !advice.orders.is_empty() && !advice.orders.iter().any(aims) {
-            // It has looked all round for long enough: whoever steers by that picture has to see where it goes.
-            advice.orders.push(Order::Look { unit: u.id.clone(), yaw: 0.0, pitch: AHEAD, fov: Some(PI), pan: 0.0 });
-        }
+        let advice = look_ahead(u, advice);
         self.watch(b.time, k, u, &advice);
         Some(advice)
     }
@@ -314,6 +310,19 @@ impl Guide {
 
 /// Whether something could not be done a moment ago.
 type Skip<'a> = &'a dyn Fn(&str) -> bool;
+
+/// Whoever steers by a picture has to see where that goes. With something else to do a camera no longer looks all round, and on the
+/// way elsewhere no longer back at what it was on. A mark on the map is no reason to stop looking.
+fn look_ahead(u: &UnitView, mut a: Advice) -> Advice {
+    let marks = |o: &Order| matches!(o, Order::Pin { .. } | Order::Unmark { .. });
+    let aims = |o: &Order| matches!(o, Order::Look { .. } | Order::Track { .. });
+    let round = u.camera.pan != 0.0 && !matches!(a.step, Step::Search | Step::Gap);
+    let back = u.camera.on.is_some() && matches!(a.step, Step::GoHome | Step::ClearAir | Step::CoolOff | Step::Visit | Step::Verify | Step::Ashore);
+    if (round || back) && !a.orders.iter().all(marks) && !a.orders.iter().any(aims) {
+        a.orders.push(Order::Look { unit: u.id.clone(), yaw: 0.0, pitch: AHEAD[usize::from(u.model.flies())], fov: Some(PI), pan: 0.0 });
+    }
+    a
+}
 
 /// What the command post would do. To some reports there was no way for a crew a moment ago.
 fn command(b: &Board, unsent: impl Fn(usize) -> bool) -> Option<Advice> {

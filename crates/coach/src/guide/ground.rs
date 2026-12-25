@@ -1,6 +1,6 @@
 //! On tracks: to whoever has been found, against the fire, under roofs, and beside every ruin to listen.
 
-use super::picture::{CLOSE_UP, inspect, own, recheck, report, thermal, watch};
+use super::picture::{CLOSE_UP, inspect, narrow, own, recheck, report, thermal, watch};
 use super::travel::barred;
 use super::{Advice, Skip, Step, ready};
 use crate::place::{bound_for, buried, complete, eyes, in_water, low, marked, rubble, wall};
@@ -189,7 +189,7 @@ fn fight(u: &UnitView) -> Option<Advice> {
     let Some(a) = n.attack else { return shut(u).filter(|_| n.open).map(|off| Advice::new(Step::Shut, vec![off])) };
     let mut orders: Vec<Order> = thermal(u, true).into_iter().collect();
     // The stream goes from one place to the next by itself, and all of that fits into one picture.
-    if u.camera.on.is_none_or(|c| (c - u.at).angle_between(a.at - u.at) > NEAR * 0.3) {
+    if u.camera.on.is_none_or(|c| (c - u.at).angle_between(a.at - u.at) > NEAR * 0.3) || narrow(u, NEAR) {
         orders.extend(watch(u, a.at, NEAR));
     }
     let step = if a.ready {

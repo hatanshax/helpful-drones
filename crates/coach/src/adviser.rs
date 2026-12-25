@@ -11,6 +11,11 @@ const MOVING: f64 = 0.3;
 /// What tells one piece of advice from the next.
 type Name = (Step, Option<String>, Option<String>);
 
+/// Whether an order is about the picture and moves nothing else.
+fn shows(o: &Order) -> bool {
+    matches!(o, Order::Look { .. } | Order::Track { .. } | Order::Thermal { .. } | Order::Lamp { .. } | Order::Mast { .. })
+}
+
 fn name(a: &Advice) -> Name {
     (a.step, a.person.clone(), a.place.clone())
 }
@@ -20,7 +25,7 @@ pub struct Adviser {
     guide: Guide,
     /// Per vehicle: the next step, if there is one.
     next: Vec<Option<Advice>>,
-    /// Per vehicle: the step that has been ordered, until it is under way or another one is next.
+    /// Per vehicle: the step that has been ordered, for as long as it stays the next one.
     taken: Vec<Option<Name>>,
     /// Per vehicle: whether it is busy doing it.
     busy: Vec<bool>,
@@ -38,13 +43,14 @@ impl Adviser {
                     self.taken[k] = None;
                     return false;
                 };
-                // Once it is under way, whatever it takes again is worth telling: somebody has turned the camera to something else.
-                if a.orders.is_empty() || self.taken[k].as_ref().is_some_and(|t| *t != name(a)) {
+                if self.taken[k].as_ref().is_some_and(|t| *t != name(a)) {
                     self.taken[k] = None;
                 }
                 let u = &b.units[k];
+                // While the vehicle does what it should, somebody may have turned its camera to something else.
+                let astray = u.camera.settled && a.orders.iter().all(shows);
                 // Without orders the step is under way, or has to be done by hand. Whoever stopped half-way needs to be told again.
-                a.orders.is_empty() || self.taken[k].is_some() && (u.speed > MOVING || !u.route.is_empty() || u.service.is_some())
+                a.orders.is_empty() || self.taken[k].is_some() && !astray && (u.speed > MOVING || !u.route.is_empty() || u.service.is_some())
             })
             .collect();
     }

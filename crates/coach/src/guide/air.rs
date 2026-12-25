@@ -1,6 +1,6 @@
 //! From the air: seeing first, then things to hold on to, then a voice, and searching for whoever is still missing.
 
-use super::picture::{CLOSE_UP, SWIMMER, WIDE, inspect, recheck, report, thermal, watch};
+use super::picture::{CLOSE_UP, SWIMMER, WIDE, inspect, narrow, recheck, report, thermal, watch};
 use super::travel::{away, stop};
 use super::{Advice, Mute, Skip, Step, ready};
 use crate::place::{attended, bound_for, buried, complete, in_water, robot, roofed, rubble, wall};
@@ -79,8 +79,8 @@ fn ahead(u: &UnitView) -> Order {
 /// Brings it back there after a closer look, or after somebody has turned it away. What is still turning gets its time.
 fn straighten(u: &UnitView) -> Vec<Order> {
     let c = &u.camera;
-    let astray = c.on.is_some() || c.yaw.abs() > ASKEW || (c.pitch - STEEP).abs() > ASKEW || c.fov < WIDE * 0.8;
-    if c.settled && astray { vec![ahead(u)] } else { Vec::new() }
+    let astray = c.on.is_some() || c.yaw.abs() > ASKEW || (c.pitch - STEEP).abs() > ASKEW;
+    if c.settled && astray || narrow(u, WIDE) { vec![ahead(u)] } else { Vec::new() }
 }
 
 fn scan(u: &UnitView, route: Vec<Stop>) -> Vec<Order> {
@@ -268,8 +268,8 @@ fn size_up(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
     let does = |step: Step, orders: Vec<Order>| Some(Advice { place: Some(format!("{step:?}")), at: Some(middle.extend(u.home.z)), ..Advice::new(step, orders) });
     // Once it is on its way there, only the camera may have to be brought back.
     let back = |at: Vec3| {
-        let astray = u.camera.on.is_none_or(|on| (on - at).length() > 2.0) || u.camera.fov < WIDE * 0.8;
-        if u.camera.settled && astray { watch(u, at, WIDE) } else { Vec::new() }
+        let astray = u.camera.on.is_none_or(|on| (on - at).length() > 2.0);
+        if u.camera.settled && astray || narrow(u, WIDE) { watch(u, at, WIDE) } else { Vec::new() }
     };
     if f.sides.contains(&false) && !skip("SizeUp") {
         let face = middle.extend(u.home.z + 2.5);

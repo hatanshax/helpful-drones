@@ -97,6 +97,11 @@ pub(super) fn recheck(b: &Board, u: &UnitView, skip: Skip, here: impl Fn(&ClueVi
     Some(Advice { place: Some(name(c)), ..Advice::new(Step::Inspect, orders).at(c.at) })
 }
 
+/// Whether the lens shows much less than a look round at such a width: somebody has zoomed in on something.
+pub(super) fn narrow(u: &UnitView, fov: f64) -> bool {
+    u.camera.settled && u.camera.fov < fov * 0.8
+}
+
 /// The camera on a place, wide open or close up.
 pub(super) fn watch(u: &UnitView, at: Vec3, fov: f64) -> Vec<Order> {
     vec![Order::Look { unit: u.id.clone(), yaw: u.camera.yaw, pitch: u.camera.pitch, fov: Some(fov), pan: 0.0 }, Order::Track { unit: u.id.clone(), at: Some(at) }]
