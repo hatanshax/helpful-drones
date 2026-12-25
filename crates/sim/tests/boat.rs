@@ -416,6 +416,21 @@ fn a_boat_gets_through_a_narrow_gate() {
     }
 }
 
+/// Its camera stands higher than anybody's head. Under a balcony above that the boat passes, under a lower one it does not.
+#[test]
+fn a_mast_does_not_pass_under_a_low_balcony() {
+    for (under, passes) in [(1.45, false), (1.95, true)] {
+        let (mut w, water) = pool(3.0, Vec2::ZERO);
+        block(&mut w, Vec3::new(4.0, 0.0, under + 0.1), Vec3::new(1.5, 3.0, 0.1));
+        let mut b = Boat::new(&mut w, Pose::at(Vec3::new(-4.0, 0.0, 0.05)));
+        b.throttle = [0.4, 0.4];
+        sail(&mut w, &mut b, &water, &calm(), 12.0);
+        let at = w.body(b.body).frame().p.x;
+        println!("under a balcony {under} m above the water it gets to {at:.1} m");
+        assert_eq!(at > 4.0, passes);
+    }
+}
+
 /// Alongside a wall, bow to the dead end of a passage: it goes back out stern first, for there is no room to turn.
 #[test]
 fn a_boat_backs_out_from_between_two_walls() {

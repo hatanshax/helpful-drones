@@ -11,8 +11,11 @@ pub const BEAM: f64 = 1.3;
 const DEPTH: f64 = 0.38;
 /// Friction of smooth polyethylene, such that it slides on concrete at 0.3.
 const SLICK: f64 = 0.11;
-/// The arch amidships that carries camera and lights: how far forward it stands, half its width, and its top above the water, m.
-const ARCH: Vec3 = Vec3::new(0.1, 0.3, 1.08);
+/// The mast amidships that carries lights and camera: how far forward it stands, and half the width and the top above the water of
+/// its crossarm and of what stands on that, m.
+const MAST: f64 = 0.1;
+const ARM: Vec2 = Vec2::new(0.26, 1.32);
+const EYE: Vec2 = Vec2::new(0.06, 1.65);
 /// Static thrust of one jet, N.
 const THRUST: f64 = 380.0;
 /// Speed at which a jet no longer pushes, m/s.
@@ -76,10 +79,12 @@ impl Boat {
             Vec2::new(l, DEPTH - 0.16),
             Vec2::new(-l, DEPTH - 0.16),
         ];
-        let foot = DEPTH - 0.2;
+        let upright = |wide: f64, from: f64, to: f64| (Arc::new(Hull::cuboid(Vec3::new(0.05, wide, (to - from) * 0.5))), Pose::at(Vec3::new(MAST, 0.0, (from + to) * 0.5)));
+        let (arm, eye) = (upright(ARM.x, DEPTH - 0.2, ARM.y), upright(EYE.x, ARM.y, EYE.y));
         let mut def = BodyDef::default()
             .solid(Arc::new(Hull::prism(&profile, BEAM * 0.5)), Pose::IDENTITY, shell, 40.0)
-            .shell(Arc::new(Hull::cuboid(Vec3::new(0.05, ARCH.y, (ARCH.z - foot) * 0.5))), Pose::at(Vec3::new(ARCH.x, 0.0, (ARCH.z + foot) * 0.5)), shell)
+            .shell(arm.0, arm.1, shell)
+            .shell(eye.0, eye.1, shell)
             .ballast(Vec3::new(-0.35, 0.0, -0.08), Vec3::new(0.45, 0.35, 0.06), 45.0);
         for (at, mass) in load {
             def = def.ballast(*at, Vec3::new(0.35, 0.2, 0.2), *mass);

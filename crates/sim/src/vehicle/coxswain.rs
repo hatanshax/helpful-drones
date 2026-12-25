@@ -9,9 +9,9 @@ use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 
 const BEAMS: usize = 80;
-/// Where its rangefinders look along: just below the keel and over the waterline, then twice at the height of what stands on
-/// deck, the arch and people, m.
-const MARKS: [[f64; 2]; 2] = [[-0.30, 0.18], [0.55, 0.95]];
+/// Where its rangefinders look along: just below the keel and over the waterline, then at the height of what stands on deck, people
+/// and the mast, m.
+const MARKS: [&[f64]; 2] = [&[-0.30, 0.18], &[0.55, 0.95, 1.25, 1.60]];
 /// Farthest it ranges, m beyond the hull.
 const RANGE: f64 = 9.0;
 /// How far ahead it looks, s, and in how many steps.
@@ -93,12 +93,13 @@ pub struct Coxswain {
 /// out of it, rather below it in the stream, where nothing is pressed against anything. As near as `near`, or a little
 /// farther out.
 pub fn berths(world: &World, water: &Water, to: Vec2, near: f64, from: Vec2) -> Vec<Vec2> {
-    // The hull, and what stands on it: eaves hang low over a flood.
+    // The hull, and what stands on it: eaves hang low over a flood, and balconies.
     let hull = Arc::new(Hull::cuboid(Vec3::new(0.5 * LENGTH + 0.1, 0.5 * BEAM + 0.1, 0.45)));
     let deck = Arc::new(Hull::cuboid(Vec3::new(1.0, DISC.1[1] + 0.05, 0.35)));
+    let mast = Arc::new(Hull::cuboid(Vec3::new(0.35, 0.35, 0.30)));
     let clear = |at: Vec2, yaw: f64| {
         let fits = |shape: &Arc<Hull>, z: f64| !world.blocked(shape, &Pose { p: at.extend(z), q: Quat::from_rotation_z(yaw) }, SOLID);
-        water.at(at).is_some_and(|w| w.depth > 0.6 && fits(&hull, w.level) && fits(&deck, w.level + 0.75))
+        water.at(at).is_some_and(|w| w.depth > 0.6 && fits(&hull, w.level) && fits(&deck, w.level + 0.75) && fits(&mast, w.level + 1.40))
     };
     // A flooded room is no berth, however roomy.
     let sky = |at: Vec2| water.at(at).is_some_and(|w| world.clear(at.extend(w.level + 0.5), at.extend(w.level + 60.0), SOLID, None));
@@ -149,7 +150,7 @@ impl Coxswain {
         for k in 0..BEAMS {
             let way = way(TAU * k as f64 / BEAMS as f64);
             let nearest = |z: f64| super::range(world, body, from + Vec3::Z * z, way.extend(0.0), RANGE).map_or(f64::INFINITY, |h| h.distance);
-            let [low, high] = MARKS.map(|marks| marks.map(nearest).into_iter().fold(f64::INFINITY, f64::min));
+            let [low, high] = MARKS.map(|marks| marks.iter().map(|z| nearest(*z)).fold(f64::INFINITY, f64::min));
             // What overhangs counts where it reaches out beyond what stands below it.
             let seen = [(low, DISC.1[0]), (if high < low { high } else { f64::INFINITY }, DISC.1[1])];
             self.marks.extend(seen.into_iter().filter(|(d, _)| d.is_finite()).map(|(d, r)| (at + way * d, r)));
