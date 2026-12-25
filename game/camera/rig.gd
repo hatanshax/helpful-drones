@@ -13,6 +13,9 @@ const BOOMS := { hexa = [6.4, 2.1, 2.0], quad = [5.2, 1.7, 2.0], crawler = [2.3,
 
 ## Three vehicles are the most there are, and one of them has the whole picture.
 const SMALL := 2
+## How old a picture is by the time it shows, s: of an aircraft or a boat, and of a robot.
+const LATE := 0.2
+const LATER := 0.3
 
 var main := Camera3D.new()
 ## The small pictures.
@@ -29,6 +32,7 @@ var _heat := Environment.new()
 ## A thermal camera shows its own scale of temperatures, however bright the day.
 var _steady := CameraAttributesPractical.new()
 var _plain := Environment.new()
+var _exposure: CameraAttributesPractical
 var _orbit := Vector2.ZERO
 var _at := Vector3.ZERO
 var _yaw := 0.0
@@ -38,6 +42,8 @@ var _length := 1.0
 var _left_alone := 0.0
 var _snap := true
 var _seen := Deck.View.CHASE
+## What the picture was taken with when it was last drawn: the view, the vehicle, and whether by heat.
+var _taken := []
 var _lenses: Array[Camera3D] = []
 var _turn := 0
 
@@ -74,8 +80,9 @@ func _ready() -> void:
 
 
 ## Takes over the light of a new place. The small pictures do without the costly part of it.
-func adopt(environment: Environment, level: String) -> void:
+func adopt(environment: Environment, exposure: CameraAttributesPractical, level: String) -> void:
 	Quality.set_light(level, environment)
+	_exposure = exposure
 	_plain = environment.duplicate()
 	_plain.sdfgi_enabled = false
 	_plain.ssao_enabled = false
@@ -123,6 +130,13 @@ func small() -> Array[int]:
 	return out
 
 
+## How old the picture is, where there is nothing but such pictures. With a view from outside that would only be a nuisance.
+func age() -> float:
+	if _deck.outside or not is_through() or _deck.seer().is_empty():
+		return 0.0
+	return LATER if _deck.seer().model == "crawler" else LATE
+
+
 ## Where the picture is taken from, as far as the station knows: east, north, height.
 func place() -> Array:
 	return Enu.back(stand) if _deck.view == Deck.View.STAND else _deck.seer().at
@@ -153,6 +167,12 @@ func draw(delta: float) -> void:
 	if m.is_empty():
 		return
 	var through := _deck.view == Deck.View.EYE
+	var taken := [_deck.view, _deck.source, through and _deck.frame.units[_deck.source].thermal]
+	if taken != _taken:
+		_taken = taken
+		# Another camera has long got used to the light where it is. Switched on anew, Godot's does so at once.
+		_exposure.auto_exposure_enabled = false
+		_exposure.auto_exposure_enabled = true
 	if _deck.view != _seen:
 		_seen = _deck.view
 		_snap = true
@@ -185,7 +205,7 @@ func _look_through(camera: Camera3D, index: int, environment: Environment) -> vo
 	camera.fov = rad_to_deg(m.fov)
 	camera.environment = _heat if m.thermal else environment
 	camera.attributes = _steady if m.thermal else null
-	camera.cull_mask = (EVERYTHING & ~(1 << (Vehicle.OWN + index))) | (HEAT if m.thermal else 0)
+	camera.cull_mask = (EVERYTHING & ~Vehicle.own(index)) | (HEAT if m.thermal else 0)
 	if camera != main:
 		camera.cull_mask &= ~Course.LAYER
 

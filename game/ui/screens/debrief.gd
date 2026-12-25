@@ -65,7 +65,7 @@ class Marks extends Control:
 		var w := Ui.write(self, Vector2(-6, 118), str(roundi(total)), 140, Ui.TEXT, 0.0, Ui.bold)
 		Ui.write(self, Vector2(w + 8, 118), "/ 100", 26, Ui.DIM)
 		if _review.best:
-			Glyph.draw(self, "star", Vector2(w + 28, 62), 40, Ui.AMBER)
+			Glyph.draw(self, "camera" if _review.strict else "star", Vector2(w + 28, 62), 40, Ui.AMBER)
 		var y := 178.0
 		if _review.trial:
 			_draw_faults(y)

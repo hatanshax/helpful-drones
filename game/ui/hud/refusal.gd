@@ -8,8 +8,15 @@ var _why := {}
 
 func _init(desk_: Desk) -> void:
 	super(desk_)
-	desk.session.refused.connect(func(_order: Dictionary, why: Dictionary) -> void: _why = { text = Words.say("why_" + why.why), born = tick() })
+	desk.session.refused.connect(func(order: Dictionary, why: Dictionary) -> void: _why = { text = _whose(order) + Words.say("why_" + why.why), born = tick() })
 	desk.session.opening.connect(func(_s: String) -> void: _why = {})
+
+
+## Which vehicle cannot, where there are several: the one steered and the one looked through may be two.
+func _whose(order: Dictionary) -> String:
+	var units := desk.deck.units
+	var i := units.find_custom(func(u: Dictionary) -> bool: return u.id == order.get("unit"))
+	return "%s: " % Words.pick(units[i].name) if i >= 0 and units.size() > 1 else ""
 
 
 func _draw() -> void:

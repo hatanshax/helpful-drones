@@ -13,8 +13,9 @@ var trial := {}
 var end := 0.0
 ## Per person: `name`, `age` and `steps`, each a time and the stage reached then.
 var people: Array[Dictionary] = []
-## The best result so far, and nobody helped.
+## The best result so far, and nobody helped; and whether there were only cameras to see by.
 var best := false
+var strict := false
 ## Of a test: points along every leg of every part, where the vehicle really went, and whether it flew.
 var course := []
 var track: Array[Dictionary] = []

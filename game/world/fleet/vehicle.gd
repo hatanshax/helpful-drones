@@ -12,8 +12,9 @@ const SPILL := 0.045
 const RISE := 0.75
 
 ## What a unit's own camera looks past, by cull-mask bit for the first three units: the housing it sits in, and of an
-## aircraft everything, because it hangs below.
+## aircraft everything, because it hangs below. There are no bits for more.
 const OWN := 16
+const OWNERS := 3
 ## With the camera below the body, which would only stand in its way.
 const SLUNG := ["hexa", "quad"]
 
@@ -41,6 +42,11 @@ var _flashes := {}
 var _cable: MeshInstance3D
 var _hook: Node3D
 var _time := 0.0
+
+
+## The layer of what the camera of a unit does not see of its own vehicle, if there is one left for it.
+static func own(index: int) -> int:
+	return 1 << (OWN + index) if index < OWNERS else 0
 
 
 func _init(unit: Dictionary, index: int) -> void:
@@ -72,7 +78,7 @@ func _ready() -> void:
 	var own: Node = body if _model in SLUNG else _yaw
 	for part: Node in own.find_children("*", "VisualInstance3D", true, false) + [own]:
 		if part is VisualInstance3D:
-			part.layers = 1 << (OWN + _index)
+			part.layers = maxi(own(_index), 1)
 	var nozzle := body.find_child("nozzle", true, false) as Node3D
 	if nozzle:
 		nozzle.visible = _unit.nozzle
@@ -143,7 +149,7 @@ func _add_lights(body: Node) -> void:
 		if at:
 			var glow := Glint.new(flash[1])
 			if _model in SLUNG:
-				glow.layers = 1 << (OWN + _index)
+				glow.layers = maxi(own(_index), 1)
 			at.add_child(glow)
 			_flashes[flash[0]] = glow
 

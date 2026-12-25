@@ -37,8 +37,9 @@ var _hands := Hands.new()
 var _ears := Ears.new()
 ## The ways to look that have been on the screen, each a view and a vehicle.
 var _seen := {}
-## Frames in a row through a camera without what transmission does to them.
+## Frames in a row through a camera without what transmission does to them, and in which a pilot on foot hears from elsewhere.
 var _bare := 0
+var _away := 0
 
 
 static func wanted() -> bool:
@@ -160,6 +161,8 @@ func _witness(frame: Dictionary, _span: float) -> void:
 			_ears.hear("a camera's picture as if nothing had sent it")
 	else:
 		_bare = 0
+	if (_desk.session.late > 0.0) != (_desk.settings.read("realistic") and _desk.rig.is_through()):
+		_ears.hear("orders wait %.1f s in view %d" % [_desk.session.late, _desk.deck.view])
 	if not _desk.settings.read("realistic"):
 		return
 	var eye := get_viewport().get_camera_3d().global_transform
@@ -167,6 +170,9 @@ func _witness(frame: Dictionary, _span: float) -> void:
 	if not stands and not frame.units.any(func(u: Dictionary) -> bool: return eye.is_equal_approx(u.eye)):
 		_ears.hear("%s shows what nobody there could see" % _desk.session.scenario)
 	var ear := get_viewport().get_audio_listener_3d().global_position
+	_away = _away + 1 if _desk.deck.stands and ear.distance_to(_desk.rig.stand + Vector3.UP * Rig.EYES) > 1.0 else 0
+	if _away == 5:
+		_ears.hear("a pilot on the ground hears from elsewhere")
 	for i in frame.units.size():
 		if _desk.rig.is_through() and "mode" in _desk.session.board.units[i] and ear.distance_to(frame.units[i].eye.origin) < 0.3:
 			_ears.hear("%s is heard from under its rotors" % _desk.deck.units[i].id)
@@ -195,7 +201,7 @@ func _count_views() -> void:
 				_ears.hear("the camera of %s never came up in %s" % [deck.units[i].id, _desk.session.scenario])
 
 
-## Steers one vehicle by the camera of another: heat and direction are that camera's then.
+## Steers one vehicle by the camera of another: heat and direction are that camera's then, the sticks are not.
 func _lean_over() -> void:
 	var deck := _desk.deck
 	if deck.units.size() < 2 or _desk.session.board.over:
@@ -210,6 +216,12 @@ func _lean_over() -> void:
 	await _comes("the vehicle in hand in the other's picture", func() -> bool: return deck.seer().camera.ward != null and deck.seer().camera.ward.unit == deck.id())
 	await _hands.press("Left")
 	await _comes("the other camera free again", func() -> bool: return deck.seer().camera.ward == null)
+	_hands.hold("W", true)
+	await _comes("a push of the sticks", func() -> bool: return deck.mine().hands.x > 0.3)
+	if deck.seer().hands.x != 0.0:
+		_ears.hear("the sticks move the vehicle one looks through")
+	_hands.hold("W", false)
+	await _comes("the sticks let go", func() -> bool: return deck.mine().hands.x == 0.0)
 	await _hands.press(str(deck.unit + 1))
 	if deck.source != deck.unit:
 		_ears.hear("its own number does not bring a vehicle's own picture back")

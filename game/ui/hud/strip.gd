@@ -5,6 +5,8 @@ const HIGH := 88.0
 const SMALL := 130.0
 const LARGE := 724.0
 const GAP := 8.0
+## Up to where the map reaches.
+const MAP := 312.0
 ## A position that may be further off than this is worth a warning, m.
 const DOUBT := 0.35
 
@@ -17,15 +19,17 @@ func _init(desk_: Desk) -> void:
 	mouse_default_cursor_shape = CURSOR_POINTING_HAND
 
 
-## How wide it gets with so many vehicles.
-static func span(many: int) -> float:
-	return LARGE + (many - 1) * (SMALL + GAP)
+## Where it begins and ends with so many vehicles on a canvas so wide: in the middle, but clear of the map.
+static func reach(many: int, canvas: float) -> Vector2:
+	var span := LARGE + (many - 1) * (SMALL + GAP)
+	var left := maxf((canvas - span) * 0.5, MAP + GAP)
+	return Vector2(left, left + span)
 
 
 func _draw() -> void:
 	_areas.clear()
 	var units: Array = board().get("units", [])
-	var x := (size.x - span(units.size())) * 0.5
+	var x := reach(units.size(), get_parent_area_size().x).x - position.x
 	for i in units.size():
 		var mine := i == desk.deck.unit
 		var area := Rect2(x, size.y - HIGH, LARGE if mine else SMALL, HIGH)
@@ -62,7 +66,7 @@ func _draw_mine(area: Rect2, u: Dictionary) -> void:
 	Ui.write(self, at + Vector2(68, 53), Ui.fit(state[0], 16, 158), 16, state[1])
 	var x := at.x + 236.0
 	var y := at.y + 30.0
-	x += _value(Vector2(x, y), "%.1f" % u.speed, "m/s", 92)
+	x += _value(Vector2(x, y), "%.1f" % u.speed, "m/s", 86)
 	if "mode" in u:
 		x += _value(Vector2(x, y), ("%.1f" if u.height < 9.95 else "%.0f") % u.height, "m", 82, "height")
 		x += _wind(Vector2(x, y), u)
@@ -76,9 +80,9 @@ func _draw_mine(area: Rect2, u: Dictionary) -> void:
 		else:
 			x += _value(Vector2(x, y), "%d°" % roundi(lean), "", 82, "tilt", Ui.AMBER if lean > 25.0 else Ui.TEXT)
 		if u.aboard > 0:
-			x += _value(Vector2(x, y), str(int(u.aboard)), "", 92, "person", Ui.GOOD)
+			x += _value(Vector2(x, y), str(int(u.aboard)), "", 74, "person", Ui.GOOD)
 		else:
-			x += 92.0
+			x += 74.0
 	_home(Vector2(x, y), u)
 	_link(at + Vector2(area.size.x - 46, 37), u)
 	if u.doubt > DOUBT:
@@ -119,7 +123,7 @@ func _wind(at: Vector2, u: Dictionary) -> float:
 	var turn := deg_to_rad(u.from + 180.0 - _ahead(u)) - PI * 0.5
 	_arrow(at + Vector2(9, -7), turn, 9.0, Ui.AMBER if u.wind > 9.0 else Ui.DIM)
 	Ui.write(self, at + Vector2(24, 0), "%d" % roundi(u.wind), 21, Ui.AMBER if u.wind > 9.0 else Ui.TEXT, 0.0, Ui.bold)
-	return 92.0
+	return 74.0
 
 
 func _home(at: Vector2, u: Dictionary) -> void:
@@ -167,7 +171,7 @@ static func _power(u: Dictionary) -> Color:
 func _state(u: Dictionary) -> Array:
 	if u.harm != null:
 		return [Words.say("mode_harmed"), Ui.DANGER]
-	if u.control < 0.05:
+	if u.control <= 0.0:
 		return ["%s %s" % [Words.say("mode_lost"), Ui.clock(u.silent)], Ui.DANGER]
 	if u.service != null:
 		return ["%s %s" % [Words.say("mode_service"), Ui.clock(u.service)], Ui.AMBER]

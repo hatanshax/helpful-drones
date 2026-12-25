@@ -10,6 +10,7 @@ var _refusal: Control
 var _drift: Control
 var _sticks: Control
 var _insets: Array[Control] = []
+var _views: Control
 
 ## From the edge of the screen, between parts, and up to where the views leave off, on the canvas.
 const EDGE := 24.0
@@ -37,10 +38,10 @@ func _init(desk: Desk) -> void:
 	_put(Clock.new(desk), Vector2.ZERO, Vector2(28, 18), Vector2(300, 60))
 	_put(cases, Vector2(1, 0), Vector2(-416, 18), Vector2(396, 700))
 	_put(_small, Vector2(0, 1), Vector2(24, -312), Vector2(288, 288))
-	_put(Views.new(desk), Vector2.ONE, Vector2(-424, -EDGE - Views.SIDE), Vector2(400, Views.SIDE))
+	_views = _put(Views.new(desk), Vector2.ONE, Vector2.ZERO, Vector2.ZERO)
 	for i in Rig.SMALL:
 		_insets.append(_put(Inset.new(desk, i), Vector2.ONE, Vector2.ZERO, Vector2.ZERO))
-	_put(Strip.new(desk), Vector2(0.5, 1), Vector2(-520, -112), Vector2(1040, 88))
+	_put(Strip.new(desk), Vector2(0.5, 1), Vector2(-540, -112), Vector2(1080, 88))
 	_put(Step.new(desk), Vector2(0.5, 1), Vector2(-450, -218), Vector2(900, 90))
 	_put(Instruction.new(desk), Vector2(0.5, 1), Vector2(-480, -268), Vector2(960, 140))
 	_refusal = _put(Refusal.new(desk), Vector2(0.5, 1), Vector2(-450, -218), Vector2(900, 34))
@@ -85,8 +86,9 @@ func _sort() -> void:
 func _stack() -> void:
 	var many := _desk.deck.units.size()
 	var ways := _desk.deck.views().size()
-	var wide := minf(400.0, (size.x - Strip.span(many)) * 0.5 - EDGE - 1.5 * GAP)
+	var wide := minf(400.0, size.x - EDGE - Strip.reach(many, size.x).y - GAP)
 	var high := roundf(wide * 9.0 / 16.0)
+	_hang(_views, EDGE, Vector2(wide, Views.SIDE))
 	for i in _insets.size():
 		_hang(_insets[i], ABOVE + (high + GAP) * i, Vector2(wide, high))
 	var most := maxi(many - 1, int(ways > 1))
@@ -140,6 +142,8 @@ func _point(at: Vector2) -> void:
 
 func _point_at_world(at: Vector2) -> void:
 	if _desk.rig.is_through():
+		if not Feed.arrives(_desk.deck.seer()):
+			return
 		var hit := Osd.hit(Rect2(Vector2.ZERO, size), _desk.deck.seer(), at)
 		if hit:
 			_desk.session.order({ do = "pin", mark = "person", at = hit.at })

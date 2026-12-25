@@ -47,6 +47,8 @@ func _draw() -> void:
 		Osd.sightings(self, rect, u)
 	else:
 		Glyph.draw(self, "link", rect.get_center(), 40, Ui.DANGER)
+		if u.dark > 1.0:
+			Ui.write(self, rect.get_center() + Vector2(0, 46), Ui.clock(u.dark), 20, Ui.TEXT, 0.5, Ui.bold)
 	var mine := _index() == desk.deck.unit
 	if mine and desk.deck.source != desk.deck.unit:
 		# Whoever pushes the sticks now moves what shows here, and not what fills the screen.
@@ -56,8 +58,10 @@ func _draw() -> void:
 		draw_rect(rect, Color(Ui.INK, 0.9), false, 3.0)
 	if desk.rig.is_through():
 		var colour := Ui.OWN if mine else Ui.TEXT
-		Glyph.cast(self, u.model, Vector2(20, 20), 24, colour)
-		Ui.cast(self, Vector2(38, 26), Words.pick(u.name), 17, colour, 0.0, Ui.bold)
+		var name := Words.pick(u.name)
+		Ui.panel(self, Rect2(6, 6, Ui.wide(name, 17, Ui.bold) + 42.0, 28), Color(Ui.INK, 0.72), 6)
+		Glyph.draw(self, u.model, Vector2(21, 20), 22, colour)
+		Ui.write(self, Vector2(38, 26), name, 17, colour, 0.0, Ui.bold)
 	if u.camera.zoom > 1.05:
 		Ui.cast(self, Vector2(size.x - 12, size.y - 12), "%.1f×" % u.camera.zoom, 17, Ui.TEXT, 1.0, Ui.bold)
 	if u.camera.thermal:

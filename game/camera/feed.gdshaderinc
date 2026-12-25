@@ -55,6 +55,6 @@ vec3 feed_colour(vec3 c, vec2 uv, vec2 size, float time) {
 	vec2 block = floor(uv * size / 32.0);
 	c = mix(c, vec3(dot(c, vec3(0.3, 0.6, 0.1))), bad * 0.5);
 	c = mix(c, floor(c * 7.0 + 0.5) / 7.0, step(1.0 - bad * 0.7, feed_hash(block + beat * 1.7)) * 0.8);
-	if (quality < 0.03) c = vec3(0.035) + n * 0.05;
+	if (quality <= 0.0) c = vec3(0.035) + n * 0.05;
 	return c;
 }

@@ -82,6 +82,12 @@ func _draw_nose(u: Dictionary) -> void:
 		if _camera.is_position_behind(corner - _off):
 			return
 		shape.append(_camera.unproject_position(corner - _off))
+	var area := 0.0
+	for i in shape.size():
+		area += shape[i - 1].cross(shape[i])
+	# From far away or from the side there is next to nothing left of it.
+	if absf(area) < 12.0:
+		return
 	draw_colored_polygon(shape, Color(Ui.OWN, 0.85))
 	shape.append(shape[0])
 	draw_polyline(shape, Color(Ui.INK, 0.7), 1.5, true)

@@ -3,8 +3,6 @@ class_name Feed extends ColorRect
 ## displays: where they are hidden, a dead link must not show what is really there.
 
 const SHADER := preload("feed_screen.gdshader")
-## Below this quality of the link nothing arrives; `feed.gdshaderinc` blackens the picture then.
-const DEAD := 0.03
 
 var _rig: Rig
 var _deck: Deck
@@ -30,11 +28,11 @@ func _process(_delta: float) -> void:
 
 ## Whether a vehicle sends a picture at all.
 static func arrives(u: Dictionary) -> bool:
-	return not u.harm and u.video >= DEAD
+	return not u.harm and u.dark <= 0.0
 
 
 ## Makes a picture look like that of a vehicle's camera at this moment.
 static func tune(look: ShaderMaterial, u: Dictionary) -> void:
 	look.set_shader_parameter("thermal", u.camera.thermal)
-	look.set_shader_parameter("quality", 0.0 if u.harm else u.video)
+	look.set_shader_parameter("quality", u.video if arrives(u) else 0.0)
 	look.set_shader_parameter("zoom", u.camera.zoom)

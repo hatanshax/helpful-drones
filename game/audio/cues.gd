@@ -22,6 +22,7 @@ var _players: Array[AudioStreamPlayer] = []
 var _warning := AudioStreamPlayer.new()
 var _hushed := false
 var _low := {}
+var _dark := {}
 ## Whether the large map was open.
 var _spread := false
 
@@ -44,7 +45,8 @@ func _init(session: Session, deck: Deck) -> void:
 	session.boarded.connect(_watch)
 	session.opening.connect(func(_s: String) -> void:
 		_hushed = false
-		_low.clear())
+		_low.clear()
+		_dark.clear())
 	deck.unit_changed.connect(func(_i: int) -> void:
 		if manned:
 			play("tick"))
@@ -110,6 +112,11 @@ func _watch(board: Dictionary) -> void:
 		if low and not _low.get(u.id, false):
 			play("alarm_battery")
 		_low[u.id] = low
+		# Its picture is gone, though it still hears. When it does not, the facts say so.
+		var dark: bool = u.control > 0.0 and not Feed.arrives(u)
+		if dark and not _dark.get(u.id, false) and _deck.view == Deck.View.EYE and u.id == _deck.seer().get("id"):
+			play("alarm_link")
+		_dark[u.id] = dark
 	# The warning sounds until the ground moves.
 	var warns: bool = board.shake != null and board.shake > 0.0 and board.shake < 25.0 and _session.speed > 0.0
 	if warns and not _warning.playing:

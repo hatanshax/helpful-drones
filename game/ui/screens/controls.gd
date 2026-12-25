@@ -8,6 +8,7 @@ const GROUPS := [
 ]
 const MOUSE := [["key_point", "mouse_left"], ["key_look", "mouse_right"], ["key_zoom", "mouse_wheel"]]
 const STICKS := { 1: [["key_move", "L ↕  R ↔"], ["key_rise", "R ↕"], ["key_turn", "L ↔"]], 2: [["key_move", "R ✥"], ["key_rise", "L ↕"], ["key_turn", "L ↔"]] }
+const EYES := [["key_look", "LB  R ✥"], ["key_zoom", "LT  RT"]]
 
 var _settings: Settings
 
@@ -56,7 +57,7 @@ class Sheet extends Control:
 		x = 0.0
 		Glyph.draw(self, "pad", Vector2(22, LINE * 10.6), 38)
 		var at := 190.0
-		for s: Array in STICKS[sticks]:
+		for s: Array in STICKS[sticks] + EYES:
 			at += Ui.write(self, Vector2(at, LINE * 10.6 + 7), s[1], 20, Ui.TEXT, 0.0, Ui.bold) + 14.0
 			at += Ui.write(self, Vector2(at, LINE * 10.6 + 7), Words.say(s[0]), 20, Ui.DIM) + 44.0
 

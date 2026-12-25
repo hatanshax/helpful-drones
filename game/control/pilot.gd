@@ -129,7 +129,7 @@ func _look(delta: float) -> void:
 ## while the hand is on it.
 func aim() -> Vector2:
 	var now := Time.get_ticks_msec() / 1000.0
-	if now - _aimed > 0.4:
+	if now - _aimed > 0.4 + _session.late:
 		var c: Dictionary = _deck.seer().camera
 		_aim = Vector2(c.yaw, c.pitch)
 	_aimed = now
@@ -162,10 +162,12 @@ func _straighten() -> void:
 	if u.id != _deck.id():
 		_session.order({ do = "watch", unit = u.id, whom = _deck.id() })
 		return
-	# With the lens wide open. Once it looks there, on to what one needs next: straight down for landing, astern for backing out.
+	# With the lens wide open. Once it looks there, on to what one needs next: straight down for landing, astern for backing out. While
+	# water runs it goes where the camera looks.
 	var flies: bool = "mode" in u
 	var ahead := Vector2(0.0, -0.35 if flies else -0.2)
-	var there: bool = u.camera.on == null and absf(u.camera.yaw) < 0.1 and absf(u.camera.pitch - ahead.y) < 0.1
+	var c: Dictionary = u.camera
+	var there: bool = c.on == null and c.pan == 0.0 and c.zoom < 1.05 and absf(c.yaw) < 0.1 and absf(c.pitch - ahead.y) < 0.1 and not (u.nozzle and u.nozzle.open)
 	_aim = (Vector2(0.0, -PI * 0.5) if flies else Vector2(PI, ahead.y)) if there else ahead
 	_session.order({ do = "look", unit = u.id, yaw = _aim.x, pitch = _aim.y, fov = PI })
 
@@ -242,4 +244,4 @@ func _do(action: String, u: Dictionary) -> void:
 		"faster": _session.speed = minf(_session.speed * 2.0, 4.0) if _session.speed > 0.0 else 1.0
 		"slower": _session.speed = maxf(_session.speed * 0.5, 0.5)
 		"point": pointed.emit(get_viewport().get_visible_rect().size * 0.5)
-		_: _deck.unit = int(action.right(1)) - 1
+		"unit_1", "unit_2", "unit_3": _deck.unit = int(action.right(1)) - 1

@@ -20,6 +20,8 @@ const MOST := 2.8
 const SENSE := 0.00125
 
 var environment := Environment.new()
+## Cameras open up in the shade and close in the sun.
+var exposure := CameraAttributesPractical.new()
 var sun := DirectionalLight3D.new()
 ## Light on level ground, for things that cannot ask the sky.
 var day := Color.WHITE
@@ -32,6 +34,7 @@ var _material := ShaderMaterial.new()
 
 func _ready() -> void:
 	_holder.environment = environment
+	_holder.camera_attributes = exposure
 	add_child(_holder)
 	add_child(sun)
 
@@ -103,15 +106,12 @@ func build(weather: Dictionary) -> void:
 	e.sdfgi_bounce_feedback = 0.4
 	e.sdfgi_y_scale = Environment.SDFGI_Y_SCALE_75_PERCENT
 
-	# Cameras open up in the shade and close in the sun.
-	var eye := CameraAttributesPractical.new()
-	eye.auto_exposure_enabled = true
-	eye.auto_exposure_scale = MIDDLE
+	exposure.auto_exposure_enabled = true
+	exposure.auto_exposure_scale = MIDDLE
 	# At dusk they open further.
-	eye.auto_exposure_min_sensitivity = MIDDLE / MOST / SENSE * minf(look.sky / 0.62, 1.0) ** 1.6
-	eye.auto_exposure_max_sensitivity = MIDDLE / LEAST / SENSE
-	eye.auto_exposure_speed = 1.5
-	_holder.camera_attributes = eye
+	exposure.auto_exposure_min_sensitivity = MIDDLE / MOST / SENSE * minf(look.sky / 0.62, 1.0) ** 1.6
+	exposure.auto_exposure_max_sensitivity = MIDDLE / LEAST / SENSE
+	exposure.auto_exposure_speed = 1.5
 
 	var up: float = facts.sun[1]
 	var way := Vector3(sin(bearing) * cos(up), sin(up), -cos(bearing) * cos(up))

@@ -14,6 +14,8 @@ uniform vec4 land = vec4(0.0, 0.0, 1.0, 1.0);
 uniform vec4 survey = vec4(0.0, 0.0, 1.0, 1.0);
 uniform vec4 pool = vec4(0.0, 0.0, 1.0, 1.0);
 uniform vec2 centre;
+// The bearing that is up, as its cosine and sine.
+uniform vec2 up = vec2(1.0, 0.0);
 uniform vec2 span = vec2(100.0);
 uniform vec2 size = vec2(100.0);
 uniform float radius = 8.0;
@@ -26,7 +28,8 @@ bool within(vec2 uv) {
 }
 
 void fragment() {
-	vec2 p = centre + (UV - 0.5) * vec2(1.0, -1.0) * span;
+	vec2 d = (UV - 0.5) * span;
+	vec2 p = centre + vec2(d.x * up.x - d.y * up.y, -d.x * up.y - d.y * up.x);
 	vec2 at = (p - land.xy) / land.zw;
 	vec3 c = vec3(0.055, 0.075, 0.088);
 	if (within(at)) {
@@ -61,7 +64,7 @@ void fragment() {
 			c = mix(c, blue * mix(0.85, 1.2, seen), smoothstep(0.04, 0.16, deep) * 0.92);
 		}
 	}
-	vec2 d = abs((UV - 0.5) * size) - size * 0.5 + radius;
-	float out_by = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - radius;
+	vec2 edge = abs((UV - 0.5) * size) - size * 0.5 + radius;
+	float out_by = length(max(edge, 0.0)) + min(max(edge.x, edge.y), 0.0) - radius;
 	COLOR = vec4(c, alpha * smoothstep(0.7, -0.7, out_by));
 }

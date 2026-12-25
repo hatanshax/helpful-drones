@@ -1,6 +1,6 @@
 class_name Views extends Part
 ## Everything there is to look at, with what is on the screen lit: whose picture, and from where. The key beside each group goes on
-## to the next.
+## to the next, and is left out where there is no room for it.
 
 const SIDE := 36.0
 const GAP := 8.0
@@ -25,17 +25,22 @@ func _draw() -> void:
 		return
 	var deck := desk.deck
 	var ways := deck.views()
-	var right := size.x
+	# From the right: the key, and what it goes through.
+	var groups: Array[Array] = []
 	if ways.size() > 1:
-		right = _draw_group(right, "view", ways.map(func(w: Deck.View) -> Dictionary:
-			return { icon = ICONS[w], colour = Ui.TEXT, lit = w == deck.view and deck.source == deck.unit, call = deck.look.bind(w) }))
+		groups.append([Bindings.label("view", deck.pad), ways.map(func(w: Deck.View) -> Dictionary:
+			return { icon = ICONS[w], colour = Ui.TEXT, lit = w == deck.view and deck.source == deck.unit, call = deck.look.bind(w) })])
 	if units.size() > 1:
-		_draw_group(right, "camera" if ways.size() > 1 else "view", range(units.size()).map(func(i: int) -> Dictionary:
-			return { icon = units[i].model, colour = Ui.OWN if i == deck.unit else Ui.TEXT, lit = i == deck.source, call = deck.look_through.bind(i) }))
+		groups.append([Bindings.label("camera" if ways.size() > 1 else "view", deck.pad), range(units.size()).map(func(i: int) -> Dictionary:
+			return { icon = units[i].model, colour = Ui.OWN if i == deck.unit else Ui.TEXT, lit = i == deck.source, call = deck.look_through.bind(i) })])
+	var whole: float = groups.reduce(func(sum: float, g: Array) -> float: return sum + g[1].size() * SIDE + Ui.key_wide(g[0], TYPE) + 6.0 + GAP, -GAP)
+	var right := size.x
+	for g in groups:
+		right = _draw_group(right, g[0] if whole <= size.x else "", g[1])
 
 
 ## Squares side by side and the key in front of them. Returns where the next group may end.
-func _draw_group(right: float, action: String, items: Array) -> float:
+func _draw_group(right: float, cap: String, items: Array) -> float:
 	var x := right - items.size() * SIDE
 	Ui.panel(self, Rect2(x, 0, items.size() * SIDE, SIDE), Color(Ui.INK, 0.72))
 	for i in items.size():
@@ -46,10 +51,10 @@ func _draw_group(right: float, action: String, items: Array) -> float:
 			Ui.panel(self, area.grow(-2.0), Color(1, 1, 1, 0.24 if item.lit else 0.10), 6)
 		Glyph.draw(self, item.icon, area.get_center(), 22, Color(item.colour, 1.0 if item.lit else 0.62))
 		_spots.append({ area = area, call = Callable() if item.lit else item.call })
-	var cap := Bindings.label(action, desk.deck.pad)
-	x -= Ui.key_wide(cap, TYPE) + 6.0
-	Ui.panel(self, Rect2(x, (SIDE - TYPE * 1.6) * 0.5, Ui.key_wide(cap, TYPE), TYPE * 1.6), Color(Ui.INK, 0.6), int(TYPE * 0.35))
-	Ui.key(self, Vector2(x, SIDE * 0.5), cap, TYPE)
+	if cap:
+		x -= Ui.key_wide(cap, TYPE) + 6.0
+		Ui.panel(self, Rect2(x, (SIDE - TYPE * 1.6) * 0.5, Ui.key_wide(cap, TYPE), TYPE * 1.6), Color(Ui.INK, 0.6), int(TYPE * 0.35))
+		Ui.key(self, Vector2(x, SIDE * 0.5), cap, TYPE)
 	return x - GAP
 
 

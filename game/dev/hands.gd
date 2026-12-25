@@ -13,12 +13,17 @@ func press(key: String) -> void:
 		if key.begins_with("pad "):
 			_push(key, down)
 		else:
-			var e := InputEventKey.new()
-			e.keycode = OS.find_keycode_from_string(key)
-			e.physical_keycode = e.keycode
-			e.pressed = down
-			Input.parse_input_event(e)
+			hold(key, down)
 		await get_tree().create_timer(0.08).timeout
+
+
+## Presses a key of the keyboard, or lets it go.
+func hold(key: String, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = OS.find_keycode_from_string(key)
+	e.physical_keycode = e.keycode
+	e.pressed = down
+	Input.parse_input_event(e)
 
 
 func _push(button: String, down: bool) -> void:

@@ -5,6 +5,8 @@ class_name Compass extends Part
 const SPAN := 120.0
 const LETTERS := [["北", "N"], ["北東", "NE"], ["東", "E"], ["南東", "SE"], ["南", "S"], ["南西", "SW"], ["西", "W"], ["北西", "NW"]]
 const PINS := 58.0
+## Whoever pushes ahead with the picture turned further aside than this does not see where that leads, degrees.
+const ASIDE := 12.0
 
 var _now := 0.0
 ## Where the picture is taken from.
@@ -38,7 +40,7 @@ func _draw() -> void:
 	_from = desk.rig.place()
 	_draw_pins(board(), u)
 	if desk.rig.is_through():
-		_draw_nose(u.heading)
+		_draw_nose(u)
 
 
 ## Round the bearing, which stays in the middle, and in front of it whose picture this is, if it could be another's.
@@ -55,13 +57,14 @@ static func _name(u: Dictionary) -> String:
 
 
 ## What the sticks call ahead. In a picture taken to the side, or by another vehicle, that is not where one looks.
-func _draw_nose(heading: float) -> void:
-	var off := wrapf(heading - _now, -180.0, 180.0)
-	var aside := absf(off) > SPAN * 0.5
-	var at := Vector2(clampf(_x(_now + off), 10.0, size.x - 10.0), 41.0)
+func _draw_nose(u: Dictionary) -> void:
+	var off := wrapf(u.heading - _now, -180.0, 180.0)
+	var beyond := absf(off) > SPAN * 0.5
+	var at := Vector2(clampf(_x(_now + off), 14.0, size.x - 14.0), 41.0)
+	var big := 1.0 + 0.6 * pulse() if u.hands.x > 0.05 and absf(off) > ASIDE and desk.deck.source == desk.deck.unit else 1.0
 	var shape := PackedVector2Array()
 	for p: Vector2 in [Vector2(-9, -6), Vector2(9, -6), Vector2(0, 7)]:
-		shape.append(at + p.rotated(-signf(off) * PI * 0.5 if aside else 0.0))
+		shape.append(at + p.rotated(-signf(off) * PI * 0.5 if beyond else 0.0) * big)
 	draw_colored_polygon(shape, Ui.OWN)
 	shape.append(shape[0])
 	draw_polyline(shape, Color(Ui.INK, 0.8), 1.5, true)

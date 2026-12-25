@@ -1,5 +1,6 @@
 class_name Chart extends Part
-## The shared map, small in the corner or large on request.
+## The shared map: small in the corner, round the vehicle whose picture it is and turned the way that looks, or large on request,
+## north up.
 
 ## Somebody clicked on a place (Godot's axes), at this point of the screen.
 signal pointed(place: Vector3, screen: Vector2)
@@ -13,14 +14,19 @@ var large := false
 ## Middle of the picture, metres east and north, and metres from there to the upper edge.
 var centre := Vector2.ZERO
 var reach := 95.0
+## The bearing that is up, radians.
+var up := 0.0
 
 var _land := ColorRect.new()
+## The houses, in metres east and north: drawn once, and moved with the rest.
+var _town := Node2D.new()
 var _over := Control.new()
 var _material := ShaderMaterial.new()
 var _twin: ImageTexture
 var _press := Vector2.INF
 var _moved := false
 var _scenery := {}
+var _ruins := []
 ## What marks and names cover already.
 var _taken: Array[Rect2] = []
 
@@ -36,8 +42,10 @@ func _init(desk_: Desk, large_ := false) -> void:
 	_land.mouse_filter = MOUSE_FILTER_IGNORE
 	_over.set_anchors_preset(PRESET_FULL_RECT)
 	_over.mouse_filter = MOUSE_FILTER_IGNORE
+	_town.draw.connect(_draw_town)
 	_over.draw.connect(_draw_over)
 	add_child(_land)
+	add_child(_town)
 	add_child(_over)
 	pause = 0.05
 
@@ -45,6 +53,8 @@ func _init(desk_: Desk, large_ := false) -> void:
 func open(scenery: Dictionary) -> void:
 	_scenery = scenery
 	_twin = null
+	_ruins = []
+	_town.queue_redraw()
 	var g: Dictionary = scenery.ground
 	var world := desk.world
 	for picture: Array in [["heights", world.ground.heights], ["kinds", world.ground.kinds], ["paint", world.ground.paint], ["woods", world.ground.woods], ["water", null], ["twin", null]]:
@@ -89,22 +99,56 @@ func picture(pictures: Dictionary) -> void:
 		_material.set_shader_parameter("water", desk.world.water.picture)
 
 
+## From metres east and north to this picture.
+func _fit() -> Transform2D:
+	var scale_ := size.y * 0.5 / reach
+	return Transform2D(-up, Vector2(scale_, -scale_), 0.0, size * 0.5) * Transform2D(0.0, -centre)
+
+
 func on_screen(p: Vector2) -> Vector2:
-	return size * 0.5 + (p - centre) * Vector2(1, -1) * (size.y * 0.5 / reach)
+	return _fit() * p
 
 
 func in_world(v: Vector2) -> Vector2:
-	return centre + (v - size * 0.5) * Vector2(1, -1) * (reach / (size.y * 0.5))
+	return _fit().affine_inverse() * v
+
+
+func _process(delta: float) -> void:
+	if not large and is_visible_in_tree():
+		var turn := angle_difference(up, _way())
+		if absf(turn) > 0.003:
+			# Everything on it may wait a little, but it turns as smoothly as the picture.
+			up += turn * (1.0 - exp(-delta * 14.0))
+			_wait = 0.0
+	super(delta)
+
+
+## The way the picture looks. While a camera goes round and round, that is where its vehicle has its nose.
+func _way() -> float:
+	var u := desk.deck.seer()
+	var circling: bool = desk.rig.is_through() and u and u.camera.pan != 0.0
+	return deg_to_rad(u.heading if circling else desk.rig.heading())
 
 
 func _draw() -> void:
-	var u := desk.deck.mine()
+	var u := desk.deck.seer()
 	if u and not large:
 		centre = centre.lerp(Enu.flat(u.at), 0.35)
 	_material.set_shader_parameter("size", size)
+	_material.set_shader_parameter("up", Vector2.from_angle(up))
 	_material.set_shader_parameter("centre", centre)
 	_material.set_shader_parameter("span", Vector2(size.x / size.y, 1.0) * reach * 2.0)
+	_town.transform = _fit()
+	var ruins: Array = board().get("ruins", []).map(func(r: Dictionary) -> String: return r.id)
+	if ruins != _ruins:
+		_ruins = ruins
+		_town.queue_redraw()
 	_over.queue_redraw()
+
+
+func _draw_town() -> void:
+	for h: Dictionary in _scenery.get("buildings", []):
+		_town.draw_colored_polygon(PackedVector2Array(h.outline.map(Enu.flat)), Color(Ui.ACCENT, 0.75) if h.id in _ruins else Color(0.62, 0.67, 0.69, 0.9))
 
 
 func _draw_over() -> void:
@@ -112,16 +156,6 @@ func _draw_over() -> void:
 	if b.is_empty() or _scenery.is_empty():
 		return
 	_taken.clear()
-	var ruins: Array = b.ruins.map(func(r: Dictionary) -> String: return r.id)
-	var near := Rect2(Vector2.ZERO, size).grow(30.0)
-	for h: Dictionary in _scenery.buildings:
-		if not near.has_point(on_screen(Enu.flat(h.at))):
-			continue
-		var points := PackedVector2Array()
-		for p: Array in h.outline:
-			points.append(on_screen(Enu.flat(p)))
-		var down: bool = h.id in ruins
-		_over.draw_colored_polygon(points, Color(Ui.ACCENT, 0.75) if down else Color(0.62, 0.67, 0.69, 0.9))
 	_draw_sectors(b)
 	if b.blaze:
 		_draw_blaze(b.blaze)
@@ -156,6 +190,7 @@ func _draw_over() -> void:
 	for i in b.units.size():
 		_draw_unit(b.units[i], i == desk.deck.unit)
 	if not large:
+		_draw_north()
 		return
 	# Whom it is about first; what finds no room is left out.
 	for p: Dictionary in waiting:
@@ -170,6 +205,14 @@ func _draw_over() -> void:
 	var wide := step * size.y * 0.5 / reach
 	_over.draw_polyline(PackedVector2Array([Vector2(20, size.y - 28), Vector2(20, size.y - 20), Vector2(20 + wide, size.y - 20), Vector2(20 + wide, size.y - 28)]), Ui.TEXT, 2.0, true)
 	Ui.cast(_over, Vector2(20 + wide * 0.5, size.y - 30), Ui.metres(step), 15, Ui.TEXT, 0.5)
+
+
+## Where north is while something else is up: at the edge, over there.
+func _draw_north() -> void:
+	var way := Vector2.UP.rotated(-up)
+	var room := size * 0.5 - Vector2(14, 14)
+	var at := size * 0.5 + way * minf(room.x / maxf(absf(way.x), 0.001), room.y / maxf(absf(way.y), 0.001))
+	Ui.cast(_over, at + Vector2(0, 6), "N", 17, Ui.TEXT, 0.5, Ui.bold)
 
 
 func _draw_sectors(b: Dictionary) -> void:
@@ -266,7 +309,7 @@ func _draw_view() -> void:
 	if u.is_empty() or u.camera.pitch < -1.5:
 		return
 	var at := on_screen(Enu.flat(u.at))
-	var turn: float = deg_to_rad(u.heading) - u.camera.yaw - PI * 0.5
+	var turn: float = deg_to_rad(u.heading) - u.camera.yaw - PI * 0.5 - up
 	var half: float = atan(tan(u.camera.fov * 0.5) * 1.78)
 	var far := minf(size.y * 0.42, 60.0 * size.y * 0.5 / reach)
 	var fan := PackedVector2Array([at])
@@ -280,7 +323,7 @@ func _draw_view() -> void:
 
 func _draw_unit(u: Dictionary, mine: bool) -> void:
 	var at := on_screen(Enu.flat(u.at))
-	var turn := deg_to_rad(u.heading) - PI / 2
+	var turn := deg_to_rad(u.heading) - PI / 2 - up
 	var long := 13.0 if mine else 10.0
 	var shape := PackedVector2Array()
 	for p: Vector2 in [Vector2(1.0, 0.0), Vector2(-0.75, 0.72), Vector2(-0.35, 0.0), Vector2(-0.75, -0.72)]:

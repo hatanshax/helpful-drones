@@ -96,12 +96,12 @@ func _open(scenery: Dictionary) -> void:
 	var stand := Enu.point(scenery.scenario.base)
 	rig.stand = stand + Vector3.UP * world.ground.height(stand)
 	_dress()
-	sound.open(scenery)
+	sound.open(scenery, rig.stand)
 
 
 ## Gives the place as much detail as the settings allow.
 func _dress() -> void:
-	rig.adopt(world.sky.environment, settings.read("graphics"))
+	rig.adopt(world.sky.environment, world.sky.exposure, settings.read("graphics"))
 	Quality.set_place(settings.read("graphics"), world)
 
 
@@ -109,6 +109,7 @@ func _draw(frame: Dictionary, span: float) -> void:
 	deck.frame = frame
 	var delta := get_process_delta_time()
 	rig.draw(delta)
+	session.late = rig.age()
 	director.draw(delta)
 	world.draw(frame, span, rig.cameras())
 	course.draw(frame, deck.units)

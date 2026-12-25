@@ -32,6 +32,9 @@ var assisted := true:
 		assisted = v
 		_seat()
 var scenario := ""
+## How old the pictures are by which somebody steers, seconds. Whether they come late or the hand does is all the same to that hand, so
+## it is orders that wait, and everything on the screen stays together.
+var late := 0.0
 
 var _simulation := Simulation.new()
 var _missions := []
@@ -39,6 +42,8 @@ var _live := false
 var _time := 0.0
 ## When something a hand does was last refused.
 var _balked := -INF
+## Orders on their way, each with the time at which it leaves.
+var _post: Array[Array] = []
 
 
 ## Lets programs outside join whatever mission is on, at `HOST:PORT` or a port for this computer alone. Tells where.
@@ -70,6 +75,7 @@ func open(name_: String, demonstration := false) -> void:
 
 func close() -> void:
 	_simulation.close()
+	_post.clear()
 	_live = false
 	scenery = {}
 	board = {}
@@ -81,7 +87,20 @@ func is_running() -> bool:
 
 
 func order(what: Dictionary) -> void:
-	_simulation.order(what)
+	var due := _now() + late / maxf(speed, 1.0)
+	# None overtakes another.
+	_post.append([maxf(due, _post.back()[0] if _post else due), what])
+	_deliver(_now())
+
+
+## Sends off what has waited for long enough by a moment.
+func _deliver(until: float) -> void:
+	while _post and _post[0][0] <= until:
+		_simulation.order(_post.pop_front()[1])
+
+
+static func _now() -> float:
+	return Time.get_ticks_msec() * 0.001
 
 
 ## The next step by the book for every vehicle: `step`, `person`, `place`, `at`, `orders`, `busy`; empty when it is done.
@@ -90,6 +109,7 @@ func advise() -> Array:
 
 
 func take(unit: int) -> void:
+	_deliver(INF)
 	_simulation.take(unit)
 
 
@@ -99,6 +119,7 @@ func _seat() -> void:
 
 ## Runs ahead without drawing; without `wait`, the board tells when it is there.
 func skip(seconds: float, wait := true) -> void:
+	_deliver(INF)
 	_simulation.skip(seconds, wait)
 
 
@@ -130,6 +151,7 @@ func _process(delta: float) -> void:
 		return
 	if scenery.is_empty() and not _begin():
 		return
+	_deliver(_now())
 	var frame := _simulation.frame(delta)
 	if not frame.is_empty():
 		var span := clampf(frame.time - _time, 0.0, 0.25)
@@ -147,9 +169,8 @@ func _process(delta: float) -> void:
 	for no: Dictionary in _simulation.refused():
 		# Moving a stick or a camera is an order sixty times a second: one word is enough.
 		if no.order.do in ["hands", "look", "zoom"]:
-			var now := Time.get_ticks_msec() * 0.001
-			var lately := now - _balked < 1.0
-			_balked = now
+			var lately := _now() - _balked < 1.0
+			_balked = _now()
 			if lately:
 				continue
 		refused.emit(no.order, no.refusal)

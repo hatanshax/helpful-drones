@@ -43,7 +43,7 @@ func _set_levels() -> void:
 	Mixer.set_levels(_settings.read("volume"), _settings.read("voices"), _settings.read("music"))
 
 
-func open(scenery: Dictionary) -> void:
+func open(scenery: Dictionary, stand: Vector3) -> void:
 	for m in _motors:
 		m.queue_free()
 	_motors.clear()
@@ -51,7 +51,7 @@ func open(scenery: Dictionary) -> void:
 		var m := Motor.new(unit)
 		_motors.append(m)
 		add_child(m)
-	_ear.open(scenery)
+	_ear.open(scenery, stand)
 	_ambience.open(scenery)
 	_happenings.open(scenery)
 	_time = 0.0
