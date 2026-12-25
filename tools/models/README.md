@@ -46,8 +46,8 @@ Hull half size 0.29 × 0.155 × 0.065 around z +0.035. Flippers: axles at x ±0.
 Camera centre 0.16, 0, 0.24 with the mast down, 0.75 higher with the mast up. Fire nozzle 0.30, 0, 0.26. Cargo tray behind the camera.
 
 Boat "Kawauso": length 2.6, beam 1.3, deck at z +0.22. Underside `z = -0.16 + 0.24 * max(0, (x-0.45)/0.85)² + 0.10 * |y|/0.65`.
-Jets at y ±0.32 in the stern. Camera centre 0.10, 0, 0.95 on a slim mast. People sit on deck at x 0.55, −0.20, −0.95 and y ±0.27
-(seat height z 0.24) and climb in over the low sides, so those stay clear.
+Jets at y ±0.32 in the stern. Camera centre 0.10, 0, 1.50 on a slim mast, above the heads of whoever sits before it. People sit on
+deck at x −0.45 and 0.55 and y ±0.27 (seat height z 0.24) and climb in over the low sides, so those stay clear.
 
 ## Moving nodes
 

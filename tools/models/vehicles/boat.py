@@ -11,11 +11,11 @@ from kit.model import HERE, Model
 from kit.paint import face, poly, rect
 
 BOTH = (HERE, flip("y"))
-EYE = np.array([0.10, 0.0, 0.95])
+EYE = np.array([0.10, 0.0, 1.50])  # over the heads of whoever sits in front of it
 DECK, SEAT, STERN, CONE = 0.22, 0.24, -1.17, -1.168  # height of the deck and of its pads, the transom, where the collar begins to taper
 ROUND, WAIST, TURN, TIP = 0.110, 0.540, 0.45, 1.175  # the collar: radius; its middle's distance from the keel, where it turns in, how far it reaches
 SPINE = 0.262  # top of the moulding along the middle of the deck
-ARM = 0.735  # height of the mast's crossarm
+ARM = EYE[2] - 0.215  # height of the mast's crossarm
 JET = np.array([-1.300, 0.320, -0.035])  # mouth of the left one
 ZOOM, HEAT = 0.0125, 0.0095
 WORDS = (-0.13, 53.0, 0.98, 0.104)  # the panel for the name: metres along the collar, degrees round it, length and width
@@ -262,16 +262,16 @@ def mast(m, body):
     body.mesh("hinge pin", "steel", lathe([(0, -0.0390), (0.0080, -0.0390), (0.0080, -0.0335), (0.0050, -0.0330), (0.0050, 0.0330), (0.0080, 0.0335), (0.0080, 0.0390), (0, 0.0390)], 14, "y", sharp=30), here @ move(z=SPINE + 0.0440))
     body.mesh("lock pin", "red", lathe([(0.0090, -0.0520), (0.0110, -0.0500), (0.0110, -0.0400), (0.0050, -0.0360)], 14, "y", sharp=30), here @ move(0.0120, 0, SPINE + 0.0180))
     body.solid("mast shoe", "charcoal", box(0.0250, 0.0240, 0.0330, 0.004).at(0, 0, SPINE + 0.0420).join(rod(0.0265, 0.0200, r=0.002).at(0, 0, SPINE + 0.0820), 0.004), 260, here, step=0.0013, reach=0.38)
-    body.mesh("mast tube", "white", lathe([(0.0215, SPINE + 0.09), (0.0215, 0.8420)], 30), here, weight=1.2)
+    body.mesh("mast tube", "white", lathe([(0.0215, SPINE + 0.09), (0.0215, EYE[2] - 0.1080)], 30), here, weight=1.2)
     body.mesh("strut", "black", lathe([(0.0110, 0.0100), (0.0120, 0.0110), (0.0120, 0.1500), (0.0105, 0.1520), (0.0050, 0.1530)], 16, sharp=30), look((-0.0200, 0, SPINE + 0.0100), (0.1010, 0, 0.2300)))
     body.mesh("strut rod", "steel", tube([(-0.0200, 0, SPINE + 0.0100), (0.0810, 0, SPINE + 0.2400)], 0.0048, 10))
     body.mesh("strut eye", "steel", lathe([(0, -0.0120), (0.0090, -0.0120), (0.0090, 0.0120), (0, 0.0120)], 14, "y", sharp=30), move(-0.0200, 0, SPINE + 0.0100), move(0.0780, 0, SPINE + 0.2400))
-    way = curve([(0.052, 0.012, SPINE), (0.060, 0.012, SPINE + 0.050), (0.0760, 0.006, SPINE + 0.120), (0.0745, 0, 0.480), (0.0745, 0, 0.690), (0.0800, 0, 0.7300)], 30)
+    way = curve([(0.052, 0.012, SPINE), (0.060, 0.012, SPINE + 0.050), (0.0760, 0.006, SPINE + 0.120), (0.0745, 0, 0.480), (0.0745, 0, ARM - 0.045), (0.0800, 0, ARM - 0.005)], 30)
     body.mesh("mast cable", "cable", tube(way, 0.0042, 8))
-    body.mesh("cable clip", "black", lathe([(0.0222, -0.005), (0.0232, -0.004), (0.0232, 0.004), (0.0222, 0.005)], 26, sharp=30), *[here @ move(z=z) for z in (0.440, 0.545, 0.650)])
+    body.mesh("cable clip", "black", lathe([(0.0222, -0.005), (0.0232, -0.004), (0.0232, 0.004), (0.0222, 0.005)], 26, sharp=30), *[here @ move(z=z) for z in np.linspace(0.440, ARM - 0.085, 6)])
 
-    arm = box(0.0150, 0.2550, 0.0100, 0.0060).join(box(0.0330, 0.0360, 0.0170, 0.005), 0.012).at(0, 0, ARM)
-    body.solid("crossarm", "charcoal", arm, 620, here, step=0.0014, reach=0.80)
+    arm = box(0.0150, 0.2550, 0.0100, 0.0060).join(box(0.0330, 0.0360, 0.0170, 0.005), 0.012)
+    body.solid("crossarm", "charcoal", arm, 620, here @ move(z=ARM), step=0.0014, reach=0.30)
     top = ARM + 0.0095
     for name, s in (("red", 1), ("green", -1)):
         at = here @ move(0, s * 0.2400, top)
@@ -289,17 +289,17 @@ def mast(m, body):
     fittings.lamp(body, *lamps, long=0.0450, fins=1)
     body.mesh("lamp bracket", "anodised", block(0.0200, 0.0160, 0.0400, 0.0020), *[here @ move(0.0080, y, ARM - 0.0230) for y in (0.0850, -0.0850)])
     m.mark("lamp_1", EYE * [1, 1, 0] + [0.0470, 0, ARM - 0.0420])
-    horn = here @ move(0.1450, 0, 0.6000) @ aim("x")
+    horn = here @ move(0.1450, 0, ARM - 0.135) @ aim("x")
     bell = [(0, -0.1200), (0.0290, -0.1200), (0.0320, -0.1180), (0.0320, -0.0820), (0.0290, -0.0790), (0.0200, -0.0760), (0.0215, -0.0500), (0.0290, -0.0280), (0.0440, -0.0100), (0.0620, -0.0020), (0.0640, 0.0010), (0.0620, 0.0030), (0.0420, -0.0060), (0.0250, -0.0260), (0.0160, -0.0500), (0, -0.0520)]
     body.mesh("horn", "white", lathe(bell, 40, sharp=30), horn, weight=1.2)
     body.mesh("horn plug", "charcoal", lathe([(0.0090, -0.0510), (0.0130, -0.0230), (0.0110, -0.0170), (0, -0.0150)], 20, sharp=60), horn)
-    body.solid("horn bracket", "anodised", rod(0.0260, 0.0140, r=0.002).join(box(0.0170, 0.0100, 0.0090, 0.002).at(0.0300, 0, 0), 0.004), 220, here @ move(z=0.6000), step=0.0012, reach=0.06)
+    body.solid("horn bracket", "anodised", rod(0.0260, 0.0140, r=0.002).join(box(0.0170, 0.0100, 0.0090, 0.002).at(0.0300, 0, 0), 0.004), 220, here @ move(z=ARM - 0.135), step=0.0012, reach=0.06)
 
-    body.mesh("mast head", "anodised", lathe([(0.0216, 0.8250), (0.0300, 0.8300), (0.0480, 0.8380), (0.0480, 0.8430), (0, 0.8430)], 36, sharp=30), here)
-    fittings.scanner(body, here @ move(z=0.8425), r=0.0480, h=0.0460)
-    way = fillet([(0.070, 0.7350), (0.0180, 0.7350), (0.0180, 1.0600)], [0, 0.030, 0], 6)
+    body.mesh("mast head", "anodised", lathe([(0.0216, -0.0180), (0.0300, -0.0130), (0.0480, -0.0050), (0.0480, 0), (0, 0)], 36, sharp=30), here @ move(z=EYE[2] - 0.1070))
+    fittings.scanner(body, here @ move(z=EYE[2] - 0.1075), r=0.0480, h=0.0460)
+    way = fillet([(0.070, ARM), (0.0180, ARM), (0.0180, EYE[2] + 0.1100)], [0, 0.030, 0], 6)
     body.mesh("light pole", "black", tube(np.stack([way[:, 0], 0 * way[:, 0], way[:, 1]], 1), 0.0060, 10))
-    at = move(0.0180, 0, 1.0580)
+    at = move(0.0180, 0, EYE[2] + 0.1080)
     body.mesh("pole foot", "charcoal", lathe([(0.0062, -0.0120), (0.0170, -0.0020), (0.0190, 0), (0.0190, 0.0060), (0.0160, 0.0070)], 24, sharp=30), at)
     body.mesh("nav white", "white light", lathe([(0.0160, 0.0065), (0.0160, 0.0330)], 24), at, material="light_nav")
     body.mesh("pole cap", "charcoal", lathe([(0.0150, 0.0325), (0.0190, 0.0330), (0.0190, 0.0370), (0.0150, 0.0410), (0, 0.0420)], 24, sharp=30), at)

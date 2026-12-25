@@ -390,7 +390,7 @@ impl Unit {
                 (Craft::Air(Box::new(Rotorcraft::new(world, Airframe::quad(), frame))), Eye::new(Vec3::new(0.20, 0.0, -0.13), true, (deg(2.4), deg(55.0)), (deg(-90.0), deg(30.0))))
             }
             Model::Crawler => (Craft::Ground(Box::new(Crawler::new(world, frame))), Eye::new(Vec3::new(0.16, 0.0, 0.24), false, (deg(12.0), deg(68.0)), (deg(-60.0), deg(70.0)))),
-            Model::Boat => (Craft::Sea(Box::new(Boat::new(world, frame).moor(world))), Eye::new(Vec3::new(0.10, 0.0, 0.95), true, (deg(6.0), deg(60.0)), (deg(-50.0), deg(30.0)))),
+            Model::Boat => (Craft::Sea(Box::new(Boat::new(world, frame).moor(world))), Eye::new(Vec3::new(0.10, 0.0, 1.50), true, (deg(6.0), deg(60.0)), (deg(-50.0), deg(30.0)))),
         };
         let nav = Nav { pos: frame.p, vel: Vec3::ZERO, q: frame.q, fix: Fix::Single, height: 0.0, touching: true };
         Self {
