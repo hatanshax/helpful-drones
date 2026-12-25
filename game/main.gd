@@ -109,7 +109,7 @@ func _draw(frame: Dictionary, span: float) -> void:
 	deck.frame = frame
 	var delta := get_process_delta_time()
 	rig.draw(delta)
-	session.late = rig.age()
+	session.late = deck.age()
 	director.draw(delta)
 	world.draw(frame, span, rig.cameras())
 	course.draw(frame, deck.units)

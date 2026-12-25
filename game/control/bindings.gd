@@ -13,6 +13,8 @@ const BUTTONS := {
 	lamp = JOY_BUTTON_DPAD_UP, speaker = JOY_BUTTON_DPAD_DOWN, drop = JOY_BUTTON_DPAD_LEFT, home = JOY_BUTTON_DPAD_RIGHT, map = JOY_BUTTON_BACK, menu = JOY_BUTTON_START,
 	mast = JOY_BUTTON_LEFT_STICK, point = JOY_BUTTON_RIGHT_STICK,
 }
+## On pages and in menus, for which Godot itself has the keyboard only.
+const PAGES := { ui_accept = [JOY_BUTTON_A], ui_cancel = [JOY_BUTTON_B, JOY_BUTTON_START] }
 ## What buttons are for while the one that aims the camera is held.
 const AIMING := { next_unit = "camera", view = "ahead" }
 const NAMES := {
@@ -20,7 +22,7 @@ const NAMES := {
 	KEY_COMMA: ",", KEY_PERIOD: ".", KEY_KP_PERIOD: ".", KEY_SEMICOLON: ";", KEY_COLON: ":", KEY_SLASH: "/", KEY_MINUS: "-", KEY_EXCLAM: "!",
 }
 const PADS := {
-	step = "A", halt = "B", thermal = "X", view = "Y", aim = "LB", next_unit = "RB", camera = "LB RB", ahead = "LB Y", lamp = "↑", speaker = "↓", drop = "←", home = "→", map = "⧉", menu = "≡", mast = "L3", point = "R3",
+	step = "A", halt = "B", thermal = "X", view = "Y", aim = "LB", next_unit = "RB", camera = "LB+RB", ahead = "LB+Y", lamp = "↑", speaker = "↓", drop = "←", home = "→", map = "⧉", menu = "≡", mast = "L3", point = "R3",
 }
 
 
@@ -32,15 +34,22 @@ static func install() -> void:
 		InputMap.action_add_event(action, e)
 	for action: String in BUTTONS:
 		_action(action)
-		var e := InputEventJoypadButton.new()
-		e.button_index = BUTTONS[action]
-		e.device = -1
-		InputMap.action_add_event(action, e)
+		_push(action, BUTTONS[action])
+	for action: String in PAGES:
+		for button: JoyButton in PAGES[action]:
+			_push(action, button)
 
 
 static func _action(action: String) -> void:
 	if not InputMap.has_action(action):
 		InputMap.add_action(action, 0.2)
+
+
+static func _push(action: String, button: JoyButton) -> void:
+	var e := InputEventJoypadButton.new()
+	e.button_index = button
+	e.device = -1
+	InputMap.action_add_event(action, e)
 
 
 ## A text with the keys it names, as in `{step}`.

@@ -12,7 +12,7 @@ func _draw() -> void:
 	if u.is_empty():
 		return
 	var mid := size * 0.5
-	if not Feed.arrives(u):
+	if u.dark > 0.0:
 		Glyph.draw(self, "link", mid + Vector2(0, -30), 56, Ui.DANGER)
 		var why := Words.say("mode_harmed" if u.harm else "no_picture")
 		Ui.write(self, mid + Vector2(0, 38), "%s  %s" % [why, Ui.clock(u.dark)] if u.dark > 1.0 else why, 26, Ui.TEXT, 0.5, Ui.bold)
@@ -61,9 +61,9 @@ static func bracket(rect: Rect2, s: Dictionary) -> Rect2:
 	return box.grow(maxf(5.0, (22.0 - minf(box.size.x, box.size.y)) * 0.5)).intersection(rect)
 
 
-## The sighting at a point of the picture, if there is one.
+## The sighting at a point of the picture that is not on the map yet, if there is one.
 static func hit(rect: Rect2, u: Dictionary, p: Vector2) -> Dictionary:
 	for s: Dictionary in u.sightings:
-		if bracket(rect, s).grow(6.0).has_point(p):
+		if not s.known and bracket(rect, s).grow(6.0).has_point(p):
 			return s
 	return {}

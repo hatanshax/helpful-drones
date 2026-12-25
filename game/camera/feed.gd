@@ -21,18 +21,14 @@ func _init(rig: Rig, deck: Deck) -> void:
 
 func _process(_delta: float) -> void:
 	var u := _deck.seer()
-	visible = _rig.is_through() and not u.is_empty()
+	# As long as such a picture is drawn, whatever page is over it or about to be.
+	visible = _rig.main.current and _deck.view == Deck.View.EYE and not u.is_empty()
 	if visible:
 		tune(_look, u)
-
-
-## Whether a vehicle sends a picture at all.
-static func arrives(u: Dictionary) -> bool:
-	return not u.harm and u.dark <= 0.0
 
 
 ## Makes a picture look like that of a vehicle's camera at this moment.
 static func tune(look: ShaderMaterial, u: Dictionary) -> void:
 	look.set_shader_parameter("thermal", u.camera.thermal)
-	look.set_shader_parameter("quality", u.video if arrives(u) else 0.0)
+	look.set_shader_parameter("quality", u.video if u.dark <= 0.0 else 0.0)
 	look.set_shader_parameter("zoom", u.camera.zoom)

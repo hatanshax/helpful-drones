@@ -113,7 +113,7 @@ func _watch(board: Dictionary) -> void:
 			play("alarm_battery")
 		_low[u.id] = low
 		# Its picture is gone, though it still hears. When it does not, the facts say so.
-		var dark: bool = u.control > 0.0 and not Feed.arrives(u)
+		var dark: bool = u.control > 0.0 and u.dark > 0.0
 		if dark and not _dark.get(u.id, false) and _deck.view == Deck.View.EYE and u.id == _deck.seer().get("id"):
 			play("alarm_link")
 		_dark[u.id] = dark

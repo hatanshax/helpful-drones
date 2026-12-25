@@ -49,7 +49,9 @@ func person(id: String) -> Array[Dictionary]:
 
 func report(id: int) -> Array[Dictionary]:
 	var r := _roster.report(id)
-	return [_go(r.at, "do_go"), _keep_looking(r.at), _choice("cross", Words.say("do_unmark"), [{ do = "unmark", report = id }])] as Array[Dictionary] if r else [] as Array[Dictionary]
+	if r.is_empty():
+		return []
+	return [_go(r.at, "do_go"), _keep_looking(r.at), _choice("cross", Words.say("do_unmark"), [{ do = "unmark", report = id }])]
 
 
 ## With a vehicle that shows in the picture.

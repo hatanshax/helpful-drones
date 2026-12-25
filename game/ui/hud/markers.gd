@@ -21,38 +21,38 @@ func _draw() -> void:
 		return
 	# Every place on the map is shown where the vehicle that takes the picture has to think it is.
 	_off = desk.rig.off()
-	if desk.deck.by_eye() or desk.rig.is_through() and not Feed.arrives(desk.deck.seer()):
+	if desk.deck.by_eye() or not desk.deck.shows():
 		if desk.deck.by_eye():
 			_draw_aim(u)
 		return
 	if Enu.distance(u.at, u.home) > 12.0:
-		_mark(Enu.point(u.home) + Vector3.UP, "home", Ui.TEXT, u, "", "")
+		_mark(Enu.point(u.home) + Vector3.UP, "home", Ui.TEXT, "", "")
 	for p: Array in b.landings:
-		_mark(_ground(p), "landing", Ui.TEXT, u, "", "")
+		_mark(_ground(p), "landing", Ui.TEXT, "", "")
 	for c: Dictionary in b.calls:
-		_mark(_ground(c.at) + Vector3.UP * 3.0, "call", Ui.AMBER, u, "", "")
+		_mark(_ground(c.at) + Vector3.UP * 3.0, "call", Ui.AMBER, "", "")
 	for c: Dictionary in b.clues:
 		# In the picture it has its brackets.
 		if b.time - c.time > 1.0:
-			_mark(Enu.point(c.at) + Vector3.UP, "clue", Ui.AMBER, u, "", "")
+			_mark(Enu.point(c.at) + Vector3.UP, "clue", Ui.AMBER, "", "")
 	for r: Dictionary in b.reports:
 		if r.mark != "person":
-			_mark(Enu.point(r.at) + Vector3.UP * 0.8, icon(r), Ui.AMBER, u, "report", r.id)
+			_mark(Enu.point(r.at) + Vector3.UP * 0.8, icon(r), Ui.AMBER, "report", r.id)
 		elif r.person == null:
-			_mark(Enu.point(r.at) + Vector3.UP * 1.4, icon(r), Ui.DIM, u, "report", r.id)
+			_mark(Enu.point(r.at) + Vector3.UP * 1.4, icon(r), Ui.DIM, "report", r.id)
 	for h: Dictionary in b.blaze.hot if b.blaze else []:
-		_mark(Enu.point(h.at), "fire", Ui.DANGER, u, "", "")
+		_mark(Enu.point(h.at), "fire", Ui.DANGER, "", "")
 	for i in b.units.size():
 		if i != desk.deck.source:
 			var mine: bool = i == desk.deck.unit
-			_mark(_unit(i) + Vector3.UP * 0.9, b.units[i].model, Ui.OWN if mine else Ui.MATE, u, "unit", i, mine)
+			_mark(_unit(i) + Vector3.UP * 0.9, b.units[i].model, Ui.OWN if mine else Ui.MATE, "unit", i, mine)
 	if desk.deck.source != desk.deck.unit:
 		_draw_nose(u)
 	for p: Dictionary in desk.roster.people():
 		if p.stage != "safe":
-			_mark(Enu.point(p.at) + Vector3.UP * 1.9, "person", Ui.TAGS.get(p.tag, Ui.TEXT), u, "person", p.id, desk.focus == p.id)
+			_mark(Enu.point(p.at) + Vector3.UP * 1.9, "person", Ui.TAGS.get(p.tag, Ui.TEXT), "person", p.id, desk.focus == p.id)
 	if b.visitor:
-		_mark(Enu.point(b.visitor) + Vector3.UP * 4.0, "helicopter", Ui.DANGER, u, "", "")
+		_mark(Enu.point(b.visitor) + Vector3.UP * 4.0, "helicopter", Ui.DANGER, "", "")
 	_draw_aim(u)
 
 
@@ -107,20 +107,20 @@ func _ground(p: Array) -> Vector3:
 	return at
 
 
-func _mark(at: Vector3, sign_: String, colour: Color, u: Dictionary, kind: String, id: Variant, strong := false) -> void:
+func _mark(at: Vector3, sign_: String, colour: Color, kind: String, id: Variant, strong := false) -> void:
 	if _camera.is_position_behind(at - _off):
 		return
 	var v := _camera.unproject_position(at - _off)
 	if not Rect2(Vector2.ZERO, size).grow(20.0).has_point(v) or covered.any(func(r: Rect2) -> bool: return r.has_point(v)):
 		return
-	var far := Enu.distance(u.at, Enu.back(at))
+	var far := Enu.distance(desk.deck.seer().at, Enu.back(at))
 	# Faint in front of one's nose, so as not to cover what it stands for.
 	var show := clampf((_camera.global_position.distance_to(at) - 3.0) / 6.0, 0.25, 0.95)
 	var s := (30.0 if strong else 23.0) * (1.0 if kind else 0.88)
 	var top := v - Vector2(0, s * 0.5 + 8.0)
 	draw_line(top + Vector2(0, s * 0.5), v, Color(colour, show * 0.8), 2.0, true)
 	Glyph.pin(self, sign_, top, s, Color(colour, show))
-	if far > 25.0 or strong and far > 1.0:
+	if far > 25.0 or strong and far > 1.0 and kind != "unit":
 		Ui.cast(self, top + Vector2(0, -s * 0.5 - 6.0), Ui.metres(far), 14, Color(Ui.TEXT, show * 0.9), 0.5)
 	if kind:
 		_spots.append({ at = top, kind = kind, id = id })

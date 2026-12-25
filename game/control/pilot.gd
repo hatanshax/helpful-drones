@@ -1,5 +1,5 @@
 class_name Pilot extends Node
-## Turns sticks, keys and mouse into orders for the vehicle in hand. Shows nothing.
+## Turns sticks, keys and mouse into orders for the vehicle in hand, and for the camera one looks through. Shows nothing.
 
 ## Someone clicked into the picture, in pixels.
 signal pointed(screen: Vector2)
@@ -86,8 +86,8 @@ func _drives() -> bool:
 func _sticks() -> Vector4:
 	var l := _stick(JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y)
 	var r := _stick(JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y)
-	# While it steers, it goes on steering until it has been let go once, whatever the other hand reaches for.
-	_lent = Input.is_action_pressed("aim") and (_lent or _drives() or r == Vector2.ZERO)
+	# What it does it goes on doing until it has been let go once, whatever the other hand reaches for or lets go of.
+	_lent = _lent and r != Vector2.ZERO or Input.is_action_pressed("aim") and (_drives() or r == Vector2.ZERO)
 	var keys := Vector4(Input.get_axis("back", "forward"), Input.get_axis("left", "right"), Input.get_axis("sink", "rise"), Input.get_axis("turn_left", "turn_right"))
 	if keys != Vector4.ZERO:
 		_deck.pad = false
@@ -233,8 +233,10 @@ func _do(action: String, u: Dictionary) -> void:
 		"quiet": _session.order({ do = "quiet", seconds = 20.0 })
 		"withdraw": _session.order({ do = "withdraw" })
 		"mast":
-			if u.model == "crawler":
-				_session.order({ do = "mast", unit = u.id, up = LOOKOUT if u.mast > 0.6 else 1.0 })
+			# That of the robot whose picture it is, or else of the one in hand.
+			var r := _deck.seer() if _deck.seer().model == "crawler" else u
+			if r.model == "crawler":
+				_session.order({ do = "mast", unit = r.id, up = LOOKOUT if r.mast > 0.6 else 1.0 })
 		"hose":
 			if u.nozzle:
 				_session.order({ do = "hose", unit = u.id, on = not (u.nozzle.open or u.nozzle.auto) })

@@ -15,6 +15,16 @@ func _process(delta: float) -> void:
 	visible = desk.rig.is_through() and not desk.deck.mine().is_empty()
 
 
+## How far a vehicle on tracks or on the water leans, whichever way, degrees.
+static func lean(u: Dictionary) -> float:
+	return rad_to_deg(Vector2(u.roll, u.pitch).length())
+
+
+static func tint(u: Dictionary) -> Color:
+	var limits: Array = LEANS[u.model]
+	return Ui.DANGER if lean(u) > limits[2] else (Ui.AMBER if lean(u) > limits[1] else Ui.TEXT)
+
+
 func _draw() -> void:
 	var u := desk.deck.mine()
 	if u.is_empty():
@@ -23,11 +33,16 @@ func _draw() -> void:
 	draw_circle(mid, RIM, Color(Ui.INK, 0.45), true, -1.0, true)
 	_draw_fan(mid, u)
 	draw_arc(mid, RIM, 0.0, TAU, 64, Color(Ui.TEXT, 0.6), 1.5, true)
-	_draw_slide(mid, u)
 	var shape := PackedVector2Array(CRAFT.map(func(p: Vector2) -> Vector2: return mid + p))
+	var rim := shape + PackedVector2Array([shape[0]])
+	if u.control <= 0.0:
+		# Hollow, as on the map: how it moves and leans by now nobody knows.
+		draw_polyline(rim, Color(Ui.INK, 0.8), 5.0, true)
+		draw_polyline(rim, Ui.OWN, 2.0, true)
+		return
+	_draw_slide(mid, u)
 	draw_colored_polygon(shape, Ui.OWN)
-	shape.append(shape[0])
-	draw_polyline(shape, Color(Ui.INK, 0.8), 1.5, true)
+	draw_polyline(rim, Color(Ui.INK, 0.8), 1.5, true)
 	if u.model in LEANS:
 		_draw_ball(mid, u)
 	_draw_walls(mid, u)
@@ -58,15 +73,12 @@ func _draw_slide(mid: Vector2, u: Dictionary) -> void:
 
 ## A ball in a bowl: it rolls to the low side.
 func _draw_ball(mid: Vector2, u: Dictionary) -> void:
-	var lean := Vector2(rad_to_deg(u.roll), rad_to_deg(u.pitch))
-	var limits: Array = LEANS[u.model]
 	# Lying in the middle it has nothing to tell, and hides the nose.
-	if lean.length() < 5.0:
+	if lean(u) < 5.0:
 		return
-	var at: Vector2 = mid + (lean / limits[0]).limit_length(1.0) * RIM
-	var colour := Ui.DANGER if lean.length() > limits[2] else (Ui.AMBER if lean.length() > limits[1] else Ui.TEXT)
+	var at := mid + Vector2(u.roll, u.pitch).normalized() * minf(lean(u) / LEANS[u.model][0], 1.0) * RIM
 	draw_circle(at, 7.5, Color(Ui.INK, 0.8), true, -1.0, true)
-	draw_circle(at, 6.0, colour, true, -1.0, true)
+	draw_circle(at, 6.0, tint(u), true, -1.0, true)
 
 
 func _draw_walls(mid: Vector2, u: Dictionary) -> void:

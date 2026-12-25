@@ -80,14 +80,28 @@ func _run() -> void:
 	get_tree().quit(1 if _ears.faults else 0)
 
 
-## The title and the pages it leads to.
+## The title and the pages it leads to, with the keyboard or with a pad.
 func _leaf(language: String) -> void:
 	_desk.settings.lend({ language = language, graphics = "low", fullscreen = false })
 	_stage.title()
+	await _comes("the title", _stage.menu.is_visible)
+	var buttons := _stage.menu.find_children("*", "Button", true, false)
+	buttons.filter(func(b: Node) -> bool: return b is Look.Switch)[0].grab_focus()
+	for on: bool in [true, false]:
+		await _hands.press("pad 0")
+		if _desk.settings.read("realistic") != on:
+			_ears.hear("the switch on the title page does not turn realistic mode %s" % ("on" if on else "off"))
+	# A click on another mission shows what it is about, and no more: on one below that which is open, then on one above it.
+	var before := _stage.menu.chosen()
+	var missions := buttons.filter(func(b: Node) -> bool: return b is Menu.MissionButton)
+	_hands.click(missions[-1 if language == "ja" else -2].get_global_rect().get_center())
+	await get_tree().create_timer(0.3).timeout
+	if _stage.menu.chosen() == before or not _stage.menu.visible:
+		_ears.hear("a click on a mission does not just open it")
 	for page: Array in [[_stage.options, _stage.menu.asked_settings], [_stage.controls, _stage.menu.asked_controls], [_stage.credits, _stage.menu.asked_credits]]:
 		page[1].emit()
 		await _comes("the page %s" % page[0].get_script().get_global_name(), page[0].is_visible)
-		await _hands.press("Escape")
+		await _hands.press("Escape" if language == "ja" else "pad 1")
 		await _comes("the title after %s" % page[0].get_script().get_global_name(), _stage.menu.is_visible)
 	print("pages in ", language)
 
@@ -98,8 +112,16 @@ func _play(m: Dictionary) -> void:
 	_lend(true)
 	_stage.play(m.name, Lesson.is_flown(m))
 	var session := _desk.session
-	if not await _comes(m.name, func() -> bool: return session.scenario == m.name and session.board and not _stage.veil.visible):
+	var up := func() -> bool: return session.scenario == m.name and session.board and not _stage.veil.visible
+	if not await _comes(m.name, up):
 		return
+	if m.units.size() == 1:
+		await _hands.press("Escape")
+		await _comes("the pause", _stage.pause.is_visible)
+		await _hands.press("Down")
+		await _hands.press("Enter")
+		if not await _comes("%s once more" % m.name, up):
+			return
 	session.speed = SPEED
 	var rounds := ROUNDS.duplicate()
 	var keys: Array[String] = []
@@ -149,18 +171,16 @@ func _lend(realistic: bool) -> void:
 ## With cameras alone, whatever is on the screen has been seen by one of them, or by the pilot of a test. This asks the camera that
 ## draws, not whoever decides about it.
 func _witness(frame: Dictionary, _span: float) -> void:
+	# On every page, and it comes on a moment after the camera.
+	var sent: bool = get_viewport().get_camera_3d() == _desk.rig.main and _desk.deck.view == Deck.View.EYE
+	_bare = _bare + 1 if sent and not _is_covered() else 0
+	if _bare == 5:
+		_ears.hear("a camera's picture as if nothing had sent it")
 	if not _desk.pilot.active:
 		return
 	_seen[[_desk.deck.view, _desk.deck.source]] = true
 	if _desk.rig.is_through() and _desk.deck.source in _desk.rig.small():
 		_ears.hear("the same picture twice")
-	if _desk.rig.is_through() and not _is_covered():
-		# It comes on a moment after the camera.
-		_bare += 1
-		if _bare == 5:
-			_ears.hear("a camera's picture as if nothing had sent it")
-	else:
-		_bare = 0
 	if (_desk.session.late > 0.0) != (_desk.settings.read("realistic") and _desk.rig.is_through()):
 		_ears.hear("orders wait %.1f s in view %d" % [_desk.session.late, _desk.deck.view])
 	if not _desk.settings.read("realistic"):
@@ -214,6 +234,11 @@ func _lean_over() -> void:
 		_ears.hear("both cameras see heat")
 	await _hands.press("Z")
 	await _comes("the vehicle in hand in the other's picture", func() -> bool: return deck.seer().camera.ward != null and deck.seer().camera.ward.unit == deck.id())
+	var menu: Popover = get_tree().root.find_children("*", "Control", true, false).filter(func(c: Node) -> bool: return c is Popover)[0]
+	menu.open(Vector2(600, 400), "", _desk.choices.unit.bind((deck.unit + 1) % deck.units.size()))
+	await _hands.press("pad 1")
+	if menu.visible:
+		_ears.hear("a pad does not close the menu beside a vehicle")
 	await _hands.press("Left")
 	await _comes("the other camera free again", func() -> bool: return deck.seer().camera.ward == null)
 	_hands.hold("W", true)

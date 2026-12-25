@@ -20,6 +20,9 @@ var _chosen := 0
 var _part := 0
 var _details: VBoxContainer
 var _list: VBoxContainer
+var _scroll: ScrollContainer
+## The click that opens a mission does not start it as well: what it is about is to be read first.
+var _unfolding := false
 
 
 ## `missions` are the heads of all scenarios.
@@ -53,18 +56,21 @@ func fill() -> void:
 	head.add_child(Look.label("Helpful Drones", 50, Ui.TEXT, Ui.bold))
 	body.add_child(head)
 	body.add_child(Look.space(8))
-	body.add_child(Look.toggle(Words.say("set_realistic"), "camera", _settings.read("realistic"), func(on: bool) -> void:
+	body.add_child(Look.Switch.new(Words.say("set_realistic"), "camera", _settings.read("realistic"), func(on: bool) -> void:
 		_settings.write("realistic", on)
 		_tell_best()))
 	body.add_child(Look.space(8))
 	_details = Look.column(14)
 	_list = Look.column(4)
-	body.add_child(Look.scrolled(_list, 755.0))
+	_scroll = Look.scrolled(_list, 762.0)
+	body.add_child(_scroll)
 	for i in _missions.size():
 		var apart := i > 0 and is_practice(_missions[i - 1]) and not is_practice(_missions[i])
 		var b := MissionButton.new(_missions[i], 24.0 if apart else 0.0)
 		b.focus_entered.connect(_choose.bind(i))
-		b.pressed.connect(func() -> void: _start(false))
+		b.pressed.connect(func() -> void:
+			if not _unfolding:
+				_start(false))
 		_list.add_child(b)
 	_tell_best()
 	_unfold(_chosen)
@@ -76,7 +82,7 @@ func fill() -> void:
 		b.add_theme_constant_override("icon_max_width", 22)
 		b.pressed.connect(item[2])
 		foot.add_child(b)
-	body.add_child(Look.space(26))
+	body.add_child(Look.space(19))
 	body.add_child(foot)
 
 
@@ -97,6 +103,7 @@ func _tell_best() -> void:
 func _choose(i: int) -> void:
 	if i == _chosen:
 		return
+	_unfolding = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 	_chosen = i
 	_part = 0
 	fault = ""
@@ -155,6 +162,20 @@ func _unfold(i: int) -> void:
 	if below != start:
 		for b: Control in below.get_parent().get_children():
 			b.focus_neighbor_bottom = b.get_path_to(start)
+	_reveal()
+
+
+## Brings what has unfolded into view, once it has found its place.
+func _reveal() -> void:
+	await get_tree().process_frame
+	if visible and _details.is_inside_tree():
+		_scroll.ensure_control_visible(_details)
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and not event.pressed:
+		# Once the button below the mouse has heard of it.
+		set_deferred("_unfolding", false)
 
 
 func back() -> void:
@@ -167,7 +188,7 @@ class MissionButton extends Button:
 		set(v):
 			open = v
 			queue_redraw()
-	const HIGH := 54.0
+	const HIGH := 50.0
 	var _head: Dictionary
 	var _best := -1.0
 	var _sign := ""

@@ -7,6 +7,10 @@ signal view_changed
 ## From behind the vehicle, through a vehicle's camera, or from where the pilot stands.
 enum View { CHASE, EYE, STAND }
 
+## How late pictures come, s: those of aircraft and boats, and those of robots.
+const LATE := 0.2
+const LATER := 0.3
+
 var units: Array = []
 ## The vehicle in hand. Its own picture comes with it, also to whoever asks for the one they have.
 var unit := 0:
@@ -108,7 +112,20 @@ func turn_source() -> void:
 	look_through((source + 1) % maxi(units.size(), 1))
 
 
-## Whether it is with the naked eye that one looks: nothing is written over what that sees, and it does not zoom.
+## How old the picture is by the time it shows, s, where there is nothing but such pictures. With a view from outside that would only
+## be a nuisance.
+func age() -> float:
+	if outside or view != View.EYE:
+		return 0.0
+	return LATER if seer().get("model") == "crawler" else LATE
+
+
+## Whether a picture is on the screen at all: one through a camera may not get here.
+func shows() -> bool:
+	return view != View.EYE or seer().get("dark", 0.0) <= 0.0
+
+
+## Whether it is with the naked eye that one looks. That does not zoom, and only the aids one has asked for are drawn over what it sees.
 func by_eye() -> bool:
 	return view == View.STAND and not outside
 

@@ -1,6 +1,6 @@
 class_name Views extends Part
 ## Everything there is to look at, with what is on the screen lit: whose picture, and from where. The key beside each group goes on
-## to the next, and is left out where there is no room for it.
+## to the next. Where there is no room for both, the one that leads outside and back stays.
 
 const SIDE := 36.0
 const GAP := 8.0
@@ -29,14 +29,16 @@ func _draw() -> void:
 	var groups: Array[Array] = []
 	if ways.size() > 1:
 		groups.append([Bindings.label("view", deck.pad), ways.map(func(w: Deck.View) -> Dictionary:
-			return { icon = ICONS[w], colour = Ui.TEXT, lit = w == deck.view and deck.source == deck.unit, call = deck.look.bind(w) })])
+			return { icon = ICONS[w], inside = units[deck.unit].model if w == Deck.View.CHASE else "", colour = Ui.TEXT, lit = w == deck.view and deck.source == deck.unit, call = deck.look.bind(w) })])
 	if units.size() > 1:
 		groups.append([Bindings.label("camera" if ways.size() > 1 else "view", deck.pad), range(units.size()).map(func(i: int) -> Dictionary:
-			return { icon = units[i].model, colour = Ui.OWN if i == deck.unit else Ui.TEXT, lit = i == deck.source, call = deck.look_through.bind(i) })])
-	var whole: float = groups.reduce(func(sum: float, g: Array) -> float: return sum + g[1].size() * SIDE + Ui.key_wide(g[0], TYPE) + 6.0 + GAP, -GAP)
+			return { icon = units[i].model, inside = "", colour = Ui.OWN if i == deck.unit else Ui.TEXT, lit = i == deck.source, call = deck.look_through.bind(i) })])
+	var room: float = groups.reduce(func(left: float, g: Array) -> float: return left - g[1].size() * SIDE - GAP, size.x + GAP)
 	var right := size.x
 	for g in groups:
-		right = _draw_group(right, g[0] if whole <= size.x else "", g[1])
+		var need := Ui.key_wide(g[0], TYPE) + 6.0
+		right = _draw_group(right, g[0] if need <= room else "", g[1])
+		room -= need
 
 
 ## Squares side by side and the key in front of them. Returns where the next group may end.
@@ -49,7 +51,10 @@ func _draw_group(right: float, cap: String, items: Array) -> float:
 		var hot := area.has_point(get_local_mouse_position())
 		if item.lit or hot:
 			Ui.panel(self, area.grow(-2.0), Color(1, 1, 1, 0.24 if item.lit else 0.10), 6)
-		Glyph.draw(self, item.icon, area.get_center(), 22, Color(item.colour, 1.0 if item.lit else 0.62))
+		var tint := Color(item.colour, 1.0 if item.lit else 0.62)
+		Glyph.draw(self, item.icon, area.get_center(), 24 if item.inside else 22, tint)
+		if item.inside:
+			Glyph.draw(self, item.inside, area.get_center(), 15, tint)
 		_spots.append({ area = area, call = Callable() if item.lit else item.call })
 	if cap:
 		x -= Ui.key_wide(cap, TYPE) + 6.0

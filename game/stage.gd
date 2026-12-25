@@ -62,8 +62,8 @@ func _ready() -> void:
 	debrief.left.connect(title)
 	_desk.pilot.asked_menu.connect(_stop)
 	_desk.pilot.asked_help.connect(func() -> void:
-		_stop()
-		_turn_to(controls, null))
+		if _stop():
+			_turn_to(controls, null))
 	_desk.session.opened.connect(_opened, CONNECT_DEFERRED)
 	_desk.session.failed.connect(_failed)
 
@@ -161,15 +161,17 @@ func _debrief() -> void:
 	turned.emit("debrief")
 
 
-func _stop() -> void:
+## Whether it does: not while the picture is still coming up.
+func _stop() -> bool:
 	if not _playing or veil.visible:
-		return
+		return false
 	_speed = _desk.session.speed if _desk.session.speed > 0.0 else _speed
 	_desk.session.speed = 0.0
 	_desk.pilot.active = false
 	_hud.hide()
 	pause.open()
 	turned.emit("pause")
+	return true
 
 
 func _resume() -> void:

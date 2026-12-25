@@ -99,7 +99,7 @@ func _gui_input(event: InputEvent) -> void:
 
 ## With the pad: up, down, A, B.
 func _input(event: InputEvent) -> void:
-	if not visible or not (event is InputEventJoypadButton or event is InputEventKey) or not event.is_pressed():
+	if not is_visible_in_tree() or not (event is InputEventJoypadButton or event is InputEventKey) or not event.is_pressed():
 		return
 	if event.is_action("ui_down"):
 		_row = posmod(_row + 1, _rows.size())

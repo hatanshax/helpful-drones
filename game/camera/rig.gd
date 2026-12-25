@@ -5,17 +5,18 @@ class_name Rig extends Node3D
 ## Cull mask bits: everything, and the marker by which surfaces know a camera that sees heat.
 const EVERYTHING := 0x7FFFF
 const HEAT := 1 << 19
-## Behind, above and how far ahead to look, in metres.
 ## Eyes above the ground, m, and how much a pilot who stands there takes in, degrees.
 const EYES := 1.62
 const GAZE := 47.0
+## Behind, above and how far ahead to look, in metres.
 const BOOMS := { hexa = [6.4, 2.1, 2.0], quad = [5.2, 1.7, 2.0], crawler = [2.3, 0.95, 0.9], boat = [6.0, 2.3, 3.0] }
+
+## Nearer than this nothing shows, m. Behind the boat's camera stands a pole that would hide whatever lies astern.
+const NEAR := 0.04
+const NEARS := { boat = 0.10 }
 
 ## Three vehicles are the most there are, and one of them has the whole picture.
 const SMALL := 2
-## How old a picture is by the time it shows, s: of an aircraft or a boat, and of a robot.
-const LATE := 0.2
-const LATER := 0.3
 
 var main := Camera3D.new()
 ## The small pictures.
@@ -57,7 +58,7 @@ func _init(deck: Deck, session: Session, world: World) -> void:
 
 
 func _ready() -> void:
-	main.near = 0.04
+	main.near = NEAR
 	main.far = 6000.0
 	main.cull_mask = EVERYTHING
 	add_child(main)
@@ -68,7 +69,7 @@ func _ready() -> void:
 		picture.msaa_3d = Viewport.MSAA_2X
 		add_child(picture)
 		var lens := Camera3D.new()
-		lens.near = 0.04
+		lens.near = NEAR
 		lens.far = 6000.0
 		picture.add_child(lens)
 		_lenses.append(lens)
@@ -130,13 +131,6 @@ func small() -> Array[int]:
 	return out
 
 
-## How old the picture is, where there is nothing but such pictures. With a view from outside that would only be a nuisance.
-func age() -> float:
-	if _deck.outside or not is_through() or _deck.seer().is_empty():
-		return 0.0
-	return LATER if _deck.seer().model == "crawler" else LATE
-
-
 ## Where the picture is taken from, as far as the station knows: east, north, height.
 func place() -> Array:
 	return Enu.back(stand) if _deck.view == Deck.View.STAND else _deck.seer().at
@@ -190,6 +184,7 @@ func draw(delta: float) -> void:
 		_look_through(main, _deck.source, null)
 		_snap = true
 	else:
+		main.near = NEAR
 		main.environment = null
 		main.attributes = null
 		main.cull_mask = EVERYTHING
@@ -202,6 +197,7 @@ func draw(delta: float) -> void:
 func _look_through(camera: Camera3D, index: int, environment: Environment) -> void:
 	var m: Dictionary = _deck.frame.units[index]
 	camera.global_transform = m.eye
+	camera.near = NEARS.get(_deck.units[index].model, NEAR)
 	camera.fov = rad_to_deg(m.fov)
 	camera.environment = _heat if m.thermal else environment
 	camera.attributes = _steady if m.thermal else null

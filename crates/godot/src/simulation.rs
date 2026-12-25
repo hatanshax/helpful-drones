@@ -320,7 +320,7 @@ impl Simulation {
         self.host.as_ref().is_some_and(|host| self.roof.ask(host, place(at), place(at) + Vec3::Z * 25.0) < 0.98)
     }
 
-    /// The same for many ways at once, leaves in the way as well. It waits for the answer: for choosing a place to stand.
+    /// How much of each of many ways is free, leaves in the way as well. It waits for the answer: for choosing a place to stand.
     #[func]
     fn free_ways(&self, from: PackedVector3Array, to: PackedVector3Array) -> PackedFloat64Array {
         let Some(host) = &self.host else { return PackedFloat64Array::new() };

@@ -2,7 +2,7 @@ class_name Course extends Node3D
 ## The way a test leads, drawn into the picture for whoever wants help: the leg in hand, the one after it, and what lies
 ## plumb below an aircraft.
 
-## Cull mask bit of everything that is an aid and not there. Transmitted pictures do without.
+## Cull mask bit of everything that is an aid and not there. Small pictures do without.
 const LAYER := 1 << 15
 const LINE := preload("line.gdshader")
 const NOW := Color(1.0, 0.36, 0.03)

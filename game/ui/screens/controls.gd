@@ -8,7 +8,7 @@ const GROUPS := [
 ]
 const MOUSE := [["key_point", "mouse_left"], ["key_look", "mouse_right"], ["key_zoom", "mouse_wheel"]]
 const STICKS := { 1: [["key_move", "L ↕  R ↔"], ["key_rise", "R ↕"], ["key_turn", "L ↔"]], 2: [["key_move", "R ✥"], ["key_rise", "L ↕"], ["key_turn", "L ↔"]] }
-const EYES := [["key_look", "LB  R ✥"], ["key_zoom", "LT  RT"]]
+const EYES := [["key_look", "LB + R ✥"], ["key_zoom", "LT  RT"], ["key_point", "R3"]]
 
 var _settings: Settings
 

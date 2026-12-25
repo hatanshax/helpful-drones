@@ -37,7 +37,7 @@ func open(scenery: Dictionary, stand: Vector3) -> void:
 func line() -> int:
 	for i: int in [_deck.unit, _deck.source]:
 		var u: Dictionary = _deck.board.units[i]
-		if u.model in MIKED and Feed.arrives(u):
+		if u.model in MIKED and u.dark <= 0.0:
 			return i
 	return PLACE
 

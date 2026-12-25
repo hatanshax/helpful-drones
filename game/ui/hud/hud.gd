@@ -12,10 +12,11 @@ var _sticks: Control
 var _insets: Array[Control] = []
 var _views: Control
 
-## From the edge of the screen, between parts, and up to where the views leave off, on the canvas.
+## From the edge of the screen, and between parts, on the canvas.
 const EDGE := 24.0
 const GAP := 8.0
-const ABOVE := EDGE + Views.SIDE + GAP
+## Narrower than this a small picture is of no use.
+const LEAST := 240.0
 
 
 func _init(desk: Desk) -> void:
@@ -87,12 +88,18 @@ func _stack() -> void:
 	var many := _desk.deck.units.size()
 	var ways := _desk.deck.views().size()
 	var wide := minf(400.0, size.x - EDGE - Strip.reach(many, size.x).y - GAP)
+	var up := EDGE
+	if wide < LEAST:
+		# Beside so many there is none: above them.
+		wide = 400.0
+		up += Strip.HIGH + GAP
+	_hang(_views, up, Vector2(wide, Views.SIDE))
+	if many > 1 or ways > 1:
+		up += Views.SIDE + GAP
 	var high := roundf(wide * 9.0 / 16.0)
-	_hang(_views, EDGE, Vector2(wide, Views.SIDE))
 	for i in _insets.size():
-		_hang(_insets[i], ABOVE + (high + GAP) * i, Vector2(wide, high))
-	var most := maxi(many - 1, int(ways > 1))
-	_hang(_sticks, ABOVE + (high + GAP) * most if many > 1 or ways > 1 else EDGE, Vector2(400, 112))
+		_hang(_insets[i], up + (high + GAP) * i, Vector2(wide, high))
+	_hang(_sticks, up + (high + GAP) * mini(maxi(many - 1, int(ways > 1)), Rig.SMALL), Vector2(400, 112))
 
 
 ## Puts a part so far above the lower right corner.
@@ -142,7 +149,7 @@ func _point(at: Vector2) -> void:
 
 func _point_at_world(at: Vector2) -> void:
 	if _desk.rig.is_through():
-		if not Feed.arrives(_desk.deck.seer()):
+		if not _desk.deck.shows():
 			return
 		var hit := Osd.hit(Rect2(Vector2.ZERO, size), _desk.deck.seer(), at)
 		if hit:

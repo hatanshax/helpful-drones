@@ -71,14 +71,14 @@ func _draw_mine(area: Rect2, u: Dictionary) -> void:
 		x += _value(Vector2(x, y), ("%.1f" if u.height < 9.95 else "%.0f") % u.height, "m", 82, "height")
 		x += _wind(Vector2(x, y), u)
 	else:
-		var lean := rad_to_deg(maxf(absf(u.pitch), absf(u.roll)))
+		var lean := Dial.lean(u)
 		if u.warmth > 45.0:
 			x += _value(Vector2(x, y), str(roundi(u.warmth)), "°C", 82, "thermal", Ui.DANGER if u.warmth > 70.0 else Ui.AMBER)
 		elif u.earshot > 0.0 and lean < 15.0:
 			# Standing still it hears knocking, so far as everybody else is quiet.
 			x += _value(Vector2(x, y), str(roundi(u.earshot)), "m", 82, "ear", Ui.AMBER if u.earshot < 8.0 else Ui.TEXT)
 		else:
-			x += _value(Vector2(x, y), "%d°" % roundi(lean), "", 82, "tilt", Ui.AMBER if lean > 25.0 else Ui.TEXT)
+			x += _value(Vector2(x, y), "%d°" % roundi(lean), "", 82, "tilt", Dial.tint(u))
 		if u.aboard > 0:
 			x += _value(Vector2(x, y), str(int(u.aboard)), "", 74, "person", Ui.GOOD)
 		else:

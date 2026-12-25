@@ -99,20 +99,30 @@ static func choice(names: Array, chosen: int, choose: Callable) -> HBoxContainer
 	return out
 
 
-## A single one of those that is either down or not.
-static func toggle(text: String, icon: String, on: bool, choose: Callable) -> Button:
-	var b := button(text, icon)
-	b.toggle_mode = true
-	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	b.add_theme_font_size_override("font_size", 19)
-	b.add_theme_constant_override("icon_max_width", 24)
-	b.add_theme_stylebox_override("pressed", box(Color(Ui.ACCENT, 0.9)))
-	b.add_theme_stylebox_override("hover_pressed", box(Ui.ACCENT))
-	for colour: String in ["font_pressed_color", "font_hover_pressed_color", "icon_pressed_color", "icon_hover_pressed_color"]:
-		b.add_theme_color_override(colour, Ui.INK)
-	b.set_pressed_no_signal(on)
-	b.toggled.connect(choose)
-	return b
+## Something that is either on or off, and looks it. `choose` is told which.
+class Switch extends Button:
+	const PILL := Vector2(40, 22)
+
+	func _init(words: String, sign_: String, on: bool, choose: Callable) -> void:
+		text = words
+		icon = Glyph.picture(sign_)
+		toggle_mode = true
+		size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		add_theme_font_size_override("font_size", 19)
+		add_theme_constant_override("icon_max_width", 24)
+		for state: Array in [["normal", 0.0], ["hover", 0.09], ["pressed", 0.0], ["hover_pressed", 0.09]]:
+			var room := Look.box(Color(1, 1, 1, state[1]))
+			room.content_margin_right = PILL.x + 32.0
+			add_theme_stylebox_override(state[0], room)
+		set_pressed_no_signal(on)
+		toggled.connect(choose)
+
+	func _draw() -> void:
+		var r := PILL.y * 0.5
+		var at := Vector2(size.x - PILL.x - 18.0, size.y * 0.5 - r)
+		Ui.panel(self, Rect2(at, PILL), Ui.ACCENT if button_pressed else Color(1, 1, 1, 0.12), int(r), Color(1, 1, 1, 0.0 if button_pressed else 0.45))
+		draw_circle(at + Vector2(PILL.x - r if button_pressed else r, r), r - 4.0, Ui.INK if button_pressed else Ui.TEXT, true, -1.0, true)
 
 
 static func label(text: String, size := 20, colour := Ui.TEXT, font := Ui.plain) -> Label:
