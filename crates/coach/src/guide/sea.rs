@@ -6,6 +6,7 @@ use super::{Advice, Skip, Step, ready};
 use crate::place::{attended, bound_for, eyes, in_water};
 use hd_sim::order::Order;
 use hd_sim::people::Stage;
+use hd_sim::physics::Vec2;
 use hd_sim::unit::Model;
 use hd_sim::view::{Board, UnitView};
 
@@ -32,10 +33,14 @@ pub(super) fn next(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
         if u.aboard == 0 {
             return None;
         }
-        let shore = b.landings.iter().copied().chain([b.base]).min_by(|a, c| (*a - here).length().total_cmp(&(*c - here).length()))?;
+        // The nearest landing there is a way to, and to the command post itself only where there is none.
+        let name = |i: usize| format!("landing {i}");
+        let shores = if b.landings.is_empty() { vec![b.base] } else { b.landings.clone() };
+        let far = |shore: &Vec2| (*shore - here).length();
+        let (i, shore) = shores.into_iter().enumerate().filter(|(i, _)| !skip(&name(*i))).min_by(|a, c| far(&a.1).total_cmp(&far(&c.1)))?;
         let orders =
             if !u.stuck && bound_for(u, shore, 9.0) { Vec::new() } else { vec![Order::Reach { unit: id.clone(), x: shore.x, y: shore.y, z: None, speed: Some(3.0), near: None }] };
-        return Some(Advice::new(Step::Ashore, orders).at(shore.extend(u.at.z)));
+        return Some(Advice { place: Some(name(i)), ..Advice::new(Step::Ashore, orders).at(shore.extend(u.at.z)) });
     };
     let d = (p.at.truncate() - here).length();
     let mut orders = Vec::new();

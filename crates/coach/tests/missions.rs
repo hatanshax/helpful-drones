@@ -285,6 +285,23 @@ fn one_vehicle_alone_is_enough() {
     }
 }
 
+/// The command post is nearer than the landing, but no boat gets there. Whoever is aboard is brought to the landing.
+#[test]
+fn a_boat_goes_where_there_is_water() {
+    let mut scenario = hd_sim::Scenario::read(&sites(), "minase/flood").expect("scenario reads");
+    scenario.people.retain(|p| p.id == "ryo");
+    (scenario.people[0].at, scenario.missing) = (Vec2::new(-67.0, 90.0), Some(1));
+    let landing = scenario.landings[0];
+    let sim = Sim::build(&sites(), scenario).expect("scenario loads");
+    let mut board = Board::of(&sim);
+    let k = board.units.iter().position(|u| u.id == "kawauso").expect("a boat");
+    (board.units[k].checked, board.units[k].aboard, board.units[k].at) = (true, 1, Vec3::new(-67.0, 90.0, 5.0));
+    let a = Guide::default().next(&board, k, true).expect("something to do");
+    let goal = a.orders.iter().find_map(|o| if let Order::Reach { x, y, .. } = o { Some(Vec2::new(*x, *y)) } else { None });
+    assert!((board.base - Vec2::new(-67.0, 90.0)).length() < (landing - Vec2::new(-67.0, 90.0)).length(), "the command post is no nearer");
+    assert_eq!((a.step, goal), (Step::Ashore, Some(landing)));
+}
+
 /// Somebody has marked a danger where there is none, right where somebody lies under rubble. No crew goes there until the robot
 /// has been to see.
 #[test]

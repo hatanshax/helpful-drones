@@ -125,7 +125,7 @@ const SILENCE: f64 = 60.0;
 /// Degrees Celsius inside a robot at which it leaves the heat, well before it fails, and below which it may go back in.
 const HOT: f64 = 70.0;
 const COOL: f64 = 48.0;
-/// Seconds before a crew is sent once more where there was no way for it.
+/// Seconds before somebody is sent once more where there was no way.
 const RESEND: f64 = 20.0;
 
 /// Seconds for which something is left alone after it could not be done the first time, doubled every time after that
@@ -174,6 +174,9 @@ pub struct Guide {
     hot: HashSet<usize>,
     /// Until when no crew is sent to a report, because there was no way.
     unsent: HashMap<usize, f64>,
+    /// What a vehicle was last told that goes by no name, and until when it is not told again, because that was refused: whoever
+    /// has only two hands would do nothing else.
+    said: HashMap<usize, (Step, f64)>,
     mute: BTreeMap<usize, Mute>,
 }
 
@@ -198,7 +201,13 @@ impl Guide {
         if !assisted && let Some(a) = command(b, |report| self.unsent.get(&report).is_some_and(|until| *until > b.time)) {
             return Some(a);
         }
-        let advice = self.advise(b, k, u);
+        let advice = self.advise(b, k, u).filter(|a| self.said.get(&k).is_none_or(|(step, until)| *step != a.step || *until <= b.time));
+        if let Some(a) = &advice {
+            match a.what() {
+                None => _ = self.said.insert(k, (a.step, 0.0)),
+                Some(_) => _ = self.said.remove(&k),
+            }
+        }
         self.listen(b, k, u, advice.as_ref());
         // What hears nothing cannot be told anything: whoever has only two hands turns to the others.
         advice.filter(|_| u.control > 0.0)
@@ -283,8 +292,10 @@ impl Guide {
     pub fn refused(&mut self, b: &Board, order: &Order, why: &Refusal) {
         match (order, why) {
             (Order::Reach { unit, .. } | Order::Go { unit, .. }, Refusal::NoRoute { .. } | Refusal::Outside) => {
-                if let Some(k) = b.units.iter().position(|u| u.id == *unit) {
-                    self.shelve(b.time, k, b.units[k].model);
+                let Some(k) = b.units.iter().position(|u| u.id == *unit) else { return };
+                match self.said.get_mut(&k) {
+                    Some((_, until)) => *until = b.time + RESEND,
+                    None => self.shelve(b.time, k, b.units[k].model),
                 }
             }
             (Order::Send { report, .. }, Refusal::NoRoute { .. }) => _ = self.unsent.insert(*report, b.time + RESEND),
