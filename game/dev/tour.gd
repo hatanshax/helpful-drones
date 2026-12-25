@@ -1,7 +1,8 @@
 class_name Tour extends Node
 ## Goes through the whole game with nobody looking: `godot --headless --path game -- --tour`. Every page in both languages, then
 ## every mission for its first minutes, played with no more than the keys for the next step and the next vehicle; tests are
-## demonstrated. Any error on the way, and anything that does not come up, ends it with exit code 1.
+## demonstrated. Each is played with nothing but cameras first, and then with a view from outside as well. Any error on the way,
+## anything that does not come up, and any picture that nobody there could see ends it with exit code 1.
 ## `-- --tour minase/quake` goes through that one alone, `-- --tour pages` through the pages; `tools/tour.sh` does all of it side by side.
 
 ## Seconds of each mission, and how fast they pass.
@@ -9,8 +10,10 @@ const SPAN := 90.0
 const SPEED := 6.0
 ## Real seconds after which what has not happened yet is not going to.
 const PATIENCE := 90.0
-## Views, the map, the picture by heat, the lamp, the speaker, and the vehicles.
-const KEYS := ["V", "V", "V", "M", "M", "T", "T", "L", "L", "C", "C", "Tab", "V", "Tab"]
+## Views, the map, the picture by heat, the lamp, the speaker, the camera ahead, and the vehicles.
+const KEYS := ["V", "V", "V", "Y", "Y", "Y", "M", "M", "T", "T", "L", "L", "C", "C", "Z", "Tab", "V", "Z", "Tab"]
+## When they are pressed, with cameras alone and with everything, as shares of the span.
+const ROUNDS := [[0.25, true], [0.6, false]]
 
 
 class Ears extends Logger:
@@ -32,6 +35,8 @@ var _desk: Desk
 var _stage: Stage
 var _hands := Hands.new()
 var _ears := Ears.new()
+## The ways to look that have been on the screen, each a view and a vehicle.
+var _seen := {}
 
 
 static func wanted() -> bool:
@@ -47,6 +52,7 @@ func _ready() -> void:
 	OS.add_logger(_ears)
 	add_child(_hands)
 	_desk.session.failed.connect(_ears.hear)
+	_desk.session.drawn.connect(_witness)
 	_run.call_deferred()
 
 
@@ -54,9 +60,9 @@ func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var only := args[args.find("--tour") + 1] if args.find("--tour") + 1 < args.size() else ""
 	if only in ["", "pages"]:
+		_try_deck()
 		for language: String in ["ja", "en"]:
 			await _leaf(language)
-	_desk.settings.lend({ language = "en", graphics = "low", fullscreen = false })
 	for m: Dictionary in _desk.session.missions():
 		if only in ["", m.name]:
 			await _play(m)
@@ -86,28 +92,135 @@ func _leaf(language: String) -> void:
 func _play(m: Dictionary) -> void:
 	var before := _ears.faults.size()
 	var began := Time.get_ticks_msec()
+	_lend(true)
 	_stage.play(m.name, Lesson.is_flown(m))
 	var session := _desk.session
 	if not await _comes(m.name, func() -> bool: return session.scenario == m.name and session.board and not _stage.veil.visible):
 		return
 	session.speed = SPEED
-	var keys := KEYS.duplicate()
-	while session.board.time < SPAN and not session.board.over:
+	var rounds := ROUNDS.duplicate()
+	var keys: Array[String] = []
+	while (session.board.time < SPAN or keys or rounds) and not session.board.over:
+		if keys.is_empty() and rounds and session.board.time > SPAN * rounds[0][0]:
+			_lend(rounds.pop_front()[1])
+			_seen.clear()
+			keys.assign(KEYS)
 		var key := Hands.next(_desk.adviser)
 		if not session.coached and key:
 			await _hands.press(key)
-		elif keys and session.board.time > SPAN * 0.5:
-			await _hands.press(keys.pop_front())
+		elif keys:
+			await _press(keys.pop_front())
+			if keys.is_empty():
+				_count_views()
 		await get_tree().create_timer(0.1).timeout
 		if Time.get_ticks_msec() - began > PATIENCE * 1000.0:
 			_ears.hear("%s is only at %.0f s" % [m.name, session.board.time])
 			break
+	if keys or rounds:
+		_ears.hear("%s left no time for every key" % m.name)
+	_lend(true)
+	await _lean_over()
 	await _hands.press("Escape")
 	await _comes("the pause", _stage.pause.is_visible)
+	if _desk.rig.is_through() and not get_tree().root.find_children("*", "ColorRect", true, false).any(func(c: Node) -> bool: return c is Feed and c.is_visible_in_tree()):
+		_ears.hear("the pause shows more than was sent")
 	await _hands.press("Escape")
+	var strict: Dictionary = _desk.settings.read("best_realistic")
 	session.order({ do = "finish" })
 	await _comes("the debriefing", _stage.debrief.is_visible)
+	if _desk.settings.read("best_realistic") != strict:
+		_ears.hear("%s counts as realistic although there was a view from outside" % m.name)
 	print("%-16s %3.0f s of it in %3.0f s, %d new faults" % [m.name, session.board.time, (Time.get_ticks_msec() - began) / 1000.0, _ears.faults.size() - before])
+
+
+func _lend(realistic: bool) -> void:
+	_desk.settings.lend({ language = "en", graphics = "low", fullscreen = false, realistic = realistic })
+
+
+## With cameras alone, whatever is on the screen has been seen by one of them, or by the pilot of a test. This asks the camera that
+## draws, not whoever decides about it.
+func _witness(frame: Dictionary, _span: float) -> void:
+	if not _desk.pilot.active:
+		return
+	_seen[[_desk.deck.view, _desk.deck.source]] = true
+	if _desk.rig.is_through() and _desk.deck.source in _desk.rig.small():
+		_ears.hear("the same picture twice")
+	if not _desk.settings.read("realistic"):
+		return
+	var eye := get_viewport().get_camera_3d().global_transform
+	var stands: bool = _desk.deck.stands and eye.origin.is_equal_approx(_desk.rig.stand + Vector3.UP * Rig.EYES)
+	if not stands and not frame.units.any(func(u: Dictionary) -> bool: return eye.is_equal_approx(u.eye)):
+		_ears.hear("%s shows what nobody there could see" % _desk.session.scenario)
+
+
+## Presses a key. Another view must never put another vehicle in hand.
+func _press(key: String) -> void:
+	var deck := _desk.deck
+	var before := [deck.unit, deck.view, deck.source]
+	await _hands.press(key)
+	var after := [deck.unit, deck.view, deck.source]
+	var choice := deck.units.size() + (deck.views().size() - 1 if key == "V" else 0)
+	if key in ["V", "Y"] and (after[0] != before[0] or choice > 1 and after == before):
+		_ears.hear("%s turns %s into %s" % [key, before, after])
+
+
+## Whether the keys have led to everything there is to see.
+func _count_views() -> void:
+	var deck := _desk.deck
+	for view in deck.views():
+		if not _seen.keys().any(func(k: Array) -> bool: return k[0] == view):
+			_ears.hear("view %d never came up in %s" % [view, _desk.session.scenario])
+	if deck.views().size() == 1:
+		for i in deck.units.size():
+			if not [Deck.View.EYE, i] in _seen:
+				_ears.hear("the camera of %s never came up in %s" % [deck.units[i].id, _desk.session.scenario])
+
+
+## Steers one vehicle by the camera of another: heat and direction are that camera's then.
+func _lean_over() -> void:
+	var deck := _desk.deck
+	if deck.units.size() < 2 or _desk.session.board.over:
+		return
+	deck.look_through((deck.unit + 1) % deck.units.size())
+	var heat := [deck.mine().camera.thermal, deck.seer().camera.thermal]
+	await _hands.press("T")
+	await _comes("heat through the other camera", func() -> bool: return deck.seer().camera.thermal != heat[1])
+	if deck.mine().camera.thermal != heat[0]:
+		_ears.hear("both cameras see heat")
+	await _hands.press("Z")
+	await _comes("the vehicle in hand in the other's picture", func() -> bool: return deck.seer().camera.ward != null and deck.seer().camera.ward.unit == deck.id())
+	await _hands.press("Left")
+	await _comes("the other camera free again", func() -> bool: return deck.seer().camera.ward == null)
+	await _hands.press(str(deck.unit + 1))
+	if deck.source != deck.unit:
+		_ears.hear("its own number does not bring a vehicle's own picture back")
+
+
+## Asks a bare deck for everything there is to ask for, in every order of two.
+func _try_deck() -> void:
+	var asks := {}
+	for i in 3:
+		asks["look through %d" % i] = func(d: Deck) -> void: d.look_through(i)
+		asks["take %d" % i] = func(d: Deck) -> void: d.unit = i
+		asks["source %d" % i] = func(d: Deck) -> void: d.source = i
+	for v: Deck.View in Deck.View.values():
+		asks["view %d" % v] = func(d: Deck) -> void: d.view = v
+	for on: bool in [true, false]:
+		asks["outside %s" % on] = func(d: Deck) -> void: d.outside = on
+	asks["turn"] = func(d: Deck) -> void: d.turn_view()
+	for many in [1, 2, 3]:
+		for kind in 4:
+			for first: String in asks:
+				for second: String in asks:
+					var d := Deck.new()
+					d.outside = kind & 1
+					d.reset(range(many).map(func(i: int) -> Dictionary: return { id = str(i) }), kind & 2)
+					for ask: String in [first, second]:
+						asks[ask].call(d)
+						var right: bool = d.view in d.views() and (d.outside or d.view != Deck.View.CHASE) and (d.stands or d.view != Deck.View.STAND)
+						right = right and (d.view == Deck.View.EYE or d.source == d.unit) and not (d.strict and d.outside) and d.unit < many and d.source < many
+						if not right or ask.begins_with("take") and d.source != d.unit:
+							_ears.hear("a deck of %d after %s, %s: view %d, vehicle %d, picture of %d" % [many, first, second, d.view, d.unit, d.source])
 
 
 ## Waits for something to be so.

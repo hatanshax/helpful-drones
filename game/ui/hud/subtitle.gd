@@ -1,7 +1,7 @@
 class_name Subtitle extends Part
 ## What is said on the air, as in a film.
 
-const WIDE := 1040.0
+const WIDE := 872.0
 
 var _line := {}
 var _text := PackedStringArray()

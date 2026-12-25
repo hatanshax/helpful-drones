@@ -8,6 +8,13 @@ var _map: Chart
 var _small: Chart
 var _refusal: Control
 var _drift: Control
+var _sticks: Control
+var _insets: Array[Control] = []
+
+## From the edge of the screen, between parts, and up to where the views leave off, on the canvas.
+const EDGE := 24.0
+const GAP := 8.0
+const ABOVE := EDGE + Views.SIDE + GAP
 
 
 func _init(desk: Desk) -> void:
@@ -28,14 +35,16 @@ func _init(desk: Desk) -> void:
 	_put(Clock.new(desk), Vector2.ZERO, Vector2(28, 18), Vector2(300, 60))
 	_put(cases, Vector2(1, 0), Vector2(-416, 18), Vector2(396, 700))
 	_put(_small, Vector2(0, 1), Vector2(24, -312), Vector2(288, 288))
-	_put(Inset.new(desk), Vector2.ONE, Vector2(-424, -249), Vector2(400, 225))
+	_put(Views.new(desk), Vector2.ONE, Vector2(-424, -EDGE - Views.SIDE), Vector2(400, Views.SIDE))
+	for i in Rig.SMALL:
+		_insets.append(_put(Inset.new(desk, i), Vector2.ONE, Vector2.ZERO, Vector2.ZERO))
 	_put(Strip.new(desk), Vector2(0.5, 1), Vector2(-520, -112), Vector2(1040, 88))
 	_put(Step.new(desk), Vector2(0.5, 1), Vector2(-450, -218), Vector2(900, 90))
 	_put(Instruction.new(desk), Vector2(0.5, 1), Vector2(-480, -268), Vector2(960, 140))
 	_refusal = _put(Refusal.new(desk), Vector2(0.5, 1), Vector2(-450, -218), Vector2(900, 34))
 	_put(Tally.new(desk), Vector2(1, 0), Vector2(-416, 18), Vector2(396, 260))
 	_drift = _put(Drift.new(desk), Vector2(0, 1), Vector2(24, -312), Vector2(358, 288))
-	_put(Sticks.new(desk), Vector2.ONE, Vector2(-424, -377), Vector2(400, 112))
+	_sticks = _put(Sticks.new(desk), Vector2.ONE, Vector2.ZERO, Vector2.ZERO)
 	_put(Subtitle.new(desk), Vector2(0.5, 1), Vector2(-700, -360), Vector2(1400, 130))
 	add_child(_map)
 	_fill(_popover)
@@ -49,6 +58,7 @@ func _init(desk: Desk) -> void:
 	desk.pilot.pointed.connect(_point)
 	desk.deck.view_changed.connect(_sort)
 	desk.session.opened.connect(func(_s: Dictionary) -> void: _sort())
+	desk.settings.changed.connect(func(_name: String) -> void: _sort())
 	desk.deck.unit_changed.connect(func(_i: int) -> void: _popover.hide())
 	resized.connect(_arrange)
 
@@ -65,6 +75,28 @@ func _sort() -> void:
 	_small.visible = not flown and not _desk.deck.map_open
 	_refusal.offset_top = -318.0 if scenario.exam != null else -218.0
 	_refusal.offset_bottom = _refusal.offset_top + 34.0
+	_stack()
+
+
+## The small pictures above the views, as wide as the vehicles beside them leave room for, and the sticks on top: always as high as
+## in this mission it can get, so that nothing moves while one looks about.
+func _stack() -> void:
+	var many := _desk.deck.units.size()
+	var ways := _desk.deck.views().size()
+	var wide := minf(400.0, (size.x - Strip.span(many)) * 0.5 - EDGE - 1.5 * GAP)
+	var high := roundf(wide * 9.0 / 16.0)
+	for i in _insets.size():
+		_hang(_insets[i], ABOVE + (high + GAP) * i, Vector2(wide, high))
+	var most := maxi(many - 1, int(ways > 1))
+	_hang(_sticks, ABOVE + (high + GAP) * most if many > 1 or ways > 1 else EDGE, Vector2(400, 112))
+
+
+## Puts a part so far above the lower right corner.
+func _hang(part: Control, up: float, wide: Vector2) -> void:
+	part.offset_right = -EDGE
+	part.offset_left = -EDGE - wide.x
+	part.offset_bottom = -up
+	part.offset_top = -up - wide.y
 
 
 func _fill(part: Control) -> void:
@@ -91,6 +123,7 @@ func _arrange() -> void:
 	var room := Rect2(332, 128, size.x - 332 - 440, size.y - 128 - 226)
 	_map.position = room.position
 	_map.size = room.size
+	_stack()
 
 
 ## A click into the open picture: a marker, something the camera has found, or a place.
@@ -98,15 +131,14 @@ func _point(at: Vector2) -> void:
 	var spot := _markers.under(at)
 	match spot.get("kind", ""):
 		"person": _about_person(spot.id, at)
-		"unit": _desk.deck.unit = spot.id
+		"unit": _popover.open(at, Words.pick(_desk.deck.board.units[spot.id].name), _desk.choices.unit.bind(spot.id))
 		"report": _popover.open(at, "", _desk.choices.report.bind(spot.id))
 		_: _point_at_world(at)
 
 
 func _point_at_world(at: Vector2) -> void:
-	var u := _desk.deck.mine()
 	if _desk.rig.is_through():
-		var hit := Osd.hit(Rect2(Vector2.ZERO, size), u, at)
+		var hit := Osd.hit(Rect2(Vector2.ZERO, size), _desk.deck.seer(), at)
 		if hit:
 			_desk.session.order({ do = "pin", mark = "person", at = hit.at })
 			return

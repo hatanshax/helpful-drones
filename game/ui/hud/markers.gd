@@ -1,9 +1,14 @@
 class_name Markers extends Part
 ## Places in the world, shown where they are.
 
+## From the middle of a vehicle to clear of its nose, m.
+const LENGTHS := { hexa = 1.1, quad = 0.8, crawler = 0.7, boat = 2.1 }
+
 ## What the mouse can hit, nearest first: `at` on screen, `kind` and `id`.
 var _spots: Array[Dictionary] = []
 var _camera: Camera3D
+## From where the vehicles are to where they think they are.
+var _off := {}
 ## Parts of the screen that are for reading.
 var covered: Array[Rect2] = []
 
@@ -33,8 +38,11 @@ func _draw() -> void:
 	for h: Dictionary in b.blaze.hot if b.blaze else []:
 		_mark(Enu.point(h.at), "fire", Ui.DANGER, u, "", "")
 	for i in b.units.size():
-		if i != desk.deck.unit:
-			_mark(_unit(i), b.units[i].model, Ui.OWN, u, "unit", i)
+		if i != desk.deck.source:
+			var mine: bool = i == desk.deck.unit
+			_mark(_unit(i) + Vector3.UP * 0.9, b.units[i].model, Ui.OWN if mine else Ui.MATE, u, "unit", i, mine)
+	if desk.deck.source != desk.deck.unit:
+		_draw_nose(u)
 	for p: Dictionary in desk.roster.people():
 		if p.stage != "safe":
 			_mark(Enu.point(p.at) + Vector3.UP * 1.9, "person", Ui.TAGS.get(p.tag, Ui.TEXT), u, "person", p.id, desk.focus == p.id)
@@ -57,9 +65,35 @@ func _draw_aim(u: Dictionary) -> void:
 	draw_polyline(diamond, Ui.ACCENT, 3.0, true)
 
 
+## Which way the vehicle in hand goes when it is told to go ahead, on the ground beside it as another one sees it.
+func _draw_nose(u: Dictionary) -> void:
+	var h := deg_to_rad(u.heading)
+	var way := Vector3(sin(h), 0.0, -cos(h))
+	var aside := Vector3(-way.z, 0.0, way.x)
+	var at: Vector3 = _unit(desk.deck.unit) + way * LENGTHS[u.model]
+	var shape := PackedVector2Array()
+	for p: Vector2 in [Vector2(0.0, -0.09), Vector2(1.0, -0.09), Vector2(1.0, -0.32), Vector2(1.7, 0.0), Vector2(1.0, 0.32), Vector2(1.0, 0.09), Vector2(0.0, 0.09)]:
+		var corner: Vector3 = at + way * p.x + aside * p.y
+		if _camera.is_position_behind(corner):
+			return
+		shape.append(_camera.unproject_position(corner))
+	draw_colored_polygon(shape, Color(Ui.OWN, 0.85))
+	shape.append(shape[0])
+	draw_polyline(shape, Color(Ui.INK, 0.7), 1.5, true)
+
+
+## Where a vehicle is: in a picture that was sent, no better than it knows itself.
 func _unit(i: int) -> Vector3:
 	var units: Array = desk.deck.frame.get("units", [])
-	return (units[i].pose.origin if i < units.size() else Enu.point(board().units[i].at)) + Vector3.UP * 0.9
+	var known := Enu.point(board().units[i].at)
+	if i >= units.size():
+		return known
+	var real: Vector3 = units[i].pose.origin
+	if not desk.rig.is_through():
+		return real
+	# The board comes in steps, what it is off by does not.
+	_off[i] = _off.get(i, known - real).lerp(known - real, 0.1)
+	return real + _off[i]
 
 
 func _ground(p: Array) -> Vector3:
@@ -81,7 +115,7 @@ func _mark(at: Vector3, sign_: String, colour: Color, u: Dictionary, kind: Strin
 	var top := v - Vector2(0, s * 0.5 + 8.0)
 	draw_line(top + Vector2(0, s * 0.5), v, Color(colour, show * 0.8), 2.0, true)
 	Glyph.pin(self, sign_, top, s, Color(colour, show))
-	if far > 25.0 or strong:
+	if far > 25.0 or strong and far > 1.0:
 		Ui.cast(self, top + Vector2(0, -s * 0.5 - 6.0), Ui.metres(far), 14, Color(Ui.TEXT, show * 0.9), 0.5)
 	if kind:
 		_spots.append({ at = top, kind = kind, id = id })

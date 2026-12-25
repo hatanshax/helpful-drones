@@ -1,7 +1,11 @@
 class_name Choices extends RefCounted
-## What can be done with a place or a person, by the vehicle in hand and by the command post.
+## What can be done with a place, a person or another vehicle, by the vehicle in hand and by the command post.
 ##
-## Each choice has an `icon`, a `text` and `orders`, or `why` it is not possible at the moment.
+## Each choice has an `icon`, a `text` and `orders`, or `why` it is not possible at the moment. Those that change nothing out there
+## have something to `call` instead.
+
+## How near an aircraft comes to a vehicle that is steered by its picture, m.
+const BESIDE := 12.0
 
 var _session: Session
 var _deck: Deck
@@ -48,6 +52,24 @@ func report(id: int) -> Array[Dictionary]:
 	return [_go(r.at, "do_go"), _keep_looking(r.at), _choice("cross", Words.say("do_unmark"), [{ do = "unmark", report = id }])] as Array[Dictionary] if r else [] as Array[Dictionary]
 
 
+## With a vehicle that shows in the picture.
+func unit(index: int) -> Array[Dictionary]:
+	var u := _deck.mine()
+	var other: Dictionary = _deck.board.units[index]
+	var out: Array[Dictionary] = []
+	if index != _deck.unit:
+		var take := _choice("pad", Words.say("do_take"), [])
+		take.call = func() -> void: _deck.unit = index
+		out.append(take)
+		if "mode" in u and not "mode" in other:
+			# From above and a little aside, as somebody who guides it would stand.
+			var guard: Array = [{ do = "reach", unit = u.id, x = other.at[0], y = other.at[1], near = BESIDE }, { do = "watch", unit = u.id, whom = other.id }]
+			out.append(_choice("eye", Words.say("do_guard"), guard, "" if u.flying else Words.say("why_not_flying")))
+	if _deck.seer().id != other.id:
+		out.append(_choice("eye", Words.say("do_watch"), [{ do = "watch", unit = _deck.seer().id, whom = other.id }]))
+	return out
+
+
 func crew(id: String) -> Array[Dictionary]:
 	var c := _roster.crew(id)
 	return [_choice("back", Words.say("do_withdraw"), [{ do = "withdraw", crew = id }], "" if not c.free else Words.say("work_standby"))] as Array[Dictionary]
@@ -65,11 +87,13 @@ func _go(p: Array, words: String, near := 0.0) -> Dictionary:
 	var order := { do = "reach", unit = u.id, x = p[0], y = p[1] }
 	if near > 0.0:
 		order.near = near
-	return _choice("go", Words.say(words), [order], Words.say("why_not_flying") if "mode" in u and not u.flying else "")
+	# Looking through another vehicle, it is not plain which of them would go.
+	var apart := _deck.source != _deck.unit
+	return _choice(u.model if apart else "go", Words.say(words), [order], Words.say("why_not_flying") if "mode" in u and not u.flying else "", Ui.OWN if apart else Ui.TEXT)
 
 
 func _keep_looking(p: Array) -> Dictionary:
-	return _choice("eye", Words.say("do_look"), [{ do = "track", unit = _deck.id(), at = p }])
+	return _choice("eye", Words.say("do_look"), [{ do = "track", unit = _deck.seer().id, at = p }])
 
 
 static func _choice(icon: String, text: String, orders: Array, why := "", colour := Ui.TEXT) -> Dictionary:

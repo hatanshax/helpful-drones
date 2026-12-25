@@ -260,11 +260,12 @@ func _draw_way(points: Array, from: Array, colour: Color, width: float) -> void:
 		_over.draw_circle(at, 3.5, colour, true, -1.0, true)
 
 
-## What the camera of the vehicle in hand covers.
+## What the camera covers that one looks through, or has in hand.
 func _draw_view() -> void:
-	var m := desk.deck.machine()
-	if m.is_empty():
+	var units: Array = desk.deck.frame.get("units", [])
+	if desk.deck.source >= units.size():
 		return
+	var m: Dictionary = units[desk.deck.source]
 	var way: Vector3 = -m.eye.basis.z
 	var flat := Vector2(way.x, -way.z)
 	if flat.length() < 0.05:
@@ -274,10 +275,11 @@ func _draw_view() -> void:
 	var half: float = atan(tan(m.fov * 0.5) * 1.78)
 	var far := minf(size.y * 0.42, 60.0 * size.y * 0.5 / reach)
 	var fan := PackedVector2Array([at])
-	var tints := PackedColorArray([Color(Ui.OWN, 0.40)])
+	var tint := Ui.OWN if desk.deck.source == desk.deck.unit else Ui.MATE
+	var tints := PackedColorArray([Color(tint, 0.40)])
 	for i in 9:
 		fan.append(at + Vector2.from_angle(turn + lerpf(-half, half, i / 8.0)) * far)
-		tints.append(Color(Ui.OWN, 0.0))
+		tints.append(Color(tint, 0.0))
 	_over.draw_polygon(fan, tints)
 
 
@@ -290,7 +292,7 @@ func _draw_unit(u: Dictionary, mine: bool) -> void:
 		shape.append(at + (p * long).rotated(turn))
 	var rim := shape.duplicate()
 	rim.append(shape[0])
-	_over.draw_colored_polygon(shape, Ui.DANGER if u.harm else (Ui.OWN if mine else Color(0.75, 0.86, 0.93)))
+	_over.draw_colored_polygon(shape, Ui.DANGER if u.harm else (Ui.OWN if mine else Ui.MATE))
 	_over.draw_polyline(rim, Color(Ui.INK, 0.8), 2.0, true)
 	_taken.append(Rect2(at, Vector2.ZERO).grow(long * 0.8))
 

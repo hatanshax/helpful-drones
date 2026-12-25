@@ -52,16 +52,21 @@ func fill() -> void:
 	head.add_child(badge)
 	head.add_child(Look.label("Helpful Drones", 50, Ui.TEXT, Ui.bold))
 	body.add_child(head)
-	body.add_child(Look.space(34))
+	body.add_child(Look.space(8))
+	body.add_child(Look.toggle(Words.say("set_realistic"), "camera", _settings.read("realistic"), func(on: bool) -> void:
+		_settings.write("realistic", on)
+		_tell_best()))
+	body.add_child(Look.space(8))
 	_details = Look.column(14)
 	_list = Look.column(4)
-	body.add_child(Look.scrolled(_list, 790.0))
+	body.add_child(Look.scrolled(_list, 755.0))
 	for i in _missions.size():
 		var apart := i > 0 and is_practice(_missions[i - 1]) and not is_practice(_missions[i])
-		var b := MissionButton.new(_missions[i], _settings.read("best").get(_missions[i].name, -1.0), 24.0 if apart else 0.0)
+		var b := MissionButton.new(_missions[i], 24.0 if apart else 0.0)
 		b.focus_entered.connect(_choose.bind(i))
 		b.pressed.connect(func() -> void: _start(false))
 		_list.add_child(b)
+	_tell_best()
 	_unfold(_chosen)
 	var foot := Look.row(6)
 	var quit := get_tree().root.propagate_notification.bind(NOTIFICATION_WM_CLOSE_REQUEST)
@@ -73,6 +78,20 @@ func fill() -> void:
 		foot.add_child(b)
 	body.add_child(Look.space(26))
 	body.add_child(foot)
+
+
+## Not the choice above them: most come for a mission.
+func first() -> Control:
+	return _list.get_child(_chosen) if _missions else super()
+
+
+## The best results with cameras only, or otherwise.
+func _tell_best() -> void:
+	var strict: bool = _settings.read("realistic")
+	var best: Dictionary = _settings.read("best_realistic" if strict else "best")
+	for b: Node in _list.get_children():
+		if b is MissionButton:
+			b.tell(best, "camera" if strict else "star")
 
 
 func _choose(i: int) -> void:
@@ -150,13 +169,13 @@ class MissionButton extends Button:
 			queue_redraw()
 	const HIGH := 54.0
 	var _head: Dictionary
-	var _best: float
+	var _best := -1.0
+	var _sign := ""
 	## Room left above it.
 	var _gap: float
 
-	func _init(head: Dictionary, best: float, gap: float) -> void:
+	func _init(head: Dictionary, gap: float) -> void:
 		_head = head
-		_best = best
 		_gap = gap
 		custom_minimum_size = Vector2(WIDE, HIGH + gap)
 		if gap > 0.0:
@@ -174,8 +193,14 @@ class MissionButton extends Button:
 		Glyph.draw(self, kind(_head), Vector2(37, mid), 32, Ui.ACCENT if open else colour)
 		Ui.write(self, Vector2(66, mid + 9), Words.pick(_head.title), 24, colour, 0.0, Ui.bold)
 		if _best >= 0.0:
-			Glyph.draw(self, "star", Vector2(size.x - 74, mid), 20, Ui.AMBER)
+			Glyph.draw(self, _sign, Vector2(size.x - 74, mid), 20, Ui.AMBER)
 			Ui.write(self, Vector2(size.x - 18, mid + 8), str(roundi(_best)), 22, Ui.TEXT, 1.0, Ui.bold)
+
+	## `best` by mission, and the icon in front of it.
+	func tell(best: Dictionary, icon: String) -> void:
+		_best = best.get(_head.name, -1.0)
+		_sign = icon
+		queue_redraw()
 
 	static func kind(m: Dictionary) -> String:
 		if m.exam != null:

@@ -269,6 +269,19 @@ impl Nozzle {
     }
 }
 
+/// Another vehicle that a camera keeps to.
+#[derive(Clone, Copy, Debug)]
+pub struct Ward {
+    pub unit: usize,
+    /// How much of its surroundings the picture shows from top to bottom, m.
+    pub across: f64,
+}
+
+impl Ward {
+    pub const LEAST: f64 = 2.0;
+    pub const MOST: f64 = 200.0;
+}
+
 /// Something heard that is not a machine.
 #[derive(Clone, Copy, Debug, Default, Serialize)]
 pub struct Hearing {
@@ -290,8 +303,9 @@ pub struct Unit {
     pub model: Model,
     pub craft: Craft,
     pub eye: Eye,
-    /// A place on the map the camera keeps to.
+    /// A place on the map the camera keeps to, and whom it follows there.
     pub gaze: Option<Vec3>,
+    pub ward: Option<Ward>,
     /// How far off the measured position is, going by where that place shows in the picture.
     slip: Vec3,
     pub watch: Watch,
@@ -386,6 +400,7 @@ impl Unit {
             craft,
             eye,
             gaze: None,
+            ward: None,
             slip: Vec3::ZERO,
             watch: Watch::new(seed, id),
             gnss: Gnss::new(corrected, model == Model::Crawler, seed, id),
@@ -637,12 +652,33 @@ impl Unit {
     /// Once the place to look at or to hit is in the picture, it is followed there and no longer on the map.
     fn follow(&mut self, world: &World, truth: &Pose) {
         let Some(goal) = self.nozzle.as_ref().and_then(|n| n.on).or(self.gaze) else { return };
-        let eye = self.eye.pose(truth);
-        let d = goal - eye.p;
-        let shown = self.eye.project(&eye, goal).is_some_and(|q| q.abs().max_element() < 1.2);
-        if shown && world.ray(eye.p, d.normalize(), d.length(), layer::SOLID, Some(self.body())).is_none_or(|h| (h.point - goal).length() < 1.5) {
+        if self.shows(world, &self.eye.pose(truth), goal) {
             self.slip += (truth.p - self.nav.pos - self.slip) * 0.06;
         }
+    }
+
+    /// Whether a place is in the picture with nothing in front of it.
+    fn shows(&self, world: &World, eye: &Pose, goal: Vec3) -> bool {
+        let d = goal - eye.p;
+        self.eye.project(eye, goal).is_some_and(|q| q.abs().max_element() < 1.2)
+            && world.ray(eye.p, d.normalize(), d.length(), layer::SOLID, Some(self.body())).is_none_or(|h| (h.point - goal).length() < 1.5)
+    }
+
+    /// Shows more or less by a factor, as far as the lens goes.
+    pub fn zoom(&mut self, world: &World, by: f64) {
+        self.eye.aim(self.eye.want.0, self.eye.want.1, self.eye.want.2 * by);
+        let from = self.eye.pose(&self.frame(world)).p;
+        if let (Some(w), Some(goal)) = (&mut self.ward, self.gaze) {
+            w.across = (2.0 * (self.eye.want.2 * 0.5).tan() * (goal - from).length()).clamp(Ward::LEAST, Ward::MOST);
+        }
+    }
+
+    /// Turns the camera after another vehicle: to where the picture shows it, or to where the map has it while it does not.
+    pub fn attend(&mut self, world: &World, across: f64, shown: Vec3, known: Vec3) {
+        let eye = self.eye.pose(&self.frame(world));
+        let goal = if self.shows(world, &eye, shown) { shown } else { known };
+        self.gaze = Some(goal);
+        self.eye.want.2 = 2.0 * (across * 0.5 / (goal - eye.p).length().max(0.5)).atan();
     }
 
     /// Keeps the stream on its goal: a place on the map, or whatever is in the middle of the picture.

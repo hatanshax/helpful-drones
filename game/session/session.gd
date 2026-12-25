@@ -37,7 +37,7 @@ var _simulation := Simulation.new()
 var _missions := []
 var _live := false
 var _time := 0.0
-## When steering by hand was last refused.
+## When something a hand does was last refused.
 var _balked := -INF
 
 
@@ -140,8 +140,8 @@ func _process(delta: float) -> void:
 		facts.append(fact)
 		happened.emit(fact)
 	for no: Dictionary in _simulation.refused():
-		# Moving a stick is an order sixty times a second: one word is enough.
-		if no.order.do == "hands":
+		# Moving a stick or a camera is an order sixty times a second: one word is enough.
+		if no.order.do in ["hands", "look", "zoom"]:
 			var now := Time.get_ticks_msec() * 0.001
 			var lately := now - _balked < 1.0
 			_balked = now

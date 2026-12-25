@@ -3,6 +3,7 @@ class_name Options extends Screen
 
 const CHOICES := [
 	["set_language", "language", [["日本語", "ja"], ["English", "en"]]],
+	["set_realistic", "realistic", [["on", true], ["off", false]]],
 	["set_commander", "commander", [["set_commander_on", true], ["set_commander_off", false]]],
 	["set_hints", "hints", [["on", true], ["off", false]]],
 	["set_sticks", "sticks", [["set_sticks_1", 1], ["set_sticks_2", 2]]],

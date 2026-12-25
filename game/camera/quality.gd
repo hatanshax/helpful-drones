@@ -17,8 +17,8 @@ const LEVELS := {
 }
 
 
-## For the whole picture and the small one in it.
-static func set_views(level: String, whole: Viewport, small: Viewport) -> void:
+## For the whole picture and the small ones in it.
+static func set_views(level: String, whole: Viewport, few: Array[SubViewport]) -> void:
 	var q: Dictionary = LEVELS[level]
 	RenderingServer.directional_shadow_atlas_set_size(q.shadow, false)
 	RenderingServer.directional_soft_shadow_filter_set_quality(q.filter)
@@ -28,9 +28,10 @@ static func set_views(level: String, whole: Viewport, small: Viewport) -> void:
 	whole.msaa_3d = q.edges
 	whole.screen_space_aa = q.smooth
 	whole.mesh_lod_threshold = q.detail
-	small.msaa_3d = Viewport.MSAA_DISABLED if level == "low" else Viewport.MSAA_2X
-	small.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
-	small.mesh_lod_threshold = 2.0 * q.detail
+	for small in few:
+		small.msaa_3d = Viewport.MSAA_DISABLED if level == "low" else Viewport.MSAA_2X
+		small.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+		small.mesh_lod_threshold = 2.0 * q.detail
 
 
 ## For the air and light of a place.

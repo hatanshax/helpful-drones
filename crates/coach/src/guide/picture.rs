@@ -81,7 +81,8 @@ fn approach(b: &Board, u: &UnitView, at: Vec3) -> Vec<Order> {
 
 /// Back to a faint shape that showed in passing: the nearest that no other vehicle is on its way to.
 pub(super) fn recheck(b: &Board, u: &UnitView, skip: Skip, here: impl Fn(&ClueView) -> bool) -> Option<Advice> {
-    let taken = |c: &ClueView| b.units.iter().any(|o| o.id != u.id && o.harm.is_none() && o.camera.on.is_some_and(|p| (p - c.at).length() < 2.0));
+    let looks = |o: &UnitView, at: Vec3| o.camera.ward.is_none() && o.camera.on.is_some_and(|p| (p - at).length() < 2.0);
+    let taken = |c: &ClueView| b.units.iter().any(|o| o.id != u.id && o.harm.is_none() && looks(o, c.at));
     let far = |c: &ClueView| (c.at.truncate() - u.at.truncate()).length();
     let c = b.clues.iter().filter(|c| !c.heard && c.confidence <= SURE && here(c) && !taken(c) && !skip(&name(c))).min_by(|a, c| far(a).total_cmp(&far(c)))?;
     let mut orders = approach(b, u, c.at);

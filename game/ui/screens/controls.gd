@@ -3,7 +3,7 @@ class_name Controls extends Screen
 
 const GROUPS := [
 	[["key_move", ["forward", "left", "back", "right"]], ["key_turn", ["turn_left", "turn_right"]], ["key_rise", ["rise", "sink"]], ["key_halt", ["halt"]], ["key_home", ["home"]], ["key_next_unit", ["next_unit"]]],
-	[["key_step", ["step"]], ["key_view", ["view"]], ["key_map", ["map"]], ["key_ahead", ["ahead"]], ["key_thermal", ["thermal"]], ["key_lamp", ["lamp"]], ["key_mast", ["mast"]]],
+	[["key_step", ["step"]], ["key_view", ["view"]], ["key_camera", ["camera"]], ["key_map", ["map"]], ["key_ahead", ["ahead"]], ["key_thermal", ["thermal"]], ["key_lamp", ["lamp"]], ["key_mast", ["mast"]]],
 	[["key_speaker", ["speaker"]], ["key_drop", ["drop"]], ["key_hose", ["hose"]], ["key_quiet", ["quiet"]], ["key_withdraw", ["withdraw"]], ["key_faster", ["faster"]], ["key_slower", ["slower"]], ["key_menu", ["menu"]]],
 ]
 const MOUSE := [["key_point", "mouse_left"], ["key_look", "mouse_right"], ["key_zoom", "mouse_wheel"]]

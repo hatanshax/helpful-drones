@@ -2,14 +2,16 @@ class_name Hands extends Node
 ## Presses keys, buttons and the mouse as a player would, for the development tools.
 
 
-## `key` as Godot calls it, or a gamepad's button by its number, as `pad 0`.
+## `key` as Godot calls it, or a gamepad's button by its number, as `pad 0`, or as `pad 9+10` with the first held meanwhile.
 func press(key: String) -> void:
+	if "+" in key:
+		_push(key.get_slice("+", 0), true)
+		await press("pad " + key.get_slice("+", 1))
+		_push(key.get_slice("+", 0), false)
+		return
 	for down: bool in [true, false]:
 		if key.begins_with("pad "):
-			var b := InputEventJoypadButton.new()
-			b.button_index = int(key) as JoyButton
-			b.pressed = down
-			Input.parse_input_event(b)
+			_push(key, down)
 		else:
 			var e := InputEventKey.new()
 			e.keycode = OS.find_keycode_from_string(key)
@@ -17,6 +19,13 @@ func press(key: String) -> void:
 			e.pressed = down
 			Input.parse_input_event(e)
 		await get_tree().create_timer(0.08).timeout
+
+
+func _push(button: String, down: bool) -> void:
+	var b := InputEventJoypadButton.new()
+	b.button_index = int(button) as JoyButton
+	b.pressed = down
+	Input.parse_input_event(b)
 
 
 ## Holds a gamepad's stick at so much of one of its axes.

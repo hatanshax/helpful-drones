@@ -99,6 +99,22 @@ static func choice(names: Array, chosen: int, choose: Callable) -> HBoxContainer
 	return out
 
 
+## A single one of those that is either down or not.
+static func toggle(text: String, icon: String, on: bool, choose: Callable) -> Button:
+	var b := button(text, icon)
+	b.toggle_mode = true
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	b.add_theme_font_size_override("font_size", 19)
+	b.add_theme_constant_override("icon_max_width", 24)
+	b.add_theme_stylebox_override("pressed", box(Color(Ui.ACCENT, 0.9)))
+	b.add_theme_stylebox_override("hover_pressed", box(Ui.ACCENT))
+	for colour: String in ["font_pressed_color", "font_hover_pressed_color", "icon_pressed_color", "icon_hover_pressed_color"]:
+		b.add_theme_color_override(colour, Ui.INK)
+	b.set_pressed_no_signal(on)
+	b.toggled.connect(choose)
+	return b
+
+
 static func label(text: String, size := 20, colour := Ui.TEXT, font := Ui.plain) -> Label:
 	var l := Label.new()
 	l.text = text

@@ -13,7 +13,7 @@ signal asked_step
 const EXPO := 0.45
 ## The mast as low as the camera still sees over the robot's raised flippers.
 const LOOKOUT := 0.35
-const PRESSES := ["step", "halt", "home", "view", "map", "thermal", "lamp", "speaker", "drop", "quiet", "withdraw", "mast", "hose", "ahead", "next_unit", "unit_1", "unit_2", "unit_3", "faster", "slower", "point"]
+const PRESSES := ["step", "halt", "home", "view", "camera", "map", "thermal", "lamp", "speaker", "drop", "quiet", "withdraw", "mast", "hose", "ahead", "next_unit", "unit_1", "unit_2", "unit_3", "faster", "slower", "point"]
 
 var active := false:
 	set(v):
@@ -26,9 +26,11 @@ var _deck: Deck
 var _settings: Settings
 var _sent := Vector4.INF
 var _soft := Vector4.ZERO
-var _aim := Vector3.ZERO # yaw, pitch, field of view
+var _aim := Vector2.ZERO # yaw, pitch
 var _aimed := -INF # when it was last turned by hand
 var _drag := false
+## The right stick turns the camera at the moment.
+var _lent := false
 var _last := ""
 
 
@@ -39,6 +41,7 @@ func _init(session: Session, deck: Deck, settings: Settings) -> void:
 	_deck.unit_changed.connect(func(_i: int) -> void:
 		_release()
 		_aimed = -INF)
+	_deck.view_changed.connect(func() -> void: _aimed = -INF)
 
 
 func _release() -> void:
@@ -81,15 +84,17 @@ func _drives() -> bool:
 
 ## Forward, right, up, clockwise.
 func _sticks() -> Vector4:
+	var l := _stick(JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y)
+	var r := _stick(JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y)
+	# While it steers, it goes on steering until it has been let go once, whatever the other hand reaches for.
+	_lent = Input.is_action_pressed("aim") and (_lent or _drives() or r == Vector2.ZERO)
 	var keys := Vector4(Input.get_axis("back", "forward"), Input.get_axis("left", "right"), Input.get_axis("sink", "rise"), Input.get_axis("turn_left", "turn_right"))
 	if keys != Vector4.ZERO:
 		_deck.pad = false
 		return Vector4(keys.x, 0.0, 0.0, clampf(keys.y + keys.w, -1.0, 1.0)) if _drives() else keys
-	var l := _stick(JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y)
-	var r := _stick(JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y)
 	if l != Vector2.ZERO or r != Vector2.ZERO:
 		_deck.pad = true
-	if Input.is_action_pressed("aim"):
+	if _lent:
 		r = Vector2.ZERO
 	if _drives():
 		return Vector4(-l.y, 0.0, 0.0, l.x)
@@ -110,23 +115,23 @@ static func _stick(x: JoyAxis, y: JoyAxis) -> Vector2:
 
 func _look(delta: float) -> void:
 	var turn := Vector2(Input.get_axis("look_right", "look_left"), Input.get_axis("look_down", "look_up")) * delta * 0.9
-	if Input.is_action_pressed("aim"):
+	if _lent:
 		var r := _stick(JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y)
 		turn += Vector2(-r.x, -r.y) * delta * 1.3
 	var zoom := Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) - Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT)
 	if absf(zoom) > 0.05:
 		look(Vector2.ZERO, exp(-zoom * delta * 1.4))
 	if turn != Vector2.ZERO:
-		look(turn * (aim().z if _deck.view == Deck.View.EYE else 1.8), 1.0)
+		look(turn * (_deck.seer().camera.fov if _deck.view == Deck.View.EYE else 1.8), 1.0)
 
 
-## Where the camera of the vehicle in hand is meant to point: yaw, pitch, field of view. Others move it, too, so what was
-## asked for counts only while the hand is on it.
-func aim() -> Vector3:
+## Where the camera one looks through is meant to point: yaw, pitch. Others move it, too, so what was asked for counts only
+## while the hand is on it.
+func aim() -> Vector2:
 	var now := Time.get_ticks_msec() / 1000.0
 	if now - _aimed > 0.4:
-		var c: Dictionary = _deck.mine().camera
-		_aim = Vector3(c.yaw, c.pitch, c.fov)
+		var c: Dictionary = _deck.seer().camera
+		_aim = Vector2(c.yaw, c.pitch)
 	_aimed = now
 	return _aim
 
@@ -136,13 +141,27 @@ func look(by: Vector2, zoom: float) -> void:
 	if _deck.view != Deck.View.EYE:
 		orbited.emit(Vector2(by.x, -by.y), zoom)
 		return
-	var a := aim()
-	set_aim(Vector3(wrapf(a.x + by.x, -PI, PI), clampf(a.y + by.y, -PI / 2, 0.6), clampf(a.z * zoom, 0.02, 1.4)))
+	if zoom != 1.0:
+		_session.order({ do = "zoom", unit = _deck.seer().id, by = zoom })
+	if by != Vector2.ZERO:
+		var a := aim()
+		set_aim(Vector2(wrapf(a.x + by.x, -PI, PI), clampf(a.y + by.y, -PI / 2, 0.6)))
 
 
-func set_aim(a: Vector3) -> void:
+func set_aim(a: Vector2) -> void:
 	_aim = a
-	_session.order({ do = "look", unit = _deck.id(), yaw = a.x, pitch = a.y, fov = a.z })
+	_session.order({ do = "look", unit = _deck.seer().id, yaw = a.x, pitch = a.y })
+
+
+## Brings the camera back to what matters: one's own to where its vehicle goes, another's to the vehicle in hand.
+func _straighten() -> void:
+	recentred.emit()
+	if _deck.view != Deck.View.EYE:
+		return
+	if _deck.source == _deck.unit:
+		set_aim(Vector2(0.0, -0.35 if "mode" in _deck.mine() else 0.0))
+	else:
+		_session.order({ do = "watch", unit = _deck.seer().id, whom = _deck.id() })
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -161,12 +180,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		_mouse(event)
 	elif event is InputEventMouseMotion and _drag:
-		var wide := maxf(aim().z, 0.05) if _deck.view == Deck.View.EYE else 3.0
+		var wide := maxf(_deck.seer().camera.fov, 0.05) if _deck.view == Deck.View.EYE else 3.0
 		look(-event.relative / get_viewport().get_visible_rect().size.y * wide, 1.0)
 	elif event.is_pressed() and not event.is_echo():
 		for action: String in PRESSES:
 			if event.is_action_pressed(action):
-				_do(action, _deck.mine())
+				_do(Bindings.AIMING.get(action, action) if Input.is_action_pressed("aim") else action, _deck.mine())
 				return
 
 
@@ -195,8 +214,9 @@ func _do(action: String, u: Dictionary) -> void:
 			else:
 				_session.order({ do = "reach", unit = u.id, x = u.home[0], y = u.home[1] })
 		"view": _deck.turn_view()
+		"camera": _deck.turn_source()
 		"map": _deck.map_open = not _deck.map_open
-		"thermal": _session.order({ do = "thermal", unit = u.id, on = not u.camera.thermal })
+		"thermal": _session.order({ do = "thermal", unit = _deck.seer().id, on = not _deck.seer().camera.thermal })
 		"lamp": _session.order({ do = "lamp", unit = u.id, on = not u.lamp })
 		"speaker": _session.order({ do = "speaker", unit = u.id, on = not u.speaker })
 		"drop":
@@ -210,11 +230,9 @@ func _do(action: String, u: Dictionary) -> void:
 		"hose":
 			if u.nozzle:
 				_session.order({ do = "hose", unit = u.id, on = not (u.nozzle.open or u.nozzle.auto) })
-		"ahead":
-			recentred.emit()
-			if _deck.view == Deck.View.EYE:
-				set_aim(Vector3(0.0, -0.35 if "mode" in u else 0.0, aim().z))
-		"next_unit": _deck.unit = (_deck.unit + 1) % _deck.units.size()
+		"ahead": _straighten()
+		# Whoever looks through another vehicle means that one.
+		"next_unit": _deck.unit = _deck.source if _deck.source != _deck.unit else (_deck.unit + 1) % _deck.units.size()
 		"faster": _session.speed = minf(_session.speed * 2.0, 4.0) if _session.speed > 0.0 else 1.0
 		"slower": _session.speed = maxf(_session.speed * 0.5, 0.5)
 		"point": pointed.emit(get_viewport().get_visible_rect().size * 0.5)

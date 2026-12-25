@@ -40,6 +40,9 @@ const SHAPES := {
 	# Work and devices.
 	check = '<path d="m4.500 12.500 5 5 10-11"/>',
 	cross = '<path d="m6 6 12 12M18 6 6 18"/>',
+	camera = '<rect x="2.500" y="7" width="12.500" height="10" rx="2"/><path d="m15 10.800 6.500-3.300v9L15 13.200"/>',
+	# A vehicle as the map has it, in a picture of somebody else's.
+	outside = '<path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><path d="m12 7 4.500 10-4.500-2.500L7.500 17Z" fill="#fff"/>',
 	eye = '<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12Z"/><circle cx="12" cy="12" r="2.800"/>',
 	search = '<circle cx="10.500" cy="10.500" r="6.500"/><path d="m15.500 15.500 5 5"/>',
 	go = '<path d="M12 21s-6.500-6-6.500-11a6.500 6.500 0 0 1 13 0c0 5-6.500 11-6.500 11Z"/><circle cx="12" cy="10" r="2.300"/>',

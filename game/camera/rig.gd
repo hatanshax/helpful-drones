@@ -1,6 +1,6 @@
 class_name Rig extends Node3D
-## The cameras: one behind the vehicle, on its gimbal or in the pilot's eyes for the whole picture, one on the gimbal for the
-## inset.
+## The cameras: one behind the vehicle, on a gimbal or in the pilot's eyes for the whole picture, the others on gimbals for the
+## small ones.
 
 ## Cull mask bits: everything, and the marker by which surfaces know a camera that sees heat.
 const EVERYTHING := 0x7FFFF
@@ -11,9 +11,12 @@ const EYES := 1.62
 const GAZE := 47.0
 const BOOMS := { hexa = [6.4, 2.1, 2.0], quad = [5.2, 1.7, 2.0], crawler = [2.3, 0.95, 0.9], boat = [6.0, 2.3, 3.0] }
 
+## Three vehicles are the most there are, and one of them has the whole picture.
+const SMALL := 2
+
 var main := Camera3D.new()
-var inset := Camera3D.new()
-var picture := SubViewport.new()
+## The small pictures.
+var pictures: Array[SubViewport] = []
 ## Taken over by the title screen and by tools.
 var free := false
 ## Where the pilot stands.
@@ -35,12 +38,16 @@ var _length := 1.0
 var _left_alone := 0.0
 var _snap := true
 var _seen := Deck.View.CHASE
+var _lenses: Array[Camera3D] = []
+var _turn := 0
 
 
 func _init(deck: Deck, session: Session, world: World) -> void:
 	_deck = deck
 	_session = session
 	_world = world
+	for i in SMALL:
+		pictures.append(SubViewport.new())
 
 
 func _ready() -> void:
@@ -49,13 +56,16 @@ func _ready() -> void:
 	main.cull_mask = EVERYTHING
 	add_child(main)
 	main.make_current()
-	picture.size = Vector2i(640, 360)
-	picture.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	picture.msaa_3d = Viewport.MSAA_2X
-	add_child(picture)
-	inset.near = 0.04
-	inset.far = 6000.0
-	picture.add_child(inset)
+	for picture in pictures:
+		picture.size = Vector2i(640, 360)
+		picture.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		picture.msaa_3d = Viewport.MSAA_2X
+		add_child(picture)
+		var lens := Camera3D.new()
+		lens.near = 0.04
+		lens.far = 6000.0
+		picture.add_child(lens)
+		_lenses.append(lens)
 	_heat.background_mode = Environment.BG_COLOR
 	_heat.background_color = Color(0.27, 0.27, 0.27) # a cold sky
 	_heat.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
@@ -63,7 +73,7 @@ func _ready() -> void:
 	_deck.unit_changed.connect(func(_i: int) -> void: _snap = true)
 
 
-## Takes over the light of a new place. The inset does without the costly part of it.
+## Takes over the light of a new place. The small pictures do without the costly part of it.
 func adopt(environment: Environment, level: String) -> void:
 	Quality.set_light(level, environment)
 	_plain = environment.duplicate()
@@ -74,11 +84,10 @@ func adopt(environment: Environment, level: String) -> void:
 	_snap = true
 
 
-## Those that draw at the moment.
+## Those in use at the moment.
 func cameras() -> Array[Camera3D]:
 	var out: Array[Camera3D] = [get_viewport().get_camera_3d()]
-	if picture.render_target_update_mode != SubViewport.UPDATE_DISABLED:
-		out.append(inset)
+	out.append_array(_lenses.slice(0, small().size()))
 	return out
 
 
@@ -95,16 +104,28 @@ func recentre() -> void:
 	_length = 1.0
 
 
-## Whether the whole picture is that of the vehicle's own camera.
+## Whether the whole picture is that of a vehicle's camera.
 func is_through() -> bool:
 	return _deck.view == Deck.View.EYE and not free
 
 
-## The vehicle whose camera fills the inset: one's own or, when looking through that, the next one's. -1 for none.
-func other() -> int:
+## The vehicles whose cameras fill the small pictures: one's own or, when looking through one, all the others', one's own first.
+func small() -> Array[int]:
+	var out: Array[int] = []
+	if free:
+		return out
 	if _deck.view != Deck.View.EYE:
-		return _deck.unit
-	return (_deck.unit + 1) % _deck.units.size() if _deck.units.size() > 1 else -1
+		return [_deck.unit]
+	for i in _deck.units.size():
+		var k := (_deck.unit + i) % _deck.units.size()
+		if k != _deck.source and out.size() < SMALL:
+			out.append(k)
+	return out
+
+
+## Where the picture is taken from, as far as the station knows: east, north, height.
+func place() -> Array:
+	return Enu.back(stand) if _deck.view == Deck.View.STAND else _deck.seer().at
 
 
 ## Compass bearing of the picture, degrees.
@@ -128,14 +149,17 @@ func draw(delta: float) -> void:
 		_seen = _deck.view
 		_snap = true
 		recentre()
-	var index := -1 if free else other()
-	picture.render_target_update_mode = SubViewport.UPDATE_ALWAYS if index >= 0 else SubViewport.UPDATE_DISABLED
-	if index >= 0:
-		_look_through(inset, index, _plain)
+	var shown := small()
+	_turn = (_turn + 1) % maxi(shown.size(), 1)
+	for i in SMALL:
+		# They take turns, so that two cost no more than one.
+		pictures[i].render_target_update_mode = SubViewport.UPDATE_ONCE if i == _turn and i < shown.size() else SubViewport.UPDATE_DISABLED
+		if i < shown.size():
+			_look_through(_lenses[i], shown[i], _plain)
 	if free:
 		return
 	if through:
-		_look_through(main, _deck.unit, null)
+		_look_through(main, _deck.source, null)
 		_snap = true
 	else:
 		main.environment = null
@@ -154,7 +178,7 @@ func _look_through(camera: Camera3D, index: int, environment: Environment) -> vo
 	camera.environment = _heat if m.thermal else environment
 	camera.attributes = _steady if m.thermal else null
 	camera.cull_mask = (EVERYTHING & ~(1 << (Vehicle.OWN + index))) | (HEAT if m.thermal else 0)
-	if camera == inset:
+	if camera != main:
 		camera.cull_mask &= ~Course.LAYER
 
 

@@ -34,8 +34,17 @@ pub struct Camera {
     /// The place it keeps to, if any, or the rate at which it goes on turning, rad/s.
     pub on: Option<Vec3>,
     pub pan: f64,
+    /// The vehicle it keeps to.
+    pub ward: Option<WardView>,
     /// It has got where it was sent, so what it does not show is not to be seen from here.
     pub settled: bool,
+}
+
+/// Another vehicle that a camera keeps to, and how much around it shows, m.
+#[derive(Clone, Debug, Serialize)]
+pub struct WardView {
+    pub unit: String,
+    pub across: f64,
 }
 
 /// A water cannon.
@@ -482,7 +491,17 @@ fn unit(s: &Sim, k: usize) -> UnitView {
         sky: u.gnss.sky,
         wind: wind.length(),
         from: compass((-wind).y.atan2((-wind).x)),
-        camera: Camera { yaw: u.eye.yaw, pitch: u.eye.pitch, fov: u.eye.fov, zoom: u.eye.zoom(), thermal: u.eye.thermal, on: u.gaze, pan: u.eye.pan, settled: u.eye.settled() },
+        camera: Camera {
+            yaw: u.eye.yaw,
+            pitch: u.eye.pitch,
+            fov: u.eye.fov,
+            zoom: u.eye.zoom(),
+            thermal: u.eye.thermal,
+            on: u.gaze,
+            pan: u.eye.pan,
+            ward: u.ward.map(|w| WardView { unit: s.units[w.unit].id.clone(), across: w.across }),
+            settled: u.eye.settled(),
+        },
         // The vehicle knows where things are only as well as it knows its own place.
         sightings: u.watch.sightings.iter().map(|v| Sighting { at: v.at + u.gnss.error, ..v.clone() }).collect(),
         noise: u.noise,

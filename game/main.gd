@@ -37,7 +37,7 @@ func _ready() -> void:
 	var hud := Hud.new(desk)
 	var stage := Stage.new(desk, hud, director)
 	stage.turned.connect(sound.turn)
-	for part: Node in [world, course, rig, director, session, pilot, adviser, radio, sound, hud, stage]:
+	for part: Node in [world, course, rig, director, session, pilot, adviser, radio, sound, Feed.new(rig, deck), hud, stage]:
 		add_child(part)
 	get_tree().auto_accept_quit = false
 	if Shoot.wanted():
@@ -80,9 +80,10 @@ func _desk() -> Desk:
 func _apply() -> void:
 	Words.japanese = settings.is_japanese()
 	session.assisted = settings.read("commander")
+	deck.outside = not settings.read("realistic")
 	var window := get_window()
 	window.content_scale_factor = settings.read("scale")
-	Quality.set_views(settings.read("graphics"), window, rig.picture)
+	Quality.set_views(settings.read("graphics"), window, rig.pictures)
 	if world.sky:
 		_dress()
 	if not Shoot.wanted() and not Tour.wanted():

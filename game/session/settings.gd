@@ -7,6 +7,7 @@ const FILE := "user://settings.cfg"
 const DEFAULTS := {
 	language = "", # empty: that of the system
 	sticks = 2, # mode 1: throttle on the right hand, mode 2: on the left
+	realistic = false, # nothing to see by but the vehicles' cameras
 	commander = true, # the command post sorts and sends crews by itself
 	hints = true,
 	graphics = "high", # low, medium, high
@@ -16,6 +17,7 @@ const DEFAULTS := {
 	voices = 1.0,
 	music = 0.6,
 	best = {}, # scenario: best total
+	best_realistic = {}, # the same for those who had nothing but cameras all the way
 }
 
 var _file := ConfigFile.new()
@@ -53,11 +55,11 @@ func is_japanese() -> bool:
 	return (chosen if chosen else OS.get_locale_language()) == "ja"
 
 
-## Keeps the better result; true if this one is.
-func record(scenario: String, total: float) -> bool:
-	var best: Dictionary = read("best").duplicate()
+## Keeps the better result, `list` being `best` or `best_realistic`; true if this one is.
+func record(list: String, scenario: String, total: float) -> bool:
+	var best: Dictionary = read(list).duplicate()
 	if total <= best.get(scenario, 0.0):
 		return false
 	best[scenario] = total
-	write("best", best)
+	write(list, best)
 	return true

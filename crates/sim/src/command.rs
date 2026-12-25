@@ -9,7 +9,7 @@ use crate::order::{Order, Refusal, Stop};
 use crate::people::Stage;
 use crate::scenario::Posture;
 use crate::sim::{Report, Sim};
-use crate::unit::{Craft, Item, Model};
+use crate::unit::{Craft, Item, Model, Ward};
 use crate::vehicle::coxswain::{berths, lane};
 use crate::vehicle::pilot::CEILING;
 use crate::vehicle::{Course, Fix, Mode, Nav, Waypoint};
@@ -133,12 +133,24 @@ impl Sim {
                 let fov = fov.unwrap_or(eye.want.2);
                 eye.aim(yaw, pitch, fov);
                 eye.pan = pan;
-                self.units[k].gaze = None;
+                (self.units[k].gaze, self.units[k].ward) = (None, None);
+                Ok(())
+            }
+            Order::Zoom { unit, by } => {
+                let k = self.ready(&unit)?;
+                self.units[k].zoom(&self.world, by.clamp(0.01, 100.0));
                 Ok(())
             }
             Order::Track { unit, at } => {
                 let k = self.ready(&unit)?;
-                self.units[k].gaze = at.map(sight);
+                (self.units[k].gaze, self.units[k].ward) = (at.map(sight), None);
+                self.units[k].eye.pan = 0.0;
+                Ok(())
+            }
+            Order::Watch { unit, whom, across } => {
+                let k = self.ready(&unit)?;
+                let other = self.unit(&whom).filter(|i| *i != k).ok_or(Refusal::NoSuch { name: whom })?;
+                self.units[k].ward = Some(Ward { unit: other, across: across.clamp(Ward::LEAST, Ward::MOST) });
                 self.units[k].eye.pan = 0.0;
                 Ok(())
             }

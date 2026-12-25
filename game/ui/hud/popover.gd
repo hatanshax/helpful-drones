@@ -77,6 +77,8 @@ func _choose(i: int) -> void:
 		return
 	for o: Dictionary in _rows[i].orders:
 		desk.session.order(o)
+	if "call" in _rows[i]:
+		_rows[i].call.call()
 	hide()
 
 

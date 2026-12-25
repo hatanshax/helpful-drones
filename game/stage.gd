@@ -152,7 +152,8 @@ func _debrief() -> void:
 	_leave()
 	var review := Review.new(_desk.session, _desk.track)
 	if not _demonstration and review.result() >= 0.0:
-		review.best = _desk.settings.record(review.scenario, review.result())
+		for list: String in ["best", "best_realistic"] if _desk.deck.strict else ["best"]:
+			review.best = _desk.settings.record(list, review.scenario, review.result())
 	debrief.review = review
 	_director.active = true
 	debrief.open()

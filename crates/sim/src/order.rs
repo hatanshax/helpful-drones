@@ -86,11 +86,24 @@ pub enum Order {
         #[serde(default)]
         pan: f64,
     },
+    /// Shows more by a factor, or less by one below 1, and goes on looking at the same.
+    Zoom {
+        unit: String,
+        by: f64,
+    },
     /// Keeps the camera on a place while the vehicle moves; leave `at` out to let go.
     Track {
         unit: String,
         #[serde(default)]
         at: Option<Vec3>,
+    },
+    /// Keeps the camera on another vehicle, however both move, with so many metres of its surroundings in the picture from top
+    /// to bottom. Turning the camera by hand ends it.
+    Watch {
+        unit: String,
+        whom: String,
+        #[serde(default = "ten")]
+        across: f64,
     },
     Thermal {
         unit: String,

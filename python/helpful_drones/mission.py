@@ -230,9 +230,17 @@ class Unit:
         """Turns the camera from the nose; with `pan` it goes on turning, in radians per second."""
         self.order("look", yaw=yaw, pitch=pitch, fov=fov, pan=pan)
 
+    def zoom(self, by: float) -> None:
+        """Shows more by a factor, or less by one below 1, and goes on looking at the same."""
+        self.order("zoom", by=by)
+
     def track(self, at: Point | None) -> None:
         """Keeps the camera on a place, or lets it go."""
         self.order("track", at=list(at) if at is not None else None)
+
+    def watch(self, whom: "Unit | str", across: float = 10.0) -> None:
+        """Keeps the camera on another vehicle, with so many metres around it in the picture, to steer that one by."""
+        self.order("watch", whom=whom if isinstance(whom, str) else whom.id, across=across)
 
     def thermal(self, on: bool = True) -> None:
         self.order("thermal", on=on)

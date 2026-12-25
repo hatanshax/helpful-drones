@@ -17,10 +17,15 @@ func _init(desk_: Desk) -> void:
 	mouse_default_cursor_shape = CURSOR_POINTING_HAND
 
 
+## How wide it gets with so many vehicles.
+static func span(many: int) -> float:
+	return LARGE + (many - 1) * (SMALL + GAP)
+
+
 func _draw() -> void:
 	_areas.clear()
 	var units: Array = board().get("units", [])
-	var x := (size.x - LARGE - (units.size() - 1) * (SMALL + GAP)) * 0.5
+	var x := (size.x - span(units.size())) * 0.5
 	for i in units.size():
 		var mine := i == desk.deck.unit
 		var area := Rect2(x, size.y - HIGH, LARGE if mine else SMALL, HIGH)
@@ -48,7 +53,8 @@ func _draw_other(area: Rect2, u: Dictionary, i: int) -> void:
 
 
 func _draw_mine(area: Rect2, u: Dictionary) -> void:
-	Ui.panel(self, area, Color(Ui.INK, 0.80), 10)
+	# What obeys the hands while something else fills the screen.
+	Ui.panel(self, area, Color(Ui.INK, 0.80), 10, Color(Ui.OWN, 0.9) if desk.deck.source != desk.deck.unit else Color.TRANSPARENT, 2)
 	var at := area.position
 	var state := _state(u)
 	Glyph.draw(self, u.model, at + Vector2(36, 34), 42, Ui.DANGER if u.harm else Ui.OWN)

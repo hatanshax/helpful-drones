@@ -1,43 +1,21 @@
 class_name Osd extends Part
 ## What is laid over a transmitted picture: sights, and brackets round what may be a person.
 
-const FEED := preload("../../camera/feed_screen.gdshader")
-
-var _feed := ColorRect.new()
-var _material := ShaderMaterial.new()
-
-
-func _init(desk_: Desk) -> void:
-	super(desk_)
-	_material.shader = FEED
-	_feed.material = _material
-	_feed.set_anchors_preset(PRESET_FULL_RECT)
-	_feed.mouse_filter = MOUSE_FILTER_IGNORE
-	_feed.show_behind_parent = true
-	add_child(_feed)
-	hide()
-
 
 func _process(delta: float) -> void:
 	super(delta)
-	var u := desk.deck.mine()
-	visible = desk.rig.is_through() and not u.is_empty()
-	if visible:
-		tune(_material, u)
-
-
-## Makes a feed look like that of a vehicle's camera at this moment.
-static func tune(material: ShaderMaterial, u: Dictionary) -> void:
-	material.set_shader_parameter("thermal", u.camera.thermal)
-	material.set_shader_parameter("quality", 0.0 if u.harm else u.video)
-	material.set_shader_parameter("zoom", u.camera.zoom)
+	visible = desk.rig.is_through() and not desk.deck.seer().is_empty()
 
 
 func _draw() -> void:
-	var u := desk.deck.mine()
+	var u := desk.deck.seer()
 	if u.is_empty():
 		return
 	var mid := size * 0.5
+	if not Feed.arrives(u):
+		Glyph.draw(self, "link", mid + Vector2(0, -30), 56, Ui.DANGER)
+		Ui.write(self, mid + Vector2(0, 38), Words.say("mode_harmed" if u.harm else "no_picture"), 26, Ui.TEXT, 0.5, Ui.bold)
+		return
 	for s: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
 		draw_line(mid + s * 9.0, mid + s * 24.0, Color(Ui.INK, 0.5), 4.0, true)
 		draw_line(mid + s * 9.0, mid + s * 24.0, Ui.TEXT, 2.0, true)

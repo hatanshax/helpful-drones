@@ -34,9 +34,9 @@ func open() -> void:
 	Look.empty(body)
 	fill()
 	show()
-	var first := find_next_valid_focus()
-	if first:
-		first.grab_focus()
+	var begin := first()
+	if begin:
+		begin.grab_focus()
 
 
 ## Makes the page smaller where it would not fit into the window, with the same margin on both sides.
@@ -49,6 +49,11 @@ func _fit() -> void:
 ## Puts the content into `body`.
 func fill() -> void:
 	pass
+
+
+## Where keys and pad begin.
+func first() -> Control:
+	return find_next_valid_focus()
 
 
 func close() -> void:

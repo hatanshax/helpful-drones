@@ -436,6 +436,12 @@ impl Sim {
         {
             let Self { world, units, air, water, smoke, fires, drops, time, .. } = self;
             let scene = Scene { air, water: water.as_ref(), smoke: smoke.as_ref(), fires, time: *time };
+            for k in 0..units.len() {
+                if let Some(w) = units[k].ward {
+                    let (shown, known) = (units[w.unit].frame(world).p, units[w.unit].nav.pos);
+                    units[k].attend(world, w.across, shown, known);
+                }
+            }
             for u in units.iter_mut() {
                 u.think(world, &scene);
             }

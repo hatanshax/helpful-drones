@@ -4,20 +4,50 @@ class_name Deck extends RefCounted
 signal unit_changed(index: int)
 signal view_changed
 
-## From behind the vehicle, through its camera, or from where the pilot stands.
+## From behind the vehicle, through a vehicle's camera, or from where the pilot stands.
 enum View { CHASE, EYE, STAND }
 
 var units: Array = []
+## The vehicle in hand. Its own picture comes with it, also to whoever asks for the one they have.
 var unit := 0:
 	set(v):
 		v = clampi(v, 0, maxi(units.size() - 1, 0))
-		if v != unit:
-			unit = v
-			unit_changed.emit(v)
+		if v == unit:
+			source = v
+			return
+		unit = v
+		_source = v
+		unit_changed.emit(v)
+## Whose picture it is: that of the vehicle in hand, unless one looks through the camera of another.
+var source: int:
+	get:
+		return _source
+	set(v):
+		v = clampi(v, 0, maxi(units.size() - 1, 0)) if view == View.EYE else unit
+		if v != _source:
+			_source = v
+			view_changed.emit()
+## Whether a vehicle can be watched from behind, as games allow and no control station does.
+var outside := true:
+	set(v):
+		if v == outside:
+			return
+		outside = v
+		strict = strict and not v
+		# There at once, or gone at once.
+		if view != View.STAND:
+			look(View.CHASE)
+## Whether nobody has been able to since the mission began.
+var strict := false
 ## Whether one can watch from the pilot's place, too.
 var stands := false
 var view := View.CHASE:
 	set(v):
+		# The only way in: whoever asks for what is not to be had gets a camera, and only a camera can be another vehicle's.
+		if not v in views():
+			v = View.EYE
+		if v != View.EYE:
+			_source = unit
 		if v != view:
 			view = v
 			view_changed.emit()
@@ -32,20 +62,55 @@ var pad := false
 var board := {}
 var frame := {}
 
+var _source := 0
+
 
 ## `on_foot` when the vehicle stays in sight of a pilot who stands on the ground.
 func reset(new_units: Array, on_foot := false) -> void:
 	units = new_units
 	unit = 0
 	stands = on_foot
+	strict = not outside
 	view = View.STAND if on_foot else View.CHASE
+	source = 0
 	map_open = false
 	board = {}
 	unit_changed.emit(0)
 
 
+## The ways to look there are.
+func views() -> Array[View]:
+	var out: Array[View] = [View.EYE]
+	if outside:
+		out.push_front(View.CHASE)
+	if stands:
+		out.append(View.STAND)
+	return out
+
+
+## At the vehicle in hand.
+func look(way: View) -> void:
+	view = way
+	source = unit
+
+
+## On to the next way to look at the vehicle in hand or, where cameras are all there is, to the next camera.
 func turn_view() -> void:
-	view = (view + 1) % (3 if stands else 2) as View
+	var all := views()
+	if all.size() > 1:
+		look(all[(all.find(view) + 1) % all.size()])
+	else:
+		turn_source()
+
+
+## On to the next vehicle's camera. One's own vehicle stays in hand.
+func turn_source() -> void:
+	look_through((source + 1) % maxi(units.size(), 1))
+
+
+func look_through(index: int) -> void:
+	view = View.EYE
+	source = index
 
 
 func id() -> String:
@@ -57,6 +122,11 @@ func mine() -> Dictionary:
 	return board.units[unit] if board and unit < board.units.size() else {}
 
 
-## Where it really is this instant.
+## The same about the vehicle whose picture it is. Its camera is the one to turn and to mark things with.
+func seer() -> Dictionary:
+	return board.units[source] if board and source < board.units.size() else {}
+
+
+## Where the vehicle in hand really is this instant.
 func machine() -> Dictionary:
 	return frame.units[unit] if frame and unit < frame.units.size() else {}

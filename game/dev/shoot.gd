@@ -1,9 +1,11 @@
 class_name Shoot extends Node
 ## Takes pictures for development: `godot --path game -- --shoot shots.json`.
 ##
-## The file names a `scenario`, whether to `coach` it, the `language`, the `graphics` level, and `shots`. Each has `out` and one of
+## The file names a `scenario`, whether to `coach` it, the `language`, the `graphics` level, whether it is `realistic`, the `size` of the
+## window in pixels, and `shots`. Each has `out` and one of
 ## `eye` and `look`: a free camera, in metres east, north and above ground;
-## `unit`, counted from 0, and `view` (`chase`, `eye` or `stand`): what the player sees, or a free camera `beside` it, in metres ahead, left and up;
+## `unit`, counted from 0, and `view` (`chase`, `eye` or `stand`): what the player sees, with `source` through another vehicle's camera, or
+## a free camera `beside` it, in metres ahead, left and up;
 ## `page`: `title`, `pause`, `options`, `controls`, `credits` or `debrief`, after `wait` seconds;
 ## `press`: a list of keys to press one after the other, as `Enter`, `Escape` or `pad 0`, then a `wait`;
 ## `follow`: plays like a novice who knows no more than the keys for the next step and the next vehicle, for so many seconds
@@ -38,10 +40,12 @@ func _init(desk: Desk, hud: Control, stage: Stage) -> void:
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	_plan = JSON.parse_string(FileAccess.get_file_as_string(args[args.find("--shoot") + 1]))
-	_desk.settings.lend({ language = _plan.get("language", "ja"), graphics = _plan.get("graphics", "high"), scale = _plan.get("scale", 1.0), fullscreen = false })
-	for view: Viewport in [get_viewport(), _desk.rig.picture]:
+	_desk.settings.lend({ language = _plan.get("language", "ja"), graphics = _plan.get("graphics", "high"), scale = _plan.get("scale", 1.0), realistic = _plan.get("realistic", false), fullscreen = false })
+	for view: Viewport in _views():
 		RenderingServer.viewport_set_measure_render_time(view.get_viewport_rid(), true)
 	get_window().mode = Window.MODE_WINDOWED
+	if "size" in _plan:
+		get_window().size = Vector2i(_plan.size[0], _plan.size[1])
 	_camera.near = 0.05
 	_camera.far = 4000.0
 	add_child(_camera)
@@ -96,7 +100,7 @@ func _run() -> void:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(shot.out)
 		print("%s  %.1f + %.1f ms gpu, %d draws, %.2f M triangles, %d MB" % [
-			shot.out, _cost(get_viewport()), _cost(_desk.rig.picture), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+			shot.out, _cost(get_viewport()), _desk.rig.pictures.map(_cost).max(), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 			Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1e6, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0])
 		if shot.get("census", false):
 			_count()
@@ -132,8 +136,9 @@ func _travel(time: float, speed: float, tell: bool) -> void:
 	var last := Time.get_ticks_usec()
 	while _desk.session.board.get("time", 0.0) < time and not _desk.session.board.get("over", false):
 		await get_tree().process_frame
-		var views := [get_viewport().get_viewport_rid(), _desk.rig.picture.get_viewport_rid()]
-		spent.gpu.append(_cost(get_viewport()) + _cost(_desk.rig.picture))
+		# Small pictures take turns.
+		spent.gpu.append(_cost(get_viewport()) + _desk.rig.pictures.map(_cost).max())
+		var views := _views().map(func(v: Viewport) -> RID: return v.get_viewport_rid())
 		spent.draw.append(RenderingServer.get_frame_setup_time_cpu() + views.map(RenderingServer.viewport_get_measured_render_time_cpu).reduce(func(a: float, b: float) -> float: return a + b))
 		spent.frame.append((Time.get_ticks_usec() - last) / 1000.0)
 		last = Time.get_ticks_usec()
@@ -169,6 +174,7 @@ func _aim(shot: Dictionary) -> void:
 	else:
 		_desk.deck.unit = int(shot.unit)
 		_desk.deck.view = { chase = Deck.View.CHASE, eye = Deck.View.EYE, stand = Deck.View.STAND }[shot.get("view", "chase")]
+		_desk.deck.source = int(shot.get("source", shot.unit))
 		_desk.deck.map_open = shot.get("map", false)
 		_desk.rig.main.make_current()
 
@@ -223,6 +229,12 @@ func _count() -> void:
 	names.sort_custom(func(a: String, b: String) -> bool: return sums[a][0] > sums[b][0])
 	for title: String in names.slice(0, 24):
 		print("  %8.0f k  %5d draws %6d pieces  %s" % [sums[title][0] / 1000.0, sums[title][1], sums[title][2], title])
+
+
+func _views() -> Array[Viewport]:
+	var out: Array[Viewport] = [get_viewport()]
+	out.append_array(_desk.rig.pictures)
+	return out
 
 
 func _cost(view: Viewport) -> float:

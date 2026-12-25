@@ -12,7 +12,9 @@ const ACCENT := Color("ff7a1a")
 const AMBER := Color("ffc247")
 const DANGER := Color("ff4b3e")
 const GOOD := Color("4fd18b")
+## The vehicle in hand, and our others.
 const OWN := Color("5cc8ff")
+const MATE := Color(0.75, 0.86, 0.93)
 ## START colours. Black is missing on purpose: declaring death is left to physicians.
 const TAGS := { minor = Color("3fbf6b"), delayed = Color("ffd23f"), immediate = Color("ff4438") }
 const RADIUS := 8
@@ -111,10 +113,14 @@ static func bar(on: CanvasItem, rect: Rect2, share: float, colour: Color) -> voi
 		panel(on, Rect2(rect.position, Vector2(maxf(rect.size.x * share, rect.size.y), rect.size.y)), colour, r)
 
 
+static func key_wide(text: String, size := 15) -> float:
+	return maxf(wide(text, size, bold) + size * 0.9, size * 1.6)
+
+
 ## A key as printed on the keyboard, or a button of the pad. Returns its width.
 static func key(on: CanvasItem, at: Vector2, text: String, size := 15, colour := TEXT) -> float:
 	var h := size * 1.6
-	var w := maxf(wide(text, size, bold) + size * 0.9, h)
+	var w := key_wide(text, size)
 	panel(on, Rect2(at - Vector2(0.0, h * 0.5), Vector2(w, h)), Color(1, 1, 1, 0.13), int(size * 0.35), Color(1, 1, 1, 0.30))
 	write(on, at + Vector2(w * 0.5, size * 0.36), text, size, colour, 0.5, bold)
 	return w

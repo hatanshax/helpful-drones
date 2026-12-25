@@ -231,6 +231,67 @@ fn a_mast_shows_what_lies_behind_a_wall() {
     assert_eq!(s.order(mast("tsubame", 1.0)), Err(Refusal::NotFitted));
 }
 
+/// Whoever steers by another vehicle's picture has theirs in the middle of it, always as large, while both are under way;
+/// behind a house the camera waits where the map has it.
+#[test]
+fn a_camera_follows_another_vehicle() {
+    let watch = |whom: &str, across: f64| Order::Watch { unit: "tsubame".into(), whom: whom.into(), across };
+    let mut s = open("field/start", |_| {});
+    aloft(&mut s, "tsubame", 25.0);
+    s.order(Order::Check { unit: "mogura".into() }).expect("ready");
+    s.order(watch("mogura", 8.0)).expect("a camera");
+    s.run(4.0);
+    s.order(push("mogura", 0.8)).expect("sticks");
+    let home = s.units[0].nav.pos;
+    s.order(go("tsubame", stop(home.truncate() + Vec2::new(30.0, 0.0), 25.0, 6.0))).expect("a way");
+    // In the picture: how far from its middle, and how many metres it shows there.
+    let look = |s: &Sim| {
+        let (eye, at) = (&s.units[0].eye, s.units[1].frame(&s.world).p);
+        let pose = eye.pose(&s.units[0].frame(&s.world));
+        (eye.project(&pose, at).map_or(9.9, |p| p.length()), 2.0 * (eye.fov * 0.5).tan() * (at - pose.p).length())
+    };
+    let from = s.units[1].nav.pos;
+    let (mut off, mut least, mut most) = (0.0f64, f64::INFINITY, 0.0f64);
+    for _ in 0..30 {
+        s.run(0.5);
+        let (o, shown) = look(&s);
+        (off, least, most) = (off.max(o), least.min(shown), most.max(shown));
+    }
+    let gone = (s.units[1].nav.pos - from).length();
+    println!("the robot went {gone:.1} m, at most {off:.2} from the middle of the picture, which showed {least:.1} to {most:.1} m");
+    assert!(gone > 5.0 && off < 0.12);
+    assert!((7.5..8.5).contains(&least) && (7.5..8.5).contains(&most));
+    let ward = |s: &Sim| Board::of(s).units[0].camera.ward.clone().expect("somebody to watch");
+    assert_eq!((ward(&s).unit.as_str(), ward(&s).across), ("mogura", 8.0));
+    let zoom = |by: f64| Order::Zoom { unit: "tsubame".into(), by };
+    s.order(zoom(2.0)).expect("a lens");
+    s.run(2.0);
+    assert!((14.0..18.0).contains(&look(&s).1) && look(&s).0 < 0.12, "more of the same, {:.1} m", look(&s).1);
+    s.order(zoom(100.0)).expect("a lens");
+    s.run(3.0);
+    let widest = look(&s).1;
+    s.order(zoom(0.5)).expect("a lens");
+    s.run(3.0);
+    assert!(look(&s).1 < widest * 0.6, "it closes in at once, however wide was asked for before");
+
+    // A wall between them: it turns to where the robot reports to be.
+    s.order(push("mogura", 0.0)).expect("sticks");
+    s.run(3.0);
+    let (eye, at) = (s.units[0].frame(&s.world).p, s.units[1].frame(&s.world).p);
+    let wall = Hull::cuboid(Vec3::new(6.0, 6.0, 0.2));
+    let turn = Quat::from_rotation_arc(Vec3::Z, (eye - at).normalize());
+    s.world.fix(Fixed { hull: Arc::new(wall), pose: Pose::new(at.lerp(eye, 0.4), turn), material: Surface::Concrete.material(), layer: layer::SCENERY, tag: 0 });
+    s.units[1].gnss.error = Vec3::new(3.0, 0.0, 0.0);
+    s.run(0.3);
+    let goal = s.units[0].gaze.expect("a place");
+    assert!((goal - s.units[1].nav.pos).length() < 0.1 && (goal - at).length() > 1.0, "no more than it can know");
+
+    s.order(Order::Look { unit: "tsubame".into(), yaw: 0.5, pitch: -0.3, fov: None, pan: 0.0 }).expect("a camera");
+    assert!(Board::of(&s).units[0].camera.ward.is_none(), "a hand on the camera ends it");
+    assert_eq!(s.order(watch("nobody", 8.0)), Err(Refusal::NoSuch { name: "nobody".into() }));
+    assert_eq!(s.order(watch("tsubame", 8.0)), Err(Refusal::NoSuch { name: "tsubame".into() }), "it cannot see itself");
+}
+
 /// A crew that finds nobody comes back and says so, and is not sent there again once the mark is gone. A danger that is none
 /// it strikes off itself.
 #[test]
