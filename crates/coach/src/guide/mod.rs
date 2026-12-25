@@ -20,6 +20,7 @@ use hd_sim::unit::Model;
 use hd_sim::view::{Board, PersonView, UnitView};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::f64::consts::PI;
 use travel::reopen;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
@@ -125,6 +126,8 @@ const SILENCE: f64 = 60.0;
 /// Degrees Celsius inside a robot at which it leaves the heat, well before it fails, and below which it may go back in.
 const HOT: f64 = 70.0;
 const COOL: f64 = 48.0;
+/// How far down a camera looks where the vehicle goes, rad.
+const AHEAD: f64 = -0.2;
 /// Seconds before somebody is sent once more where there was no way.
 const RESEND: f64 = 20.0;
 
@@ -224,7 +227,7 @@ impl Guide {
         let skip = |what: &str| self.shelved.get(&(k, what.to_owned())).is_some_and(|(until, _)| *until > b.time);
         let waits = || self.shelved.iter().any(|((i, _), (until, _))| *i == k && *until > b.time);
         let last = || reopen(b, u).filter(|_| waits()).or_else(|| search::gaps(b, u, &skip));
-        let advice = match u.model {
+        let mut advice = match u.model {
             Model::Hexa | Model::Quad => air::next(b, u, &skip, &self.mute),
             Model::Crawler => ground::next(b, u, &skip).or_else(last),
             Model::Boat => sea::next(b, u, &skip).or_else(last),
@@ -232,6 +235,11 @@ impl Guide {
         if advice.step == Step::Reopen {
             // What was out of reach is worth another try at once.
             self.shelved.iter_mut().filter(|((i, _), _)| *i == k).for_each(|(_, (until, _))| *until = until.min(b.time + 2.0));
+        }
+        let aims = |o: &Order| matches!(o, Order::Look { .. } | Order::Track { .. });
+        if u.camera.pan != 0.0 && !matches!(advice.step, Step::Search | Step::Gap) && !advice.orders.is_empty() && !advice.orders.iter().any(aims) {
+            // It has looked all round for long enough: whoever steers by that picture has to see where it goes.
+            advice.orders.push(Order::Look { unit: u.id.clone(), yaw: 0.0, pitch: AHEAD, fov: Some(PI), pan: 0.0 });
         }
         self.watch(b.time, k, u, &advice);
         Some(advice)

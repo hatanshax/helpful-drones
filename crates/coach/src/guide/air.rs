@@ -31,6 +31,9 @@ const OUTSIDE: f64 = 11.0;
 const SILL: f64 = 6.0;
 /// Share of an area that counts as searched.
 const DONE: f64 = 0.9;
+/// How far down the camera looks while searching, and how far off that still does, rad.
+const STEEP: f64 = -1.15;
+const ASKEW: f64 = 0.3;
 
 pub(super) fn next(b: &Board, u: &UnitView, skip: Skip, mute: &BTreeMap<usize, Mute>) -> Option<Advice> {
     let id = &u.id;
@@ -68,10 +71,21 @@ pub(super) fn next(b: &Board, u: &UnitView, skip: Skip, mute: &BTreeMap<usize, M
     report(b, u).or(task).or_else(|| if u.route.is_empty() { go_home(Step::GoHome) } else { None })
 }
 
-/// Looking steeply ahead, wide open, as for searching.
+/// The camera steeply ahead and wide open, as for searching.
+fn ahead(u: &UnitView) -> Order {
+    Order::Look { unit: u.id.clone(), yaw: 0.0, pitch: STEEP, fov: Some(WIDE), pan: 0.0 }
+}
+
+/// Brings it back there after a closer look, or after somebody has turned it away. What is still turning gets its time.
+fn straighten(u: &UnitView) -> Vec<Order> {
+    let c = &u.camera;
+    let astray = c.on.is_some() || c.yaw.abs() > ASKEW || (c.pitch - STEEP).abs() > ASKEW || c.fov < WIDE * 0.8;
+    if c.settled && astray { vec![ahead(u)] } else { Vec::new() }
+}
+
 fn scan(u: &UnitView, route: Vec<Stop>) -> Vec<Order> {
     let id = &u.id;
-    let mut out = vec![Order::Look { unit: id.clone(), yaw: 0.0, pitch: -1.15, fov: Some(WIDE), pan: 0.0 }, Order::Go { unit: id.clone(), route, over: true }];
+    let mut out = vec![ahead(u), Order::Go { unit: id.clone(), route, over: true }];
     out.extend(thermal(u, false));
     if u.speaker {
         out.push(Order::Speaker { unit: id.clone(), on: false });
@@ -162,7 +176,8 @@ fn errand(b: &Board, u: &UnitView, skip: Skip, mute: &BTreeMap<usize, Mute>) -> 
         let (spot, height) = perch(b, u, p);
         let close = if in_water(p) { SWIMMER } else { CLOSE_UP };
         let there = (here - spot).length() < 5.0 && (u.at.z - p.at.z - height).abs() < 4.0;
-        if u.route.is_empty() && there && u.speaker && u.camera.on.is_some() && u.camera.fov < close * 1.3 && u.speed < 1.5 {
+        let watched = u.camera.on.is_some_and(|on| (on - p.at).length() < 3.0) && u.camera.fov < close * 1.3;
+        if u.route.is_empty() && there && u.speaker && watched && u.speed < 1.5 {
             if p.hail > 0.0 || u.sightings.iter().any(|s| (s.at - p.at).length() < 4.0) {
                 return Some(Advice::new(Step::Talk, Vec::new()).about(p));
             }
@@ -194,7 +209,8 @@ fn errand(b: &Board, u: &UnitView, skip: Skip, mute: &BTreeMap<usize, Mute>) -> 
         if on.length() > 12.0 {
             route.push(stop(u, at + on.clamp_length_max(70.0), height, 7.0));
         }
-        let orders = if bound_for(u, Vec2::new(route[route.len() - 1].x, route[route.len() - 1].y), 6.0) || bound_for(u, at, 6.0) { Vec::new() } else { scan(u, route) };
+        let under_way = bound_for(u, Vec2::new(route[route.len() - 1].x, route[route.len() - 1].y), 6.0) || bound_for(u, at, 6.0);
+        let orders = if under_way { straighten(u) } else { scan(u, route) };
         return Some(Advice::new(Step::Survey, orders).about(p).at(at.extend(u.home.z)));
     }
 
@@ -210,9 +226,7 @@ fn errand(b: &Board, u: &UnitView, skip: Skip, mute: &BTreeMap<usize, Mute>) -> 
         if let Some(a) = inspect(b, u, skip) {
             return Some(a);
         }
-        let wide = if u.camera.on.is_some() { u.camera.settled } else { u.camera.fov < WIDE * 0.8 };
-        let orders = if wide { vec![Order::Look { unit: id.clone(), yaw: 0.0, pitch: -1.15, fov: Some(WIDE), pan: 0.0 }] } else { Vec::new() };
-        return Some(Advice { place: Some(s.name.en.clone()), ..Advice::new(Step::Search, orders) });
+        return Some(Advice { place: Some(s.name.en.clone()), ..Advice::new(Step::Search, straighten(u)) });
     }
     if let Some(a) = recheck(b, u, skip, |c| !roofed(b, c.at.truncate())) {
         return Some(a);
@@ -251,8 +265,14 @@ fn size_up(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
     let id = &u.id;
     let here = u.at.truncate();
     let middle = f.outline.iter().sum::<Vec2>() / 4.0;
-    let busy = |step: Step| Some(Advice { place: Some(format!("{step:?}")), at: Some(middle.extend(u.home.z)), ..Advice::new(step, Vec::new()) });
+    let does = |step: Step, orders: Vec<Order>| Some(Advice { place: Some(format!("{step:?}")), at: Some(middle.extend(u.home.z)), ..Advice::new(step, orders) });
+    // Once it is on its way there, only the camera may have to be brought back.
+    let back = |at: Vec3| {
+        let astray = u.camera.on.is_none_or(|on| (on - at).length() > 2.0) || u.camera.fov < WIDE * 0.8;
+        if u.camera.settled && astray { watch(u, at, WIDE) } else { Vec::new() }
+    };
     if f.sides.contains(&false) && !skip("SizeUp") {
+        let face = middle.extend(u.home.z + 2.5);
         // Both ends of every side, a little way off, so that corners are cut.
         let ends: Vec<Vec2> = (0..4)
             .flat_map(|i| {
@@ -262,7 +282,7 @@ fn size_up(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
             })
             .collect();
         if ends.iter().any(|p| bound_for(u, *p, 1.0)) {
-            return busy(Step::SizeUp);
+            return does(Step::SizeUp, back(face));
         }
         // Along the nearest side first, then on in the same sense to the last one that is missing.
         let n = ends.len();
@@ -274,22 +294,24 @@ fn size_up(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
         let over = (ends[first] - here).length() > LAP;
         lap.truncate(if over { 1 } else { last + 1 });
         let route = lap.into_iter().map(|i| stop(u, ends[i], u.home.z + LOW, if over { 9.0 } else { 4.0 })).collect();
-        let mut orders = watch(u, middle.extend(u.home.z + 2.5), WIDE);
+        let mut orders = watch(u, face, WIDE);
         orders.extend(thermal(u, false));
         orders.push(Order::Go { unit: id.clone(), route, over });
-        return busy(Step::SizeUp).map(|a| Advice { orders, ..a });
+        return does(Step::SizeUp, orders);
     }
     if f.burning && f.hot.is_empty() && !skip("FindFire") {
         let roof = middle.extend(f.top);
         let spot = middle + away(u, roof) * 9.0;
         let z = f.top + 15.0;
         if bound_for(u, spot, 4.0) || ((here - spot).length() < 4.0 && (u.at.z - z).abs() < 3.0 && u.camera.thermal) {
-            return busy(Step::FindFire);
+            let mut orders = back(roof);
+            orders.extend(thermal(u, true));
+            return does(Step::FindFire, orders);
         }
         let mut orders = watch(u, roof, WIDE);
         orders.extend(thermal(u, true));
         orders.push(Order::Go { unit: id.clone(), route: vec![stop(u, spot, z, 6.0)], over: true });
-        return busy(Step::FindFire).map(|a| Advice { orders, ..a });
+        return does(Step::FindFire, orders);
     }
     None
 }

@@ -1,5 +1,5 @@
 //! Somebody who follows the book, but every now and then does something thoughtless: a mark where nothing is, a vehicle sent
-//! somewhere else, the crews called back. After all of that a mission has to come right again.
+//! somewhere else, a camera turned away, the crews called back. After all of that a mission has to come right again.
 
 use crate::{Advice, Operator};
 use hd_sim::Refusal;
@@ -8,6 +8,7 @@ use hd_sim::order::Order;
 use hd_sim::physics::Vec3;
 use hd_sim::rng::Rng;
 use hd_sim::view::Board;
+use std::f64::consts::PI;
 
 /// Seconds from one lapse to the next, and how far from somebody or some vehicle it strikes, m.
 const PAUSE: [f64; 2] = [20.0, 90.0];
@@ -29,11 +30,12 @@ impl Careless {
 
     fn lapse(&mut self, b: &Board) -> Option<Order> {
         let rng = &mut self.rng;
-        let vehicle = b.units.get(rng.below(b.units.len().max(1)))?;
+        let k = rng.below(b.units.len().max(1));
+        let vehicle = b.units.get(k)?;
         let whom = b.people.get(rng.below(b.people.len().max(1))).filter(|_| rng.chance(0.6));
         let at = whom.map_or(vehicle.at, |p| p.at) + Vec3::new(rng.range(-ASIDE, ASIDE), rng.range(-ASIDE, ASIDE), 0.0);
         let unit = vehicle.id.clone();
-        Some(match rng.below(9) {
+        Some(match rng.below(12) {
             0 => Order::Pin { mark: Mark::Person, at },
             1 => Order::Pin { mark: Mark::Hazard, at },
             2 => Order::Pin { mark: Mark::Blocked, at },
@@ -42,6 +44,9 @@ impl Careless {
             5 => Order::Quiet { seconds: 60.0 },
             6 => Order::Hold { unit },
             7 => Order::Reach { unit, x: at.x, y: at.y, z: Some(30.0), speed: None, near: None },
+            8 => Order::Look { unit, yaw: rng.range(-PI, PI), pitch: rng.range(-1.5, 0.3), fov: None, pan: 0.0 },
+            9 => Order::Zoom { unit, by: rng.range(0.2, 5.0) },
+            10 => Order::Watch { unit, whom: b.units[(k + 1) % b.units.len()].id.clone(), across: 10.0 },
             _ => Order::Thermal { unit, on: rng.chance(0.5) },
         })
     }

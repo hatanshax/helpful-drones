@@ -20,7 +20,7 @@ pub struct Adviser {
     guide: Guide,
     /// Per vehicle: the next step, if there is one.
     next: Vec<Option<Advice>>,
-    /// Per vehicle: the step that has been ordered, for as long as it stays the next one.
+    /// Per vehicle: the step that has been ordered, until it is under way or another one is next.
     taken: Vec<Option<Name>>,
     /// Per vehicle: whether it is busy doing it.
     busy: Vec<bool>,
@@ -38,7 +38,8 @@ impl Adviser {
                     self.taken[k] = None;
                     return false;
                 };
-                if self.taken[k].as_ref().is_some_and(|t| *t != name(a)) {
+                // Once it is under way, whatever it takes again is worth telling: somebody has turned the camera to something else.
+                if a.orders.is_empty() || self.taken[k].as_ref().is_some_and(|t| *t != name(a)) {
                     self.taken[k] = None;
                 }
                 let u = &b.units[k];

@@ -1,6 +1,6 @@
 //! The coach plays each mission through the operator's interface. If it cannot finish, neither can a player.
 
-use hd_coach::{Coach, Guide, Novice, Operator, Step};
+use hd_coach::{Adviser, Coach, Guide, Novice, Operator, Step};
 use hd_sim::Sim;
 use hd_sim::layer;
 use hd_sim::log::{Fact, Mark};
@@ -454,6 +454,54 @@ fn a_report_waits_for_the_key() {
     let marks: Vec<_> = sim.log.entries.iter().filter_map(|e| if let Fact::Marked { hit, error, .. } = e.fact { Some((hit, error)) } else { None }).collect();
     println!("reported two seconds later: {marks:.2?}");
     assert!(matches!(marks[..], [(true, Some(e))] if e < 2.0));
+}
+
+/// Whoever turns the camera of a searching aircraft to something else is told to bring it back, once it is there, and every time.
+#[test]
+fn a_camera_turned_away_comes_back() {
+    let mut sim = Sim::open(&sites(), "minase/quake").expect("scenario loads");
+    let mut coach = Coach::default();
+    let searches = |sim: &Sim| Guide::default().next(&Board::of(sim), 0, true).is_some_and(|a| a.step == Step::Search && a.orders.is_empty());
+    while !searches(&sim) {
+        let until = sim.time + 1.0;
+        coach.play(&mut sim, until);
+        assert!(sim.time < 200.0, "never searches");
+    }
+    let mut adviser = Adviser::default();
+    let mut waits = |sim: &Sim| {
+        adviser.look(&Board::of(sim), true);
+        adviser.waits(0).then(|| (adviser.next(0).expect("a step").step, adviser.take(0)))
+    };
+    let unit = || "tobi".to_string();
+    for away in [Order::Look { unit: unit(), yaw: 1.5, pitch: 0.0, fov: None, pan: 0.0 }, Order::Watch { unit: unit(), whom: "mogura".into(), across: 10.0 }] {
+        assert!(waits(&sim).is_none(), "all is well");
+        sim.order(away).expect("a camera");
+        sim.run(0.1);
+        assert!(waits(&sim).is_none(), "it is given its time");
+        sim.run(3.0);
+        let (step, orders) = waits(&sim).expect("word of it");
+        assert!(step == Step::Search && matches!(orders[..], [Order::Look { yaw: 0.0, pitch: -1.15, .. }]), "{step:?} {orders:?}");
+        orders.into_iter().for_each(|o| sim.order(o).expect("a camera"));
+        sim.run(2.0);
+        assert!(searches(&sim), "it looks ahead again");
+    }
+}
+
+/// After looking all round, a boat on its way to somebody looks where it goes: whoever steers it may have no other picture.
+#[test]
+fn a_camera_stops_going_round() {
+    let mut sim = Sim::open(&sites(), "rtf/joint").expect("scenario loads");
+    let who = sim.people.iter().find(|p| p.spec.id == "daisuke").expect("known").at;
+    sim.order(Order::Pin { mark: Mark::Person, at: who }).expect("marked");
+    sim.run(0.5);
+    let mut board = Board::of(&sim);
+    board.units.retain(|u| u.model == Model::Boat);
+    board.units[0].checked = true;
+    let still = |orders: &[Order]| orders.iter().any(|o| matches!(o, Order::Look { yaw: 0.0, pan: 0.0, .. }));
+    let next = |board: &Board| Guide::default().next(board, 0, true).expect("somebody to fetch");
+    assert!(next(&board).step == Step::Fetch && !still(&next(&board).orders), "it has not begun to");
+    board.units[0].camera.pan = 0.6;
+    assert!(still(&next(&board).orders), "{:?}", next(&board));
 }
 
 /// Struck off the map by mistake, somebody is put back on it: no crew could be sent to them.
