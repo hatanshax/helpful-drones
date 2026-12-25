@@ -18,6 +18,8 @@ use std::sync::Arc;
 
 /// Within this distance an aircraft also minds what it is not flying towards, m.
 const BESIDE: f64 = 18.0;
+/// Quality below which a link carries no picture any more.
+const PICTURE: f64 = 0.03;
 
 /// How far something `half` as wide, and as high as from the lower to the upper of two levels, gets before it meets anything.
 fn lane(world: &World, from: Vec3, way: Vec3, half: f64, [low, high]: [f64; 2]) -> f64 {
@@ -104,8 +106,9 @@ pub struct Link {
     /// 0 lost, 1 clean.
     pub video: f64,
     pub control: f64,
-    /// Seconds without control.
+    /// Seconds without control, and without a picture: what goes through walls for the one is not enough for the other.
     pub silent: f64,
+    pub dark: f64,
     /// Through the relay rather than directly.
     pub relayed: bool,
 }
@@ -795,7 +798,7 @@ impl Unit {
     pub fn listen_for<'a>(&mut self, world: &World, base: Vec3, hops: impl IntoIterator<Item = &'a Hop>, dt: f64) {
         if self.nozzle.is_some() {
             // A cable runs along the hose.
-            self.link = Link { video: 1.0, control: 1.0, silent: 0.0, relayed: false };
+            self.link = Link { video: 1.0, control: 1.0, ..Default::default() };
             return;
         }
         let at = self.frame(world).p + Vec3::Z * 0.35;
@@ -810,6 +813,7 @@ impl Unit {
         };
         self.link.control = if control < 0.04 { 0.0 } else { control };
         self.link.silent = if self.link.control > 0.0 { 0.0 } else { self.link.silent + dt };
+        self.link.dark = if self.link.video >= PICTURE { 0.0 } else { self.link.dark + dt };
     }
 
     fn failsafe(&mut self) {

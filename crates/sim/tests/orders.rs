@@ -296,6 +296,7 @@ fn a_camera_follows_another_vehicle() {
 #[test]
 fn what_falls_silent_stays_as_it_was_last_heard() {
     let mut s = open("field/start", |_| {});
+    s.order(Order::Pin { mark: Mark::Person, at: s.people[0].at }).expect("marked");
     aloft(&mut s, "tsubame", 25.0);
     s.order(Order::Check { unit: "mogura".into() }).expect("ready");
     s.order(Order::Watch { unit: "tsubame".into(), whom: "mogura".into(), across: 8.0 }).expect("a camera");
@@ -310,7 +311,10 @@ fn what_falls_silent_stays_as_it_was_last_heard() {
     let mut last = heard.clone();
     for _ in 0..40 {
         s.run(0.1);
-        let now = Board::of(&s);
+        let mut now = Board::of(&s);
+        // Somebody sits in it.
+        let x = now.units[1].at;
+        now.people.iter_mut().for_each(|p| (p.aboard, p.at) = (Some("mogura".into()), x));
         last = if now.units.iter().any(|u| u.control <= 0.0) { now.held(&last) } else { now };
     }
     let (real, shown) = (&Board::of(&s).units[1], &last.units[1]);
@@ -318,7 +322,9 @@ fn what_falls_silent_stays_as_it_was_last_heard() {
     assert!(real.control == 0.0 && shown.silent > 2.0);
     assert!((shown.at - real.at).length() > 0.3 && shown.charge >= real.charge);
     assert!((s.units[0].gaze.expect("a place") - real.at).length() > 0.3, "the camera knows no more");
+    assert!(heard.units[1].dark == 0.0 && shown.dark > 2.0, "neither is there a picture");
     assert_eq!((shown.video, last.time), (real.video, s.time), "all the rest is of now");
+    assert_eq!(last.people[0].at, shown.at, "whoever sits in it stays with it");
 }
 
 /// What stands beside an aircraft it feels on that side.

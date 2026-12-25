@@ -104,8 +104,9 @@ pub struct UnitView {
     pub back: f64,
     pub video: f64,
     pub control: f64,
-    /// Seconds since it was last heard.
+    /// Seconds since it was last heard, and since it last sent a picture.
     pub silent: f64,
+    pub dark: f64,
     pub relayed: bool,
     pub fix: Fix,
     /// How far off its position may be, m.
@@ -188,6 +189,8 @@ pub struct PersonView {
     pub kit: Vec<Item>,
     /// How well a voice gets through right now.
     pub hail: f64,
+    /// The boat they sit in.
+    pub aboard: Option<String>,
     /// Who comes for them: a crew that can walk there, a boat, or only the helicopter.
     pub crew: Option<String>,
     pub open: bool,
@@ -357,14 +360,21 @@ pub struct Board {
 }
 
 impl Board {
-    /// The same for whoever sits at the station: a vehicle that is no longer heard stays as it was on the last board.
+    /// The same for whoever sits at the station: a vehicle that is no longer heard, with everybody in it, stays as it was on the last
+    /// board.
     pub fn held(&self, last: &Self) -> Self {
         let mut out = self.clone();
         for u in out.units.iter_mut().filter(|u| u.control <= 0.0) {
             if let Some(old) = last.units.iter().find(|o| o.id == u.id) {
                 let now = std::mem::replace(u, old.clone());
-                (u.video, u.control, u.silent) = (now.video, now.control, now.silent);
+                (u.video, u.control, u.silent, u.dark) = (now.video, now.control, now.silent, now.dark);
                 (u.harm, u.sightings) = (now.harm, now.sightings);
+            }
+        }
+        let unheard = |id: &String| self.units.iter().any(|u| u.id == *id && u.control <= 0.0);
+        for p in out.people.iter_mut().filter(|p| p.aboard.as_ref().is_some_and(unheard)) {
+            if let Some(old) = last.people.iter().find(|o| o.id == p.id) {
+                p.at = old.at;
             }
         }
         out
@@ -508,6 +518,7 @@ fn unit(s: &Sim, k: usize) -> UnitView {
         video: u.link.video,
         control: u.link.control,
         silent: u.link.silent,
+        dark: u.link.dark,
         relayed: u.link.relayed,
         fix: n.fix,
         doubt: u.gnss.doubt,
@@ -580,6 +591,7 @@ fn person(s: &Sim, i: usize) -> PersonView {
         needs: p.spec.needs.filter(|n| p.told == p.spec.story.len() && !p.kit.contains(n)),
         kit: p.kit.clone(),
         hail: p.hail,
+        aboard: p.aboard.map(|k| s.units[k].id.clone()),
         crew: p.crew.map(|c| s.crews[c].id.clone()).or_else(|| report.and_then(|r| handling(s, r.id))),
         open: p.open,
         boat: help::afloat(s, p.at),
