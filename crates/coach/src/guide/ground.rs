@@ -20,7 +20,7 @@ const NEARBY: f64 = 60.0;
 const VACANT: f64 = 3.0;
 /// As wide as a robot's camera goes, rad, and how fast it turns to look all round indoors, rad/s.
 const NEAR: f64 = 1.18;
-const PAN: f64 = 1.2;
+const PAN: f64 = 0.6;
 
 pub(super) fn next(b: &Board, u: &UnitView, skip: Skip) -> Option<Advice> {
     let id = &u.id;

@@ -14,7 +14,7 @@ const DONE: f64 = 0.9;
 const BESIDE: f64 = 3.0;
 const ABREAST: f64 = 10.0;
 /// Wide open, a little down, and turning all the way round: rad, rad/s.
-const ROUND: [f64; 3] = [1.1, -0.15, 1.2];
+const ROUND: [f64; 3] = [1.1, -0.15, 0.6];
 
 /// What one gap among many in an area goes by.
 pub(super) fn name(at: Vec2) -> String {
