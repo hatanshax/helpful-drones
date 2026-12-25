@@ -134,7 +134,7 @@ const AHEAD: f64 = 4.0;
 
 /// How much of each sector has been looked at, once a second.
 fn survey(s: &mut Sim) {
-    for u in s.units.iter().filter(|u| matches!(u.craft, Craft::Ground(_)) && u.watching() && u.nav.vel.length() < 0.2) {
+    for u in s.units.iter().filter(|u| matches!(u.craft, Craft::Ground(_)) && u.harm.is_none() && u.nav.vel.length() < 0.2) {
         s.twin.stand(u.nav.pos.truncate(), 1.0);
     }
     for k in 0..s.scenario.sectors.len() {

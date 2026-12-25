@@ -367,6 +367,36 @@ fn every_spot_that_was_missed_is_named() {
     assert!(found.len() == 2 && found.iter().zip(missed).all(|(p, (at, r))| (*p - at).length() < 1.5 * r));
 }
 
+/// A robot that hears, but whose picture does not get through the walls, goes on to the next place after a while: it does not stand
+/// there for ever, busy with looking round.
+#[test]
+fn a_dark_picture_does_not_hold_a_robot() {
+    let mut s = open("minase/fire", |s| s.blaze = None);
+    let hall = s.scenario.sectors.iter().position(|k| k.inside).expect("a hall");
+    s.units[1].nozzle = None;
+    let gap = |s: &mut Sim| {
+        s.run(1.5);
+        Board::of(s).sectors[hall].gaps.first().copied()
+    };
+    let first = gap(&mut s).expect("somewhere to look");
+    let floor = s.footing(first);
+    place(&mut s, 1, first.extend(floor + 0.12), Quat::IDENTITY);
+    let link = |s: &Sim| (s.units[1].link.video, s.units[1].link.control);
+    let mut far = 100.0;
+    while link(&s).0 >= 0.03 {
+        far *= 1.3;
+        assert!(far < 1e5, "it always gets through");
+        s.base = first.extend(floor) + Vec3::new(far, 0.0, 6.0);
+        s.run(4.0);
+    }
+    println!("with the antenna at {far:.0} m: video {:.2}, control {:.2}", link(&s).0, link(&s).1);
+    assert!(link(&s).1 > 0.05, "it still hears");
+    s.run(20.0);
+    let next = gap(&mut s);
+    println!("from {first:.1} on to {next:.1?}");
+    assert!(next.is_none_or(|at| (at - first).length() > 1.0));
+}
+
 /// Whoever has been brought in sits well away from where an aircraft lands, and does not walk past there from the boat either.
 #[test]
 fn nobody_is_seated_beside_an_aircraft() {
