@@ -311,11 +311,12 @@ fn whoever_collapses_on_the_way_is_fetched() {
     s.run(20.0);
     let set_out = s.people[0].at;
     assert_eq!((s.people[0].stage, s.people[0].posture), (Stage::Extracting, Posture::Walking));
-    s.people[0].vitality = 0.3;
-    s.run(5.0);
+    // Little by little, as it happens.
+    (s.people[0].vitality, s.people[0].spec.decline) = (0.351, 0.06);
+    s.run(6.0);
     let b = Board::of(&s);
     println!("lies {:.1} m from where they were, open {}", (b.people[0].at - set_out).length(), b.people[0].open);
-    assert_eq!((s.people[0].stage, s.people[0].posture), (Stage::Contacted, Posture::Lying));
+    assert_eq!((s.people[0].stage, s.people[0].posture), (Stage::Contacted, Posture::Lying), "vitality {:.3}", s.people[0].vitality);
     assert!((b.people[0].at - s.people[0].at).length() < 0.1 && b.people[0].open);
     s.order(Order::Send { crew: "alpha".into(), report: b.people[0].report.expect("on the map") }).expect("a way");
     s.run(200.0);

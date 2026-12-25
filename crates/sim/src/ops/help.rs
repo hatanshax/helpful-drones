@@ -193,7 +193,8 @@ pub fn walk(s: &mut Sim, dt: f64) {
             }
             continue;
         }
-        if p.posture == Posture::Walking && !p.conscious() {
+        // Nobody else has a way of their own to go.
+        if !p.path.is_empty() && !p.conscious() {
             collapse(s, i);
             continue;
         }
