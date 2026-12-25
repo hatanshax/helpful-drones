@@ -106,7 +106,8 @@ pub struct Link {
     /// 0 lost, 1 clean.
     pub video: f64,
     pub control: f64,
-    /// Seconds without control, and without a picture: what goes through walls for the one is not enough for the other.
+    /// Seconds without control, and without a picture: what goes through walls for the one is not enough for the other, and a camera
+    /// may be broken.
     pub silent: f64,
     pub dark: f64,
     /// Through the relay rather than directly.
@@ -309,6 +310,8 @@ pub struct Unit {
     /// A place on the map the camera keeps to, and whom it follows there.
     pub gaze: Option<Vec3>,
     pub ward: Option<Ward>,
+    /// Where it was, as far as it knew, when it was last heard.
+    pub heard: Vec3,
     /// How far off the measured position is, going by where that place shows in the picture.
     slip: Vec3,
     pub watch: Watch,
@@ -404,6 +407,7 @@ impl Unit {
             eye,
             gaze: None,
             ward: None,
+            heard: frame.p,
             slip: Vec3::ZERO,
             watch: Watch::new(seed, id),
             gnss: Gnss::new(corrected, model == Model::Crawler, seed, id),
@@ -613,6 +617,9 @@ impl Unit {
 
         let touching = world.touches().any(|t| t.body == self.body());
         self.nav = Nav { pos: truth.p + self.gnss.error, vel, q: truth.q, fix: self.gnss.fix, height: self.around.height - self.stance(), touching };
+        if self.link.control > 0.0 {
+            self.heard = self.nav.pos;
+        }
         self.obey(scene.time);
         self.failsafe();
 
@@ -676,12 +683,14 @@ impl Unit {
         }
     }
 
-    /// Turns the camera after another vehicle: to where the picture shows it, or else to where that says it is or last said so.
-    pub fn attend(&mut self, world: &World, across: f64, shown: Vec3, known: Option<Vec3>) {
+    /// Turns the camera after another vehicle: to where the picture shows it, or else to where that says it is. What has fallen silent
+    /// is looked for where it was seen last.
+    pub fn attend(&mut self, world: &World, across: f64, other: &Self) {
         let eye = self.eye.pose(&self.frame(world));
-        let Some(goal) = Some(shown).filter(|at| self.shows(world, &eye, *at)).or(known).or(self.gaze) else { return };
+        let shown = Some(other.frame(world).p).filter(|at| self.shows(world, &eye, *at));
+        let goal = shown.or((other.link.control > 0.0).then_some(other.heard)).or(self.gaze).unwrap_or(other.heard);
         self.gaze = Some(goal);
-        self.eye.want.2 = 2.0 * (across * 0.5 / (goal - eye.p).length().max(0.5)).atan();
+        self.eye.aim(self.eye.want.0, self.eye.want.1, 2.0 * (across * 0.5 / (goal - eye.p).length().max(0.5)).atan());
     }
 
     /// Keeps the stream on its goal: a place on the map, or whatever is in the middle of the picture.
@@ -796,11 +805,17 @@ impl Unit {
 
     /// Radio quality to the operator's antenna, directly or through whichever aircraft passes it on best.
     pub fn listen_for<'a>(&mut self, world: &World, base: Vec3, hops: impl IntoIterator<Item = &'a Hop>, dt: f64) {
+        let dark = self.link.dark + dt;
+        // A cable runs along the hose.
         if self.nozzle.is_some() {
-            // A cable runs along the hose.
             self.link = Link { video: 1.0, control: 1.0, ..Default::default() };
-            return;
+        } else {
+            self.tune(world, base, hops, dt);
         }
+        self.link.dark = if self.link.video >= PICTURE && self.harm.is_none() { 0.0 } else { dark };
+    }
+
+    fn tune<'a>(&mut self, world: &World, base: Vec3, hops: impl IntoIterator<Item = &'a Hop>, dt: f64) {
         let at = self.frame(world).p + Vec3::Z * 0.35;
         let path = Path::between(world, base, at);
         let direct = path.quality(&Band::VIDEO);
@@ -813,7 +828,6 @@ impl Unit {
         };
         self.link.control = if control < 0.04 { 0.0 } else { control };
         self.link.silent = if self.link.control > 0.0 { 0.0 } else { self.link.silent + dt };
-        self.link.dark = if self.link.video >= PICTURE { 0.0 } else { self.link.dark + dt };
     }
 
     fn failsafe(&mut self) {

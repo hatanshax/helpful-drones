@@ -437,12 +437,7 @@ impl Sim {
             let Self { world, units, air, water, smoke, fires, drops, time, .. } = self;
             let scene = Scene { air, water: water.as_ref(), smoke: smoke.as_ref(), fires, time: *time };
             for k in 0..units.len() {
-                if let Some(w) = units[k].ward {
-                    let other = &units[w.unit];
-                    // What has fallen silent does not tell where it goes.
-                    let (shown, known) = (other.frame(world).p, (other.link.control > 0.0).then_some(other.nav.pos));
-                    units[k].attend(world, w.across, shown, known);
-                }
+                attend(world, units, k);
             }
             for u in units.iter_mut() {
                 u.think(world, &scene);
@@ -566,6 +561,14 @@ impl Sim {
             u.cargo.remove(i);
         }
         u.trim(&mut self.world);
+    }
+}
+
+/// Turns the camera of a vehicle after the one it keeps to, if it does.
+pub(crate) fn attend(world: &World, units: &mut [Unit], k: usize) {
+    let Some(w) = units[k].ward else { return };
+    if let Ok([u, other]) = units.get_disjoint_mut([k, w.unit]) {
+        u.attend(world, w.across, other);
     }
 }
 

@@ -86,7 +86,7 @@ pub enum Order {
         #[serde(default)]
         pan: f64,
     },
-    /// Shows more by a factor, or less by one below 1, and goes on looking at the same.
+    /// Shows more by a factor, or less by one below 1, and goes on looking at the same: a camera that turns all round stops there.
     Zoom {
         unit: String,
         by: f64,

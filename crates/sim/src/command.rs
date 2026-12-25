@@ -8,7 +8,7 @@ use crate::ops::{crews, help};
 use crate::order::{Order, Refusal, Stop};
 use crate::people::Stage;
 use crate::scenario::Posture;
-use crate::sim::{Report, Sim};
+use crate::sim::{Report, Sim, attend};
 use crate::unit::{Craft, Item, Model, Ward};
 use crate::vehicle::coxswain::{berths, lane};
 use crate::vehicle::pilot::CEILING;
@@ -138,6 +138,7 @@ impl Sim {
             }
             Order::Zoom { unit, by } => {
                 let k = self.ready(&unit)?;
+                self.units[k].eye.pan = 0.0;
                 self.units[k].zoom(&self.world, by.clamp(0.01, 100.0));
                 Ok(())
             }
@@ -150,8 +151,11 @@ impl Sim {
             Order::Watch { unit, whom, across } => {
                 let k = self.ready(&unit)?;
                 let other = self.unit(&whom).filter(|i| *i != k).ok_or(Refusal::NoSuch { name: whom })?;
-                self.units[k].ward = Some(Ward { unit: other, across: across.clamp(Ward::LEAST, Ward::MOST) });
-                self.units[k].eye.pan = 0.0;
+                let u = &mut self.units[k];
+                (u.gaze, u.ward) = (None, Some(Ward { unit: other, across: across.clamp(Ward::LEAST, Ward::MOST) }));
+                u.eye.pan = 0.0;
+                // At once, or a zoom in the same instant would go by where it has looked so far.
+                attend(&self.world, &mut self.units, k);
                 Ok(())
             }
             Order::Thermal { unit, on } => {

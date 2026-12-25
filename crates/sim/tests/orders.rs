@@ -327,6 +327,32 @@ fn what_falls_silent_stays_as_it_was_last_heard() {
     assert_eq!(last.people[0].at, shown.at, "whoever sits in it stays with it");
 }
 
+/// Told to watch what nobody hears, a camera turns to where that was last heard, and no longer to what it was on before. A zoom in the
+/// same instant goes by the new picture, and the board has the other one where it says it is, however well the picture shows it.
+#[test]
+fn a_camera_looks_for_a_silent_vehicle() {
+    let mut s = open("field/start", |_| {});
+    aloft(&mut s, "tsubame", 25.0);
+    let at = s.units[1].frame(&s.world).p;
+    s.order(Order::Track { unit: "tsubame".into(), at: Some(at + Vec3::new(-90.0, 60.0, 0.0)) }).expect("a camera");
+    s.run(3.0);
+    s.units[1].link.control = 0.0;
+    s.units[1].heard = at + Vec3::new(4.0, 3.0, 0.0);
+    s.order(Order::Watch { unit: "tsubame".into(), whom: "mogura".into(), across: 8.0 }).expect("a camera");
+    s.order(Order::Zoom { unit: "tsubame".into(), by: 0.5 }).expect("a lens");
+    let (u, ward) = (&s.units[0], Board::of(&s).units[0].camera.ward.clone().expect("somebody to watch"));
+    assert_eq!(u.gaze, Some(s.units[1].heard));
+    assert!((3.8..4.2).contains(&ward.across), "{:.2} m", ward.across);
+
+    // It hears again, and does not quite know where it is.
+    s.units[1].gnss.error = Vec3::new(1.5, 0.0, 0.0);
+    s.run(3.0);
+    let board = Board::of(&s);
+    assert!((s.units[0].gaze.expect("a place") - s.units[1].frame(&s.world).p).length() < 0.1, "the picture shows it");
+    assert_eq!(board.units[0].camera.on, Some(board.units[1].at));
+    assert!((board.units[1].at - s.units[1].frame(&s.world).p).length() > 0.3);
+}
+
 /// What stands beside an aircraft it feels on that side.
 #[test]
 fn an_aircraft_tells_what_stands_beside_it() {

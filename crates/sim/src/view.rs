@@ -1,4 +1,5 @@
-//! The operator's board: everything the control station knows, and nothing it cannot know.
+//! The operator's board: everything the control station knows, and nothing it cannot know, but for one thing: it goes on telling
+//! what a vehicle measures that nobody hears. [`Board::held`] is without that.
 //!
 //! Positions are as measured by the vehicles. The same structure feeds the game, the network API and Python.
 
@@ -368,7 +369,7 @@ impl Board {
             if let Some(old) = last.units.iter().find(|o| o.id == u.id) {
                 let now = std::mem::replace(u, old.clone());
                 (u.video, u.control, u.silent, u.dark) = (now.video, now.control, now.silent, now.dark);
-                (u.harm, u.sightings) = (now.harm, now.sightings);
+                (u.harm, u.sightings, u.hands) = (now.harm, now.sightings, now.hands);
             }
         }
         let unheard = |id: &String| self.units.iter().any(|u| u.id == *id && u.control <= 0.0);
@@ -531,7 +532,8 @@ fn unit(s: &Sim, k: usize) -> UnitView {
             fov: u.eye.fov,
             zoom: u.eye.zoom(),
             thermal: u.eye.thermal,
-            on: u.gaze,
+            // Another vehicle is where that says it is, however well the picture shows it.
+            on: u.ward.map_or(u.gaze, |w| Some(s.units[w.unit].heard)),
             pan: u.eye.pan,
             ward: u.ward.map(|w| WardView { unit: s.units[w.unit].id.clone(), across: w.across }),
             settled: u.eye.settled(),
