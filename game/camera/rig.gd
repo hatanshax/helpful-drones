@@ -197,7 +197,8 @@ func draw(delta: float) -> void:
 func _look_through(camera: Camera3D, index: int, environment: Environment) -> void:
 	var m: Dictionary = _deck.frame.units[index]
 	camera.global_transform = m.eye
-	camera.near = NEARS.get(_deck.units[index].model, NEAR)
+	# The pole is in the way only of whoever looks back; ahead even what the mast touches has to show.
+	camera.near = NEARS.get(_deck.units[index].model, NEAR) if m.eye.basis.z.dot(m.pose.basis.x) > 0.3 else NEAR
 	camera.fov = rad_to_deg(m.fov)
 	camera.environment = _heat if m.thermal else environment
 	camera.attributes = _steady if m.thermal else null

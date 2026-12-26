@@ -23,6 +23,7 @@ var _list: VBoxContainer
 var _scroll: ScrollContainer
 ## The click that opens a mission does not start it as well: what it is about is to be read first.
 var _unfolding := false
+var _fresh := false
 
 
 ## `missions` are the heads of all scenarios.
@@ -104,6 +105,7 @@ func _choose(i: int) -> void:
 	if i == _chosen:
 		return
 	_unfolding = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	_fresh = _unfolding
 	_chosen = i
 	_part = 0
 	fault = ""
@@ -168,11 +170,16 @@ func _unfold(i: int) -> void:
 ## Brings what has unfolded into view, once it has found its place.
 func _reveal() -> void:
 	await get_tree().process_frame
+	await get_tree().process_frame
 	if visible and _details.is_inside_tree():
 		_scroll.ensure_control_visible(_details)
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if visible and _fresh and event.double_click:
+			get_viewport().set_input_as_handled()
+		_fresh = false
 	if event is InputEventMouseButton and not event.pressed:
 		# Once the button below the mouse has heard of it.
 		set_deferred("_unfolding", false)

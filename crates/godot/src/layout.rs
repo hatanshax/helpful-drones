@@ -91,6 +91,8 @@ pub struct Layout {
     pub fine: [usize; 2],
     /// How much of the sky trees take, per cell of the ground.
     pub woods: Vec<u8>,
+    /// Trees as they stood before the disaster: for the map.
+    pub grown: Vec<u8>,
     /// Road markings; uv is metres along and across.
     pub marks: Strip,
     /// Wires as ribbons a shader turns to the viewer: normal is the direction, uv the side and radius.
@@ -185,7 +187,15 @@ impl Layout {
             prop(&mut sorter, p, &s.site, &mut rng);
         }
         let (paint, fine) = paint(s);
-        Self { batches: sorter.batches.into_values().collect(), paint, fine, woods: woods(s), marks: marks(s), wires: wires(s) }
+        Self {
+            batches: sorter.batches.into_values().collect(),
+            paint,
+            fine,
+            woods: woods(&spec.grid, &spec.trees),
+            grown: woods(&spec.grid, &s.site.grown),
+            marks: marks(s),
+            wires: wires(s),
+        }
     }
 
     /// Only what came down since the mission began.
@@ -331,10 +341,9 @@ fn paint(s: &Sim) -> (Vec<[f16; 4]>, [usize; 2]) {
     (out.into_iter().map(|p| p.map(f16::from_f32)).collect(), size)
 }
 
-fn woods(s: &Sim) -> Vec<u8> {
-    let g = &s.site.spec.grid;
+fn woods(g: &site::Grid, trees: &BTreeMap<String, Vec<[f64; 4]>>) -> Vec<u8> {
     let mut shade = vec![0.0_f64; g.nx * g.ny];
-    for t in s.site.spec.trees.values().flatten() {
+    for t in trees.values().flatten() {
         let (at, reach) = ((Vec2::new(t[0], t[1]) - g.origin) / g.cell, 6.0 / g.cell);
         let span = |c: f64, n: usize| (c - reach).max(0.0) as usize..=((c + reach) as usize).min(n - 1);
         for y in span(at.y, g.ny) {

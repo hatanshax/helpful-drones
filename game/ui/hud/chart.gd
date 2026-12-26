@@ -59,7 +59,8 @@ func open(scenery: Dictionary) -> void:
 	var world := desk.world
 	# The land as it was surveyed: what has changed since shows where somebody has looked.
 	var surveyed := ImageTexture.create_from_image(Image.create_from_data(g.nx, g.ny, false, Image.FORMAT_RF, g.before.to_byte_array()))
-	for picture: Array in [["heights", surveyed], ["kinds", world.ground.kinds], ["paint", world.ground.paint], ["woods", world.ground.woods], ["water", null], ["twin", null]]:
+	var grown := ImageTexture.create_from_image(Image.create_from_data(g.nx, g.ny, false, Image.FORMAT_R8, scenery.grown))
+	for picture: Array in [["heights", surveyed], ["kinds", world.ground.kinds], ["paint", world.ground.paint], ["woods", grown], ["water", null], ["twin", null]]:
 		_material.set_shader_parameter(picture[0], picture[1])
 	_material.set_shader_parameter("land", Vector4(g.origin.x - g.cell * 0.5, g.origin.y - g.cell * 0.5, g.nx * g.cell, g.ny * g.cell))
 	var t: Dictionary = scenery.twin

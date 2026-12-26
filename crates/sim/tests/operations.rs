@@ -374,27 +374,31 @@ fn a_dark_picture_does_not_hold_a_robot() {
     let mut s = open("minase/fire", |s| s.blaze = None);
     let hall = s.scenario.sectors.iter().position(|k| k.inside).expect("a hall");
     s.units[1].nozzle = None;
-    let gap = |s: &mut Sim| {
-        s.run(1.5);
-        Board::of(s).sectors[hall].gaps.first().copied()
-    };
-    let first = gap(&mut s).expect("somewhere to look");
+    s.run(1.5);
+    let first = Board::of(&s).sectors[hall].gaps.first().copied().expect("somewhere to look");
     let floor = s.footing(first);
-    place(&mut s, 1, first.extend(floor + 0.12), Quat::IDENTITY);
-    let link = |s: &Sim| (s.units[1].link.video, s.units[1].link.control);
-    let mut far = 100.0;
-    while link(&s).0 >= 0.03 {
-        far *= 1.3;
-        assert!(far < 1e5, "it always gets through");
-        s.base = first.extend(floor) + Vec3::new(far, 0.0, 6.0);
-        s.run(4.0);
+    s.base = first.extend(floor) + Vec3::new(627.0, 0.0, 6.0);
+    s.run(3.0);
+    // Put it where it should look from, until that place is also the best place to look from there.
+    let mut at = first;
+    let mut gap = None;
+    for _ in 0..4 {
+        place(&mut s, 1, at.extend(floor + 0.12), Quat::IDENTITY);
+        s.run(1.0);
+        let here = s.units[1].nav.pos.truncate();
+        let now = Board::of(&s).sectors[hall].gaps.first().copied().expect("still somewhere to look");
+        if (now - here).length() < 0.2 {
+            gap = Some(now);
+            break;
+        }
+        at = now;
     }
-    println!("with the antenna at {far:.0} m: video {:.2}, control {:.2}", link(&s).0, link(&s).1);
-    assert!(link(&s).1 > 0.05, "it still hears");
+    let before = gap.expect("a place to look from");
+    assert!(s.units[1].link.video < 0.03 && s.units[1].link.control > 0.05, "no picture, still heard");
     s.run(20.0);
-    let next = gap(&mut s);
-    println!("from {first:.1} on to {next:.1?}");
-    assert!(next.is_none_or(|at| (at - first).length() > 1.0));
+    let after = Board::of(&s).sectors[hall].gaps.first().copied();
+    println!("from {before:.1?} on to {after:.1?}");
+    assert!(after.is_none_or(|at| (at - before).length() > 1.0), "it stays for ever where it stood");
 }
 
 /// Whoever has been brought in sits well away from where an aircraft lands, and does not walk past there from the boat either.

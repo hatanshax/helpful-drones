@@ -25,8 +25,9 @@ Building takes a few gigabytes of memory: `make play ON=HOST` leaves it to anoth
 mouse or gamepad, whenever you want to do better. The game speaks English and Japanese.
 
 **V** goes from outside to your vehicle's camera and back, **Y** looks through another vehicle's while yours stays in hand, and **Z** then keeps that
-camera on yours: a drone sees what the robot you steer does not. *Realistic mode*, on the title page, leaves nothing to see by but the cameras, and
-those as late as real ones, as [at a real control station](docs/realism.md#realistic-mode); there **V** goes from vehicle to vehicle.
+camera on yours: a drone sees what the robot you steer does not. *Realistic mode*, on the title page, leaves nothing to see by but the cameras (or, in
+a flying test, the pilot's place on the ground), and those as late as real ones, as [at a real control station](docs/realism.md#realistic-mode); there
+**V** goes from vehicle to vehicle, or between the camera and the ground.
 
 | | |
 |---|---|

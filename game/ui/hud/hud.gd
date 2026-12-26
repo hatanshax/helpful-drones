@@ -153,8 +153,16 @@ func _point_at_world(at: Vector2) -> void:
 			return
 		var hit := Osd.hit(Rect2(Vector2.ZERO, size), _desk.deck.seer(), at)
 		if hit:
-			_desk.session.order({ do = "pin", mark = "person", at = hit.at })
-			return
+			if hit.known:
+				var near: Array = _desk.roster.people()
+				if near:
+					near.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return Enu.distance(a.at, hit.at) < Enu.distance(b.at, hit.at))
+					if Enu.distance(near[0].at, hit.at) < 10.0:
+						_about_person(near[0].id, at)
+						return
+			else:
+				_desk.session.order({ do = "pin", mark = "person", at = hit.at })
+				return
 	var ray := _desk.rig.ray(at)
 	var met := _desk.session.pick(ray[0], ray[1])
 	if met:

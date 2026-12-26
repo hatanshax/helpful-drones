@@ -429,6 +429,18 @@ fn a_mast_does_not_pass_under_a_low_balcony() {
         println!("under a balcony {under} m above the water it gets to {at:.1} m");
         assert_eq!(at > 4.0, passes);
     }
+    let (mut w, water) = pool(3.0, Vec2::ZERO);
+    block(&mut w, Vec3::new(4.0, 0.0, 1.55), Vec3::new(1.5, 3.0, 0.1));
+    w.prepare();
+    assert!(!hd_sim::vehicle::coxswain::lane(&w, &water, Vec2::new(-4.0, 0.0), Vec2::new(12.0, 0.0)));
+    let mut b = Boat::new(&mut w, Pose::at(Vec3::new(-4.0, 0.0, 0.05)));
+    let mut helm = Helm::default();
+    let to = Vec2::new(12.0, 0.0);
+    helm.follow(vec![to], 2.5);
+    let (_, hardest) = voyage(&mut w, &mut b, &mut helm, &water, to, 2.0, 15.0);
+    let at = w.body(b.body).frame().p.x;
+    println!("before a thin balcony at 1.45..1.65 m: gets to {at:.1} m, touched it with {hardest:.0} N");
+    assert!(hardest < 1.0);
 }
 
 /// Alongside a wall, bow to the dead end of a passage: it goes back out stern first, for there is no room to turn.

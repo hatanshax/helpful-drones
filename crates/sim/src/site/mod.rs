@@ -16,7 +16,7 @@ use crate::surface::Surface;
 use hd_physics::{Fixed, Pose, Quat, Terrain, Vec2, Vec3, World};
 use parts::Hulls;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 pub fn build(b: &Building) -> Vec<Part> {
@@ -65,6 +65,8 @@ pub struct Site {
     pub root: PathBuf,
     /// Before the disaster: what maps and models still show.
     pub before: Terrain,
+    /// Trees as they stood before the disaster: for the map.
+    pub grown: BTreeMap<String, Vec<[f64; 4]>>,
     /// As it is now.
     pub now: Terrain,
     /// Level of the sea.
@@ -154,9 +156,10 @@ impl Site {
             })
         };
         spec.props.retain(|p| !(props::is_light(&p.kind) && buried(p.at)));
+        let grown = spec.trees.clone();
         spec.sweep(|at| (now.height(at.x, at.y) - before.height(at.x, at.y)).abs() > SWEPT);
         let sea = spec.waters.as_ref().and_then(|w| w.sea()).unwrap_or(f64::NEG_INFINITY);
-        Ok(Self { spec, root: root.into(), before, now, sea, buildings })
+        Ok(Self { spec, root: root.into(), before, grown, now, sea, buildings })
     }
 
     /// Puts the ground, buildings and fences into the physics world. Tags carry the building's index.

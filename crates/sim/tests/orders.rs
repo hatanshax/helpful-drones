@@ -6,7 +6,7 @@ use hd_sim::Sim;
 use hd_sim::log::{Fact, Mark};
 use hd_sim::order::{Order, Refusal, Stop};
 use hd_sim::physics::{Fixed, Hull, Pose, Quat, Vec2, Vec3};
-use hd_sim::unit::Hands;
+use hd_sim::unit::{Hands, Harm};
 use hd_sim::vehicle::Mode;
 use hd_sim::view::Board;
 use hd_sim::{Surface, layer};
@@ -325,6 +325,34 @@ fn what_falls_silent_stays_as_it_was_last_heard() {
     assert!(heard.units[1].dark == 0.0 && shown.dark > 2.0, "neither is there a picture");
     assert_eq!((shown.video, last.time), (real.video, s.time), "all the rest is of now");
     assert_eq!(last.people[0].at, shown.at, "whoever sits in it stays with it");
+}
+
+/// A harmed camera shows no picture even while the link holds (as along a hose), and a silent vehicle does not go on showing sticks
+/// from before the link dropped.
+#[test]
+fn a_harmed_camera_goes_dark_and_a_silent_vehicle_keeps_its_sticks() {
+    let mut s = open("minase/fire", |s| s.blaze = None);
+    assert!(s.units[0].model.flies() && s.units[1].nozzle.is_some());
+    s.units[0].harm = Some(Harm::Crashed);
+    s.units[1].harm = Some(Harm::Overheated);
+    s.run(1.5);
+    assert!(s.units[0].link.video >= 0.03 && s.units[0].link.dark > 1.0, "harmed aircraft goes dark");
+    assert_eq!((s.units[1].link.video, s.units[1].link.control), (1.0, 1.0), "hose link holds");
+    assert!(s.units[1].link.dark > 1.0, "harmed hose robot goes dark");
+
+    let mut s = open("field/start", |_| {});
+    s.order(Order::Check { unit: "mogura".into() }).expect("ready");
+    s.order(push("mogura", 0.7)).expect("sticks");
+    s.run(0.5);
+    let last = Board::of(&s);
+    assert!(last.units[1].hands.x > 0.5, "sticks held: {:?}", last.units[1].hands);
+    s.base = Vec3::new(60e3, 60e3, 2.0);
+    s.run(2.0);
+    let now = Board::of(&s);
+    let held = now.held(&last);
+    assert_eq!(now.units[1].control, 0.0);
+    assert_eq!(held.units[1].hands.x, now.units[1].hands.x);
+    assert_eq!(held.units[1].hands.x, 0.0);
 }
 
 /// Told to watch what nobody hears, a camera turns to where that was last heard, and no longer to what it was on before. A zoom in the

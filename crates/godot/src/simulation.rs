@@ -170,6 +170,7 @@ impl Simulation {
         out.set("batches", &batches(&layout.batches));
         out.set("paint", &vdict! { "nx" => layout.fine[0] as i64, "ny" => layout.fine[1] as i64, "cell" => FINE, "data" => &layout.paint.iter().flatten().flat_map(|v| v.to_le_bytes()).collect::<PackedByteArray>() });
         out.set("woods", &PackedByteArray::from(layout.woods));
+        out.set("grown", &PackedByteArray::from(layout.grown));
         out.set("marks", &strip(&layout.marks));
         out.set("wires", &strip(&layout.wires));
         out

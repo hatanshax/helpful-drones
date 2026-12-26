@@ -11,7 +11,7 @@ use std::sync::Arc;
 const BEAMS: usize = 80;
 /// Where its rangefinders look along: just below the keel and over the waterline, then at the height of what stands on deck, people
 /// and the mast, m.
-const MARKS: [&[f64]; 2] = [&[-0.30, 0.18], &[0.55, 0.95, 1.25, 1.60]];
+const MARKS: [&[f64]; 2] = [&[-0.30, 0.18], &[0.55, 0.75, 0.95, 1.15, 1.35, 1.55, 1.65]];
 /// Farthest it ranges, m beyond the hull.
 const RANGE: f64 = 9.0;
 /// How far ahead it looks, s, and in how many steps.

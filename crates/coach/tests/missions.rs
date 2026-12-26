@@ -503,6 +503,12 @@ fn a_camera_stops_going_round() {
     assert!(next(&board).step == Step::Fetch && !still(&next(&board).orders), "it has not begun to");
     board.units[0].camera.pan = 0.6;
     assert!(still(&next(&board).orders), "{:?}", next(&board));
+    board.units[0].camera.pan = 0.0;
+    board.units[0].camera.yaw = 1.2;
+    assert!(still(&next(&board).orders), "{:?}", next(&board));
+    board.units[0].camera.yaw = 0.0;
+    board.units[0].camera.on = Some(who);
+    assert!(still(&next(&board).orders), "{:?}", next(&board));
 
     // An aircraft that is called home does not go on looking back at whom it leaves.
     let mut board = Board::of(&sim);
@@ -564,9 +570,15 @@ fn a_search_needs_a_wide_lens() {
         adviser.look(board, true);
         adviser.waits(0).then(|| adviser.take(0))
     };
-    assert!(waits(&board).is_some_and(|orders| matches!(orders[..], [.., Order::Reach { .. }])));
-    let u = &mut board.units[0];
-    (u.speed, u.route) = (1.0, vec![u.at + Vec3::new(4.0, 0.0, 0.0)]);
+    let orders = waits(&board).expect("asked to go");
+    let Some((x, y)) = orders.iter().find_map(|o| if let Order::Reach { x, y, .. } = o { Some((*x, *y)) } else { None }) else {
+        panic!("expected Reach in {orders:?}");
+    };
+    board.units[0].lamp = true;
+    board.units[0].route = vec![Vec3::new(x, y, board.units[0].at.z)];
+    assert!(waits(&board).is_none(), "on its way to where it was told");
+    board.units[0].speed = 1.0;
+    board.units[0].route[0].x = x + 4.0;
     assert!(waits(&board).is_none(), "it is on its way");
 }
 

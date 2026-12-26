@@ -231,7 +231,7 @@ class Unit:
         self.order("look", yaw=yaw, pitch=pitch, fov=fov, pan=pan)
 
     def zoom(self, by: float) -> None:
-        """Shows more by a factor, or less by one below 1, and goes on looking at the same."""
+        """Shows more by a factor, or less by one below 1, and goes on looking at the same: a camera that turns all round stops there."""
         self.order("zoom", by=by)
 
     def track(self, at: Point | None) -> None:

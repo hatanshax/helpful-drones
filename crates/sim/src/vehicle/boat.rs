@@ -96,6 +96,7 @@ impl Boat {
         let mut body = Self::definition(&[]).build(at);
         body.sleeps = false;
         body.layer = crate::layer::CRAFT;
+        body.mask = !crate::layer::FOLIAGE;
         Self {
             body: world.add(body),
             battery: Battery::new(Rating { volts: 48.0, amp_hours: 80.0, milliohms: 12.0 }),

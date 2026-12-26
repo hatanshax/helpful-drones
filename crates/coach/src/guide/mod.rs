@@ -312,14 +312,22 @@ impl Guide {
 type Skip<'a> = &'a dyn Fn(&str) -> bool;
 
 /// Whoever steers by a picture has to see where that goes. With something else to do a camera no longer looks all round, and on the
-/// way elsewhere no longer back at what it was on. A mark on the map is no reason to stop looking.
+/// way elsewhere no longer back at what it was on or off to the side where somebody zoomed in. A mark on the map is no reason to stop looking.
 fn look_ahead(u: &UnitView, mut a: Advice) -> Advice {
     let marks = |o: &Order| matches!(o, Order::Pin { .. } | Order::Unmark { .. });
     let aims = |o: &Order| matches!(o, Order::Look { .. } | Order::Track { .. });
+    let moves = |o: &Order| matches!(o, Order::Reach { .. } | Order::Go { .. } | Order::Mode { .. });
+    let pitch = AHEAD[usize::from(u.model.flies())];
     let round = u.camera.pan != 0.0 && !matches!(a.step, Step::Search | Step::Gap);
-    let back = u.camera.on.is_some() && matches!(a.step, Step::GoHome | Step::ClearAir | Step::CoolOff | Step::Visit | Step::Verify | Step::Ashore);
-    if (round || back) && !a.orders.iter().all(marks) && !a.orders.iter().any(aims) {
-        a.orders.push(Order::Look { unit: u.id.clone(), yaw: 0.0, pitch: AHEAD[usize::from(u.model.flies())], fov: Some(PI), pan: 0.0 });
+    let back = u.camera.on.is_some()
+        && matches!(a.step, Step::GoHome | Step::ClearAir | Step::CoolOff | Step::Visit | Step::Verify | Step::Ashore | Step::Fetch | Step::Alongside | Step::Blocked);
+    let aside = u.camera.pan == 0.0
+        && u.camera.on.is_none()
+        && !matches!(a.step, Step::Search | Step::Gap)
+        && a.orders.iter().any(moves)
+        && (u.camera.yaw.abs() > 0.25 || (u.camera.pitch - pitch).abs() > 0.35 || picture::narrow(u, picture::WIDE));
+    if (round || back || aside) && !a.orders.iter().all(marks) && !a.orders.iter().any(aims) {
+        a.orders.push(Order::Look { unit: u.id.clone(), yaw: 0.0, pitch, fov: Some(PI), pan: 0.0 });
     }
     a
 }
