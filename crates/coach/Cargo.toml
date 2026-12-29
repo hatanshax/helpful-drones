@@ -4,6 +4,7 @@ description = "Plays missions by the book through the same orders and board an o
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [dependencies]
 hd-sim.workspace = true

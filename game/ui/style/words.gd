@@ -233,6 +233,7 @@ const TABLE := {
 	close = ["戻る", "Back"],
 	controls = ["操作", "Controls"],
 	credits = ["制作素材", "Credits"],
+	made_self = ["このゲーム", "This game"],
 	made_engine = ["エンジン", "Engine"],
 	made_people = ["人物", "People"],
 	made_places = ["空、地面、植物", "Skies, ground, plants"],

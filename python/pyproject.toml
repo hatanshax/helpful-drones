@@ -6,6 +6,7 @@ build-backend = "hatchling.build"
 name = "helpful-drones"
 version = "0.1.0"
 description = "Fly, drive and steer the rescue vehicles of the Helpful Drones simulation from Python."
+license = "MIT"
 requires-python = ">=3.10"
 
 [project.optional-dependencies]

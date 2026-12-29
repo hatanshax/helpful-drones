@@ -5,7 +5,7 @@
 [English](README.md)
 
 地震のあと、水につかった町、燃える倉庫。ドローン、クローラーロボット、無人艇で人を見つけ、助け出す。
-遊べて、操縦を学べて、救助ロボットの開発にも使える。すべて同じシミュレーションの上で動く。
+オープンソースの救助シミュレーター。遊べて、操縦を学べて、救助ロボットの開発にも使える。すべて同じシミュレーションの上で動く。
 
 ![沈んだトラックの屋根にいる人へ、無人艇を寄せる](docs/pictures/flood.jpg)
 
@@ -75,5 +75,13 @@ with Simulator() as sim, sim.open("minase/quake", seed=7) as mission:
 ## 手を入れる
 
 `make check` がすべての検査を手元で、`ON=ホスト名` を付ければ Docker のある別のコンピューターで行う。どこに何があり、何を守るかは [AGENTS.md](AGENTS.md)。
+
+## ライセンス
+
+Helpful Drones は MIT ライセンスのオープンソースです：[LICENSE](LICENSE)。
+
+第三者の素材はそれぞれのライセンスのままです：Microsoft Rocketbox の人物（MIT）、Poly Haven の空・地面・植物（CC0）、
+B612 と BIZ UDPGothic のフォント（SIL OFL 1.1）、声とそのモデル、Rust のライブラリ。ゲーム内の Credits 画面と各ファイルの
+隣の表示に名前と条件があります。OpenStreetMap や測量データから作った場所は、`sites/*/site.json` に帰属とライセンスを保ちます。
 
 Created in [T3 Code](https://t3.codes).

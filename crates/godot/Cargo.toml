@@ -4,6 +4,7 @@ description = "The simulation as a Godot extension: geometry, poses and boards o
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [lib]
 crate-type = ["cdylib"]

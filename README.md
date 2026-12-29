@@ -5,7 +5,7 @@
 [日本語](README.ja.md)
 
 After an earthquake, in a flood, in a burning warehouse: find the people and bring them out, with drones, a tracked robot and an unmanned boat.
-A game, a school for operators and a test bench for those who build such machines, all on one simulation.
+An open-source rescue simulator: a game, a school for operators and a test bench for those who build such machines, all on one simulation.
 
 ![The boat comes alongside somebody on the roof of a sunken truck](docs/pictures/flood.jpg)
 
@@ -80,5 +80,13 @@ Flight times, speeds, water, smoke, radio and falling houses are worked out, not
 
 `make check` runs all there is to check, here or, with `ON=HOST`, on another computer that has Docker. [AGENTS.md](AGENTS.md) says what is
 where and which rules keep it working.
+
+## Licence
+
+Helpful Drones is open source under the [MIT License](LICENSE).
+
+Third-party work keeps its own licence: Microsoft Rocketbox people (MIT), Poly Haven skies, ground and plants (CC0), the B612 and
+BIZ UDPGothic fonts (SIL OFL 1.1), the voices and their models, and the Rust libraries. The game's Credits page and the notices beside
+those files name each. Places made from OpenStreetMap and survey data keep their attribution and licence in `sites/*/site.json`.
 
 Created in [T3 Code](https://t3.codes).

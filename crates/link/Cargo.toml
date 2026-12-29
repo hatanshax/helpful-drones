@@ -4,6 +4,7 @@ description = "Connects a running simulation to displays, programs and real auto
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [dependencies]
 hd-sim.workspace = true

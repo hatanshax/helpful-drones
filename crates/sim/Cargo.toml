@@ -4,6 +4,7 @@ description = "Rescue domain: environment, unmanned vehicles, casualties, missio
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [dependencies]
 hd-physics.workspace = true

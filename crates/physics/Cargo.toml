@@ -3,6 +3,7 @@ name = "hd-physics"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "Deterministic rigid-body engine for vehicles, rubble and structures"
 
 [dependencies]

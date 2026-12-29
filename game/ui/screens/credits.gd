@@ -3,6 +3,7 @@ class_name Credits extends Screen
 
 ## What it is, whose, the licence, and where that can be read: with the engine, in the engine itself.
 const WORKS := [
+	["made_self", "Helpful Drones", "MIT", ["res://assets/licences/helpful-drones.txt"]],
 	["made_engine", "Godot Engine", "MIT", []],
 	["made_people", "Microsoft Rocketbox", "MIT", ["res://assets/people/LICENSE.txt"]],
 	["made_places", "Poly Haven", "CC0", ["res://assets/licences/places.txt"]],

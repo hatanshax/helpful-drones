@@ -13,6 +13,7 @@ pack() { # system, target, library, suffix of programs
 	godot --headless --path game --export-release "$1" "$PWD/$folder/helpful-drones$4"
 	cp -r "$made/drones$4" sites "$folder/"
 	cp game/assets/licences/libraries.txt "$folder/licences.txt"
+	cp LICENSE "$folder/LICENSE.txt"
 }
 pack linux x86_64-unknown-linux-gnu libhd_godot.so ""
 pack windows x86_64-pc-windows-gnu hd_godot.dll .exe

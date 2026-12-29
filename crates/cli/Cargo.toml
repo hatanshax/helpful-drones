@@ -4,6 +4,7 @@ description = "Command line: prepare site bundles, run missions headless, serve 
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [[bin]]
 name = "drones"

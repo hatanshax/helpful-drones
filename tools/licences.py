@@ -1,4 +1,4 @@
-"""Collects the licences of the Rust libraries linked into the game, for its credits page.
+"""Collects the licences of the Rust libraries linked into the game, and the game's own, for its credits page.
 
     python3 tools/licences.py            # after a dependency changed
     python3 tools/licences.py --check    # fails if they are out of date
@@ -11,6 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "game/assets/licences/libraries.txt"
+OWN = ROOT / "game/assets/licences/helpful-drones.txt"
 LINKED = "hd-godot"
 # Where a library lets us choose, the first of these.
 PREFERRED = ["MIT", "ZLIB", "BSD", "MPL", "APACHE", "UNLICENSE"]
@@ -55,9 +56,14 @@ def collect() -> str:
 
 
 if __name__ == "__main__":
-    now = collect()
+    now, own = collect(), (ROOT / "LICENSE").read_text()
     if "--check" in sys.argv:
-        sys.exit(0 if OUT.exists() and OUT.read_text() == now else f"{OUT} is out of date: run python3 tools/licences.py")
+        if not OUT.exists() or OUT.read_text() != now:
+            sys.exit(f"{OUT} is out of date: run python3 tools/licences.py")
+        if not OWN.exists() or OWN.read_text() != own:
+            sys.exit(f"{OWN} is out of date: run python3 tools/licences.py")
+        sys.exit(0)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(now)
-    print(f"{OUT}: {len(now) // 1024} KB")
+    OWN.write_text(own)
+    print(f"{OUT}: {len(now) // 1024} KB, {OWN}: {len(own) // 1024} KB")
